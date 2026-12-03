@@ -1,0 +1,22 @@
+[package]
+name = "ballast-store"
+description = "Postgres and pgvector access through sqlx: receipts, cards, fills, history queries, playbook RAG."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ballast-domain.workspace = true
+sqlx.workspace = true
+pgvector.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+tracing.workspace = true
