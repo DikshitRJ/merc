@@ -1,0 +1,46 @@
+# MercVault on the Hedera Smart Contract Service (HSCS).
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.30"
+evm_version = "cancun"          # Hedera EVM supports Cancun opcodes (no blobs).
+optimizer = true
+optimizer_runs = 200
+via_ir = true
+bytecode_hash = "none"
+extra_output = ["abi", "devdoc", "userdoc", "storageLayout"]
+ffi = true                      # hedera-forking needs ffi for HTS emulation in fork tests.
+fs_permissions = [{ access = "read", path = "./" }]
+
+[profile.default.fuzz]
+runs = 1000
+
+[profile.default.invariant]
+runs = 256
+depth = 64
+fail_on_revert = false
+
+[profile.ci.fuzz]
+runs = 5000
+
+[fmt]
+line_length = 100
+tab_width = 4
+bracket_spacing = false
+int_types = "long"
+multiline_func_header = "params_first"
+quote_style = "double"
+number_underscore = "thousands"
+sort_imports = true
+wrap_comments = true
+
+[doc]
+out = "../docs/contracts/generated"
+title = "MercVault"
+
+[rpc_endpoints]
+hedera_testnet = "${HEDERA_JSON_RPC_URL}"
+hedera_mainnet = "https://mainnet.hashio.io/api"

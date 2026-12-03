@@ -1,0 +1,26 @@
+[package]
+name = "merc"
+description = "The Merc agent binary: loads config, wires dependencies, runs the tick loop, RFQ sessions and the API server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+merc-domain.workspace = true
+merc-chain.workspace = true
+merc-store.workspace = true
+merc-models.workspace = true
+merc-tools.workspace = true
+merc-graph.workspace = true
+merc-api.workspace = true
+tokio.workspace = true
+clap.workspace = true
+dotenvy.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

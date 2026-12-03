@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "model_slot": "decision",
+  "notes": "Asked every tick. state = the Observe snapshot (rates, pools, recent swaps, gaps, key/code changes, open RFQs). If p(needs_decision) < TRIAGE_THRESHOLD the graph goes to Learn.",
+  "questions": {
+    "needs_decision": {
+      "type": "noul",
+      "instructions": "Does this market snapshot need a trading decision now? Yes if any of: a large swap in a watched pool, a gap of 0.3% or more between pool price and redemption value, a token key, pause or contract code change, a new RFQ, or a band that is far from the current redemption value. No if the market is quiet and bands are centred."
+    },
+    "urgency": {
+      "type": "score",
+      "instructions": "How urgent is the decision?",
+      "criteria": ["none", "low: next few ticks", "medium: this tick", "high: act before the next swap"]
+    }
+  }
+}

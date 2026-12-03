@@ -1,0 +1,16 @@
+{
+  "$schema": "./feeds.schema.json",
+  "version": 1,
+  "notes": "Sources read by the protocol_feed tool. Add a feed by adding an entry; no rebuild needed. kind: rss | json_api | mirror | x402. Paid feeds set price_usd_max and are paid in USDC on Base via x402.",
+  "feeds": [
+    { "id": "mirror-stader",      "kind": "mirror",   "enabled": true,  "target": "${STADER_STAKING_CONTRACT}", "topics": ["contract_changes", "events"], "poll_secs": 60 },
+    { "id": "mirror-infinity",    "kind": "mirror",   "enabled": true,  "target": "${INFINITY_POOL_CONTRACT}",  "topics": ["contract_changes", "events"], "poll_secs": 60 },
+    { "id": "mirror-tokens",      "kind": "mirror",   "enabled": true,  "target": "tokens", "topics": ["keys", "pause", "supply"], "poll_secs": 60 },
+    { "id": "stader-blog",        "kind": "rss",      "enabled": true,  "url": "https://www.staderlabs.com/blogs/feed/", "poll_secs": 900, "tags": ["stader", "announcement"] },
+    { "id": "saucerswap-gov",     "kind": "rss",      "enabled": true,  "url": "https://gov.saucerswap.finance/latest.rss", "poll_secs": 900, "tags": ["saucerswap", "governance"] },
+    { "id": "hedera-status",      "kind": "rss",      "enabled": true,  "url": "https://status.hedera.com/history.rss", "poll_secs": 300, "tags": ["hedera", "incident"] },
+    { "id": "defillama-saucer",   "kind": "json_api", "enabled": true,  "url": "https://api.llama.fi/summary/fees/saucerswap", "poll_secs": 3600, "tags": ["fees", "forecast"] },
+    { "id": "coingecko-prices",   "kind": "json_api", "enabled": true,  "url": "https://api.coingecko.com/api/v3/simple/price?ids=hedera-hashgraph,saucerswap&vs_currencies=usd", "poll_secs": 300, "tags": ["price"] },
+    { "id": "paid-security-alerts","kind": "x402",    "enabled": false, "url": "", "price_usd_max": 0.02, "poll_secs": 300, "tags": ["exploit", "alert"], "todo": "choose provider on day 1" }
+  ]
+}

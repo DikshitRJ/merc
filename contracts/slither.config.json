@@ -1,0 +1,10 @@
+{
+  "filter_paths": "lib|test|script",
+  "exclude_informational": true,
+  "exclude_low": false,
+  "fail_on": "medium",
+  "solc_remaps": [
+    "@openzeppelin/contracts/=lib/openzeppelin-contracts-upgradeable/lib/openzeppelin-contracts/contracts/",
+    "@openzeppelin/contracts-upgradeable/=lib/openzeppelin-contracts-upgradeable/contracts/"
+  ]
+}

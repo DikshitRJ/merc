@@ -1,0 +1,11 @@
+# Lean 4 proofs for Merc. Core Lean only: no Mathlib, no Batteries.
+name = "merc"
+version = "0.1.0"
+defaultTargets = ["Merc"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[lean_lib]]
+name = "Merc"

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "notes": "Tool scopes per LLM step. Locked execution tools are not listed and cannot be added here.",
+  "scopes": {
+    "investigate": ["get_rates", "get_pool", "recent_swaps", "trace_wallet", "token_info", "contract_changes", "protocol_feed", "read_feed_item", "playbook_search", "query_history", "ratio_forecast_inputs"],
+    "second_look": ["get_rates", "get_pool", "recent_swaps", "trace_wallet", "token_info", "contract_changes", "protocol_feed", "read_feed_item", "playbook_search", "query_history"],
+    "plan":        ["avg_fill", "range_amounts", "fill_profit", "expected_value", "min_confidence", "kelly_size", "ratio_forecast", "simulate_swap", "exit_loss_bound", "backtest", "playbook_search", "query_history", "lean_check"],
+    "negotiate":   ["trace_wallet", "simulate_swap", "rfq_bound", "fill_profit", "expected_value", "kelly_size", "query_history", "lean_check"],
+    "learn":       ["markout", "pnl", "brier", "query_history", "playbook_search", "propose_lesson"]
+  }
+}

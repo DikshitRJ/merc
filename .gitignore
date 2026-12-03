@@ -1,0 +1,78 @@
+# ---------------------------------------------------------------- Secrets (never commit)
+.env
+.env.*
+!.env.example
+deploy/.env
+*.pem
+*.key
+keystore/
+secrets/
+
+# ---------------------------------------------------------------- Rust (agent/, proofs/checker/)
+target/
+**/*.rs.bk
+*.pdb
+# agent/Cargo.lock is committed: the binary needs reproducible builds.
+# Keep the sqlx offline query cache (agent/.sqlx/) committed for CI.
+
+# ---------------------------------------------------------------- Solidity / Foundry (contracts/)
+contracts/out/
+contracts/cache/
+contracts/broadcast/*/31337/
+contracts/broadcast/**/dry-run/
+contracts/lcov.info
+contracts/coverage/
+contracts/report/
+# contracts/lib/ holds git submodules (forge-std, OpenZeppelin, hedera-forking): tracked as submodules.
+
+# ---------------------------------------------------------------- Lean (proofs/)
+proofs/.lake/
+proofs/lake-packages/
+proofs/build/
+
+# ---------------------------------------------------------------- Docker / local data
+deploy/data/
+pgdata/
+*.dump
+*.sql.gz
+
+# ---------------------------------------------------------------- Generated docs
+docs/contracts/generated/
+agent/target/doc/
+
+# ---------------------------------------------------------------- Logs, coverage, profiling
+*.log
+logs/
+*.profraw
+*.profdata
+lcov.info
+coverage/
+tarpaulin-report.*
+flamegraph.svg
+perf.data*
+
+# ---------------------------------------------------------------- Python helper scripts (scripts/)
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# ---------------------------------------------------------------- Node (only if tooling needs it)
+node_modules/
+
+# ---------------------------------------------------------------- Editors and OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ---------------------------------------------------------------- Local agent tooling
+.serena/
+.claude/settings.local.json

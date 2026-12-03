@@ -1,6 +1,6 @@
-# Ballast agent workspace. One binary (`ballast`) built from layered crates.
+# Merc agent workspace. One binary (`merc`) built from layered crates.
 # Dependency direction (enforced by these manifests, see docs/CODEBASE.md):
-#   math <- domain <- tools <- graph <- ballast (bin)
+#   math <- domain <- tools <- graph <- merc (bin)
 #   chain, store, models are I/O crates used by tools, graph, api and the bin.
 
 [workspace]
@@ -12,19 +12,19 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
-repository = "https://github.com/ballast/ballast"
+repository = "https://github.com/merc/merc"
 publish = false
 
 [workspace.dependencies]
 # Internal crates
-ballast-math = { path = "crates/ballast-math" }
-ballast-domain = { path = "crates/ballast-domain" }
-ballast-tools = { path = "crates/ballast-tools" }
-ballast-chain = { path = "crates/ballast-chain" }
-ballast-store = { path = "crates/ballast-store" }
-ballast-models = { path = "crates/ballast-models" }
-ballast-graph = { path = "crates/ballast-graph" }
-ballast-api = { path = "crates/ballast-api" }
+merc-math = { path = "crates/merc-math" }
+merc-domain = { path = "crates/merc-domain" }
+merc-tools = { path = "crates/merc-tools" }
+merc-chain = { path = "crates/merc-chain" }
+merc-store = { path = "crates/merc-store" }
+merc-models = { path = "crates/merc-models" }
+merc-graph = { path = "crates/merc-graph" }
+merc-api = { path = "crates/merc-api" }
 
 # Agent framework and orchestration
 rig-core = "0.47.2"
@@ -49,7 +49,7 @@ pgvector = { version = "0.4.2", features = ["sqlx"] }
 # Runtime, HTTP, serialisation
 tokio = { version = "1.54.1", features = ["full"] }
 axum = "0.8.9"
-reqwest = { version = "0.13.5", features = ["json", "rustls-tls"] }
+reqwest = { version = "0.13.5", features = ["json", "rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 schemars = "1.2.3"

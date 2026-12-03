@@ -1,0 +1,29 @@
+# Architecture decision records
+
+Each record explains one decision: the context, what we chose and what follows from it. Format: Michael Nygard. Copy [template.md](template.md) for a new one and take the next number.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-offchain-agent-onchain-vault.md) | Off-chain agent, on-chain vault | Accepted |
+| [0003](0003-rust-agent-on-rig-core.md) | Rust agent on rig-core | Accepted |
+| [0004](0004-graph-flow-step-graph.md) | graph-flow for the step graph | Accepted |
+| [0005](0005-decision-model-for-triage-and-judge.md) | Decision model for triage and judgment | Accepted |
+| [0006](0006-cloudflare-ai-gateway-provider.md) | Cloudflare AI Gateway as model provider | Accepted |
+| [0007](0007-tools-and-scaled-integer-math.md) | Tools with receipts and scaled integer math | Accepted |
+| [0008](0008-lean-proof-gate.md) | Lean proof gate | Accepted |
+| [0009](0009-postgres-pgvector-sqlx.md) | Postgres, pgvector and sqlx | Accepted |
+| [0010](0010-x402-on-base.md) | x402 payments in USDC on Base | Accepted |
+| [0011](0011-editable-prompts-and-skills.md) | Editable prompts, skills and feeds | Accepted |
+| [0012](0012-mercvault-uups-foundry.md) | MercVault as a UUPS proxy built with Foundry | Accepted |
+| [0013](0013-roles-agent-guardian.md) | Agent and guardian roles | Accepted |
+| [0014](0014-hedera-schedules.md) | Hedera schedules for safety and approvals | Accepted |
+| [0015](0015-hcs-topics-commit-before-execute.md) | HCS topics and commit before execute | Accepted |
+| [0016](0016-saucerswap-v2-bands.md) | SaucerSwap V2 bands | Accepted |
+| [0017](0017-rfq-desk-mcp-a2a.md) | RFQ desk over MCP and A2A | Accepted |
+| [0018](0018-mhbar-pooling.md) | mHBAR pooling | Accepted |
+| [0019](0019-identity-ens-erc8004-hcs14.md) | Identity: ENS, ERC-8004, HCS-14 | Accepted |
+| [0020](0020-observe-polling-and-mirror-grpc.md) | Observe by polling and mirror gRPC | Accepted |
+| [0021](0021-docker-compose-and-test-networks.md) | Docker Compose and test networks | Accepted |
+| [0022](0022-git-branch-model.md) | Git branch model | Accepted |
+| [0023](0023-hackathon-security-posture.md) | Hackathon security posture | Accepted |

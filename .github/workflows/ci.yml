@@ -1,0 +1,120 @@
+# Two-phase CI on every push and PR to any branch.
+# GitHub shows a green tick only when phase 1 (quality) and phase 2 (integration) both pass.
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  SQLX_OFFLINE: "true"
+
+jobs:
+  # ------------------------------------------------------------ Phase 1: code quality and compilation
+  rust-quality:
+    name: "phase 1: rust"
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: agent } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "1.99.0", components: "rustfmt, clippy" }
+      - uses: arduino/setup-protoc@v3
+        with: { repo-token: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: agent }
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo doc --workspace --no-deps --locked
+        env: { RUSTDOCFLAGS: "-D warnings -D missing_docs" }
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with: { manifest-path: agent/Cargo.toml }
+      - run: cargo test --workspace --lib --locked     # unit + property tests, no I/O
+
+  solidity-quality:
+    name: "phase 1: solidity"
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: contracts } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: "v1.10.1" }
+      - run: forge fmt --check
+      - run: forge build --sizes          # fails if any contract exceeds 24 KB
+      - run: npx --yes solhint@6 'src/**/*.sol'
+      - uses: crytic/slither-action@v0.4.1
+        with: { target: contracts, fail-on: medium }
+      - run: forge test --no-match-path 'test/fork/**'
+
+  lean-quality:
+    name: "phase 1: lean"
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: proofs } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@v1
+        with: { lake-package-directory: proofs }
+      - name: no sorry or axioms in proofs
+        run: "! grep -rnE '\\b(sorry|admit|axiom|native_decide)\\b' Merc"
+
+  prompts-quality:
+    name: "phase 1: prompts and config"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: JSON files parse
+        run: for f in $(git ls-files 'prompts/**/*.json' 'config/*.json'); do python3 -m json.tool "$f" >/dev/null || exit 1; done
+      - name: no locked tool in scopes
+        run: "! grep -E '\"(set_bands|sign_quote|redeem|mint_at_value|post_hcs|heartbeat|pull_buy_side)\"' prompts/tools/scopes.json"
+
+  # ------------------------------------------------------------ Phase 2: integration tests
+  integration:
+    name: "phase 2: integration"
+    needs: [rust-quality, solidity-quality, lean-quality, prompts-quality]
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg18
+        env: { POSTGRES_USER: merc, POSTGRES_PASSWORD: merc, POSTGRES_DB: merc }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U merc" --health-interval 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://merc:merc@localhost:5432/merc
+      HEDERA_NETWORK: testnet
+      HEDERA_JSON_RPC_URL: https://testnet.hashio.io/api
+      HEDERA_MIRROR_REST_URL: https://testnet.mirrornode.hedera.com
+      HEDERA_AGENT_ACCOUNT_ID: ${{ secrets.TESTNET_ACCOUNT_ID }}
+      HEDERA_AGENT_PRIVATE_KEY: ${{ secrets.TESTNET_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "1.99.0" }
+      - uses: arduino/setup-protoc@v3
+        with: { repo-token: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: agent }
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: "v1.10.1" }
+      - name: start lean-checker
+        run: |
+          docker build -t lean-checker -f proofs/checker/Dockerfile proofs
+          docker run -d --name lean-checker -p 8090:8090 lean-checker
+      - name: contract fork tests (Hedera mainnet state)
+        working-directory: contracts
+        run: forge test --match-path 'test/fork/**' --fork-url https://mainnet.hashio.io/api
+      - name: migrations
+        working-directory: agent
+        run: cargo install sqlx-cli --no-default-features --features postgres --locked && sqlx migrate run
+      - name: rust integration tests (Postgres, lean-checker, Hedera testnet)
+        working-directory: agent
+        env: { LEAN_CHECKER_URL: "http://localhost:8090" }
+        run: cargo test --workspace --tests --locked -- --test-threads 1

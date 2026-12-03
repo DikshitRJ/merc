@@ -1,0 +1,213 @@
+# Proofs
+
+Lean 4 checks every plan before money moves. "No proof, no quote."
+
+- What Lean proves: if the models' assumption holds, every fill profits (Theorem 1). If it breaks, the loss is capped (Theorem 2).
+- What Lean does not prove: that the assumption is true. That is the models' bet, scored in public on HCS.
+- Beginner explanation: [IDEA.md §13](IDEA.md#13-proofs-lean-proves-the-trade).
+
+---
+
+## 1. How a plan is checked
+
+```mermaid
+flowchart LR
+    P["Plan + card<br/>(numbers with receipts)"] --> M{"proof attached?"}
+    M -- "no" --> T["Template mode<br/>fill template with numbers"]
+    M -- "yes" --> L["Proof mode<br/>fixed statement +<br/>LLM proof body"]
+    T --> C["lean-checker<br/>lake env lean<br/>timeout 10 s"]
+    L --> F{"forbidden tokens?"}
+    F -- "yes" --> X["reject"]
+    F -- "no" --> C
+    C --> A{"#print axioms<br/>only standard?"}
+    A -- "yes" --> OK["PASS + proof hash"]
+    A -- "no" --> X
+    C -- "error" --> E["FAIL + theorem,<br/>hypothesis, values"]
+    E -. "back to Plan<br/>max 3 attempts" .-> P
+```
+
+- The general theorems are proven once in `proofs/Merc/` and compiled into the checker image.
+- Template mode: the checker writes a small Lean file with the plan's concrete numbers and proves each side condition by `decide`. A failing condition names itself.
+- Proof mode (hybrid): the LLM may send its own proof body for a registered statement. The statement is fixed; only the body comes from the LLM.
+
+---
+
+## 2. Units
+
+- Prices: `Nat` scaled by 1e8, the same integers as Rust and Solidity (1.285 → 128500000).
+- Amounts: token base units (8 decimals for HBAR and HBARX, 6 for SAUCE and xSAUCE).
+- A cost is a sum of price × amount, so it carries a 1e8 factor. Both sides of every inequality carry the same factor, so the theorems need no division.
+- Core Lean 4 only (`leanprover/lean4:v4.36.0`). No Mathlib, no Batteries.
+
+---
+
+## 3. Theorems
+
+### Theorem 1, buy side (assumption holds → profit)
+
+For any amount filled `q`, at any prices inside the band `[a, b]`:
+
+```text
+R ≥ r_min          (the models' assumption: the rate holds)
+cost ≤ b · q       (every unit was bought at or below b)
+r_min ≥ b + m      (the band sits at least m below r_min)
+⇒  R · q ≥ cost + m · q
+```
+
+```lean
+namespace Merc
+
+/-- Theorem 1 (buy side). If the redemption rate `R` stays at or above `rmin`,
+every fill inside a buy band whose top `b` is at least `m` below `rmin`
+earns at least `m` per unit. -/
+theorem buy_fill_profitable (q cost R rmin b m : Nat)
+    (hcost : cost ≤ b * q)
+    (hR : rmin ≤ R)
+    (hgap : b + m ≤ rmin) :
+    cost + m * q ≤ R * q := by
+  have h1 : (b + m) * q ≤ R * q := Nat.mul_le_mul_right q (Nat.le_trans hgap hR)
+  have h2 : (b + m) * q = b * q + m * q := Nat.add_mul b m q
+  have h3 : cost + m * q ≤ b * q + m * q := Nat.add_le_add_right hcost (m * q)
+  rw [h2] at h1
+  exact Nat.le_trans h3 h1
+
+end Merc
+```
+
+- RFQ: the same theorem with `b` = the quoted price. The contract also checks `price ≤ bound` and `bound + minMargin ≤ rate`.
+- Lemma names in core Lean change between versions. If a name breaks on a toolchain bump, fix the proof; never weaken the statement.
+
+### Theorem 1s, sell side (no assumption needed)
+
+```text
+revenue ≥ a · q    (every unit was sold at or above a)
+R + m ≤ a          (the band sits at least m above the mint rate)
+⇒  R · q + m · q ≤ revenue
+```
+
+- Minting at R is guaranteed by the issuer at execution time. The contract rejects a sell band with `lower ≤ rate`, and `recenter` moves the band when R rises.
+
+### Theorem 2, exit (assumption breaks → loss capped)
+
+```text
+exit fires by t + Δt                          (scheduled watchdog and dead man's switch)
+proceeds · 10000 ≥ value · (10000 − s_bps)    (exit slippage at pool depth D is at most s)
+fees ≤ c
+⇒  (value + fees) · 10000 ≤ proceeds · 10000 + value · s_bps + c · 10000
+   i.e. loss ≤ value · s + c
+```
+
+and the instance check:
+
+```text
+value · s_bps + c · 10000 ≤ L_max · 10000
+```
+
+- `value` is the position cost (Q_max in the abstract), `s` comes from `exit_loss_bound` (worst slippage within the watchdog interval), `c` is the fixed USD fee of the exit converted at a stated HBAR price.
+- "Exit fires" is a hypothesis, not proven. Hedera's native schedules make it hold in practice (see [IDEA.md §27](IDEA.md#27-why-hedera)).
+
+---
+
+## 4. Template mode
+
+The checker renders `proofs/checker/templates/<kind>.lean.tmpl`. Example, buy band:
+
+```lean
+import Merc.BuyFill
+open Merc
+
+-- rendered by lean-checker; card = {{card_id}}
+def q : Nat := {{q}}
+def cost : Nat := {{cost}}
+def rmin : Nat := {{rmin}}
+def b : Nat := {{b}}
+def m : Nat := {{m}}
+
+theorem hcost : cost ≤ b * q := by decide
+theorem hgap : b + m ≤ rmin := by decide
+
+/-- For every future rate R that satisfies the card's assumption, the band profits. -/
+theorem t1 : ∀ R, rmin ≤ R → cost + m * q ≤ R * q :=
+  fun R hR => buy_fill_profitable q cost R rmin b m hcost hR hgap
+```
+
+- Template kinds: `buy_band`, `sell_band`, `rfq`, `exit`.
+- Every side condition is its own named theorem. The checker maps a Lean error to the theorem name (`hgap`) and returns the values.
+- `decide` on `Nat` comparisons uses the kernel's GMP acceleration, so large numerals are fast. `native_decide` is not allowed.
+
+---
+
+## 5. LLM proof bodies
+
+Statements live in `proofs/checker/statements/<id>.lean` with a `{{PROOF}}` hole:
+
+```lean
+import Merc.BuyFill
+open Merc
+theorem stmt_buy_band_v1 (q cost R rmin b m : Nat)
+    (hcost : cost ≤ b * q) (hR : rmin ≤ R) (hgap : b + m ≤ rmin) :
+    cost + m * q ≤ R * q := by
+  {{PROOF}}
+```
+
+Rules the checker enforces:
+- The LLM sends `{ "statement_id": "stmt_buy_band_v1", "body": "<tactics>" }`. It cannot send a statement.
+- Rejected tokens in the body: `sorry`, `admit`, `axiom`, `unsafe`, `implemented_by`, `extern`, `native_decide`, `set_option`, `macro`, `syntax`, `elab`, `import`, `open ... in` with `private`, `#eval`, `#exit`.
+- After it compiles, `#print axioms stmt_…` may list only `propext`, `Quot.sound`, `Classical.choice`.
+- Timeout `LEAN_TIMEOUT_SECS` (10 s). Memory and CPU are capped by the container.
+- The template instance check still runs. The LLM proof adds a proof of the general statement; it never replaces the numeric side conditions.
+
+---
+
+## 6. lean-checker API
+
+`POST /check`
+
+```json
+{
+  "kind": "buy_band | sell_band | rfq | exit | proof",
+  "card_id": "0192f3...",
+  "params": { "q": 1000000000000, "cost": 1277478000000000000, "rmin": 130000000, "b": 128500000, "m": 1000000 },
+  "proof": { "statement_id": "stmt_buy_band_v1", "body": "..." }
+}
+```
+
+Response:
+
+```json
+{
+  "status": "pass | fail | rejected | timeout",
+  "theorems": ["hcost", "hgap", "t1"],
+  "failed": { "theorem": "hgap", "detail": "b + m ≤ rmin with b = 129500000, m = 1000000, rmin = 130000000" },
+  "proof_hash": "0x<sha256(rendered file || lean version || olean hash)>",
+  "lean_version": "v4.36.0",
+  "elapsed_ms": 41
+}
+```
+
+- `GET /health` returns the Lean version and the hash of the compiled `Merc` library.
+- The proof hash goes into the HCS card and into `setBands` / the quote as `proofHash`.
+
+---
+
+## 7. Layout
+
+```text
+proofs/
+├── lean-toolchain            leanprover/lean4:v4.36.0
+├── lakefile.toml             lib "Merc", core only
+├── Merc.lean                 imports every module below
+├── Merc/
+│   ├── Units.lean            SCALE = 100000000, BPS = 10000
+│   ├── BuyFill.lean          Theorem 1 (buy)
+│   ├── SellFill.lean         Theorem 1s (sell)
+│   ├── ExitLoss.lean         Theorem 2
+│   └── Rfq.lean              Theorem 1 specialised to a quoted price
+└── checker/
+    ├── Cargo.toml, src/      HTTP server (Rust, axum)
+    ├── Dockerfile            builds Merc + server, no network at run time
+    ├── templates/            buy_band, sell_band, rfq, exit (.lean.tmpl)
+    └── statements/           registered statements for LLM proof bodies
+```
+
+Coding standards for Lean: [CONTRIBUTING.md §7](CONTRIBUTING.md#7-lean-standards).

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "model_slot": "decision",
+  "notes": "Asked after Investigate. state = Observe snapshot + the LLM evidence summary + r_min + horizon. rate_holds.p is calibrated by the calibrate tool before the Gate. If |p - 0.5| < SECOND_LOOK_BAND the LLM takes one second look and Jev answers again.",
+  "questions": {
+    "seller_label": {
+      "type": "choice",
+      "instructions": "Who is on the other side of the recent flow, based only on the evidence summary?",
+      "criteria": {
+        "forced_liquidation": "A seller forced to sell now: liquidation, margin call, fund redemption. Backing is fine.",
+        "holder_leaving": "A long-time holder exiting normally.",
+        "arbitrage_bot": "A bot moving price between pools; no information about backing.",
+        "market_panic": "Many sellers reacting to news or fear, not to a problem with this token's backing.",
+        "unknown_fresh_wallet": "A new or unexplained wallet; source of tokens unclear.",
+        "exploit_pattern": "Signs the backing is broken: new minting path, bridge drain, key change, exploit alert."
+      }
+    },
+    "rate_holds": {
+      "type": "noul",
+      "instructions": "Will the redemption value (R for HBARX, rho for xSAUCE) stay at or above {{r_min}} for the next {{horizon_hours}} hours, and will redemptions keep working?"
+    }
+  }
+}

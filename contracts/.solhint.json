@@ -1,0 +1,23 @@
+{
+  "extends": "solhint:recommended",
+  "plugins": [],
+  "rules": {
+    "compiler-version": ["error", "0.8.30"],
+    "func-visibility": ["error", { "ignoreConstructors": true }],
+    "custom-errors": "error",
+    "reason-string": "off",
+    "no-console": "error",
+    "no-global-import": "error",
+    "no-unused-import": "error",
+    "named-parameters-mapping": "warn",
+    "immutable-vars-naming": ["warn", { "immutablesAsConstants": false }],
+    "private-vars-leading-underscore": ["error", { "strict": false }],
+    "use-natspec": "error",
+    "max-line-length": ["error", 100],
+    "not-rely-on-time": "off",
+    "avoid-low-level-calls": "off",
+    "gas-custom-errors": "error",
+    "gas-calldata-parameters": "warn",
+    "gas-struct-packing": "warn"
+  }
+}

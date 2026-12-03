@@ -1,0 +1,18 @@
+# Build the merc binary, then copy it into a slim runtime image.
+FROM rust:1.99-slim-bookworm AS build
+WORKDIR /src
+RUN apt-get update && apt-get install -y --no-install-recommends pkg-config protobuf-compiler \
+    && rm -rf /var/lib/apt/lists/*
+COPY agent/ ./
+ENV SQLX_OFFLINE=true
+RUN cargo build --release --locked --bin merc
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* && useradd -r -u 10001 merc
+COPY --from=build /src/target/release/merc /usr/local/bin/merc
+COPY agent/migrations /app/migrations
+USER merc
+WORKDIR /app
+ENTRYPOINT ["merc"]
+CMD ["run"]

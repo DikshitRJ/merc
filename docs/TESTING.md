@@ -1,0 +1,152 @@
+# Testing
+
+How Merc is tested. Tests come first: write the failing test, then the code.
+
+There is no local Hedera node. Contracts are tested on a fork of Hedera mainnet state and on testnet. Postgres and lean-checker run in Docker, locally and in CI.
+
+---
+
+## 1. Test layers
+
+```mermaid
+flowchart TB
+    U["Unit + property tests<br/>merc-math, merc-domain, Solidity units<br/>no network, seconds"]
+    G["Golden tests<br/>TOOLS.md values, same in Rust, Solidity, Lean"]
+    F["Foundry fork tests<br/>real Stader, Infinity Pool, SaucerSwap state"]
+    I["Rust integration tests<br/>Postgres + lean-checker + fake models"]
+    T["Testnet runs<br/>deployed vault, real HCS, real models"]
+    U --> G --> F --> I --> T
+```
+
+| Layer | Where | Runs in | Needs |
+|---|---|---|---|
+| Rust unit and property | `#[cfg(test)]` in each crate | CI phase 1 | nothing |
+| Golden values | `merc-math/tests/golden.rs`, `contracts/test/unit/Golden.t.sol`, `proofs/checker/tests/` | CI phase 1 | nothing |
+| Solidity unit, fuzz | `contracts/test/unit/` | CI phase 1 | nothing |
+| Solidity invariant | `contracts/test/invariant/` | CI phase 1 | nothing |
+| Lean | `lake build` | CI phase 1 | Lean toolchain |
+| Solidity fork | `contracts/test/fork/` | CI phase 2 | mainnet RPC (Hashio) |
+| Rust integration | `agent/crates/*/tests/` | CI phase 2 | Postgres, lean-checker |
+| Testnet end to end | `agent/crates/merc/tests/testnet_*.rs` (`#[ignore]` by default) | CI phase 2 on `development`, by hand | testnet account, deployed vault |
+
+---
+
+## 2. Rust
+
+### Unit and property tests
+- `merc-math`: every function has golden tests ([TOOLS.md](TOOLS.md#golden-values-unit-tests-must-assert-these)) and proptest properties:
+  - rounding is always against Merc (`buy avg_ceil ≥ exact`, `sell avg_floor ≤ exact`),
+  - `isqrt_floor(n)² ≤ n < (isqrt_floor(n) + 1)²`,
+  - `fill_profit` is never positive when `b + m > r_min`,
+  - no function panics on any `u128` input (overflow returns `Err`).
+- `merc-domain`: JSON round trips; schema snapshots (`insta`) for `Plan`, `Card`, `Receipt`, `RfqReply`.
+- `merc-tools`: each tool returns a receipt; receipt hashes are stable; scopes never expose locked tools.
+
+### Integration tests
+- Postgres: `sqlx::test` creates a fresh database per test and runs migrations.
+- lean-checker: tests call `LEAN_CHECKER_URL`; CI starts the container.
+- Models: a `FakeLlm` and a `FakeDecisionModel` implement the provider traits with scripted answers. No test calls a paid model.
+- Chain: a `FakeChain` serves recorded mirror-node and `eth_call` responses from `agent/crates/merc-chain/tests/fixtures/`.
+
+Graph tests (`merc-graph/tests/`):
+
+| Test | Proves |
+|---|---|
+| `quiet_tick_skips_models` | triage below threshold → no LLM call, bands unchanged |
+| `big_seller_tick_places_bands` | full path Observe → Execute; HCS commit before execute |
+| `low_confidence_pulls_buy_side` | p below p* → `pull_buy_side`, sell side unchanged |
+| `second_look_runs_once` | p = 0.55 → one second look, then Gate |
+| `exploit_label_pulls_now` | top label `exploit_pattern` → pull, no Plan |
+| `lean_fail_retries_then_stops` | 3 failed proofs → no execute, failure on HCS ops topic |
+| `guard_rejects_unreceipted_number` | a plan number without a receipt is rejected |
+| `guard_routes_big_size_to_guardian` | size > guardianAbove → scheduled transaction, not direct call |
+| `budget_survival_skips_llm` | Survival mode → no model calls, safety jobs still run |
+| `rfq_session_respects_lock` | tick and RFQ never execute at the same time |
+| `rfq_quote_matches_card` | signed quote price ≤ bound ≤ r_min − m |
+| `prompt_reload_keeps_old_on_error` | bad prompt file → old prompts stay, error logged |
+
+### Commands
+
+```bash
+cd agent
+cargo test --workspace --lib                    # unit
+docker compose -f ../deploy/docker-compose.yml -f ../deploy/docker-compose.test.yml \
+  --env-file ../deploy/.env up -d postgres lean-checker
+export DATABASE_URL=postgres://merc:change-me@127.0.0.1:5432/merc LEAN_CHECKER_URL=http://127.0.0.1:8090
+cargo test --workspace --tests                  # integration
+cargo test -p merc --test testnet_tick -- --ignored   # testnet, needs deploy/.env
+```
+
+---
+
+## 3. Solidity
+
+| Kind | File pattern | What |
+|---|---|---|
+| Unit | `test/unit/MercVault.<Area>.t.sol` | one area per file: Quoting, Rfq, Hedging, Safety, Pooling, Books, Upgrade |
+| Fuzz | inside unit files, `testFuzz_*` | band edges, quote prices, deposit sizes |
+| Invariant | `test/invariant/MercVault.invariant.t.sol` + `Handler.sol` | the list below |
+| Fork | `test/fork/*.fork.t.sol` | real Stader mint and unstake, real Infinity Pool, real SaucerSwap V2 positions |
+| Golden | `test/unit/Golden.t.sol` | `FixedPoint` and `RangeMath` match TOOLS.md values |
+
+Invariants:
+- No caller without `AGENT_ROLE` or `GUARDIAN_ROLE` changes bands, limits or roles.
+- A buy band upper edge plus `minMargin` is never above the recorded rate.
+- A sell band lower edge is never at or below the rate.
+- A nonce is filled at most once.
+- Inventory never exceeds `inventoryNavBps` of NAV after any call.
+- mHBAR supply × share price ≈ NAV (within rounding, always rounded against the depositor).
+- No call path sends value to an address other than the vault, a seller under a valid quote, a protocol adapter target, or a withdrawing holder.
+
+Mocks for unit tests: `test/mocks/` has `MockStader`, `MockInfinityPool`, `MockSaucerPool`, `MockHTS` (etched at 0x167) and `MockHSS` (etched at 0x16b). Fork tests use `hedera-forking`, which emulates HTS on a fork.
+
+Commands:
+
+```bash
+cd contracts
+forge test --no-match-path 'test/fork/*'                   # unit, fuzz, invariant
+forge test --match-path 'test/fork/*' --fork-url https://mainnet.hashio.io/api
+forge coverage --report summary
+forge snapshot --check                                     # gas regression
+```
+
+---
+
+## 4. Lean
+
+- `lake build` must pass with no `sorry`. CI also greps for forbidden tokens.
+- lean-checker tests (`proofs/checker/tests/`):
+  - a good buy band passes; `hgap` fails with the expected values,
+  - each forbidden token in an LLM body is rejected before Lean runs,
+  - a body that loops hits the 10 s timeout,
+  - `#print axioms` with an extra axiom is rejected.
+
+---
+
+## 5. Testnet checks (before every release PR)
+
+- [ ] Deploy the vault from `development` to testnet (`Deploy.s.sol`).
+- [ ] `merc check-config` passes.
+- [ ] Run for one hour: heartbeat, watchdog and switch schedules appear on HashScan.
+- [ ] Simulated seller (scripts/sim_seller) sells into the band; HCS shows card before fill.
+- [ ] RFQ round trip with the test client agent; `fillQuote` succeeds; replayed nonce fails.
+- [ ] Stop the agent; dead man's switch pulls the buy side after `deadManDelay`.
+- [ ] Deposit and withdraw mHBAR through UCP checkout.
+- [ ] Record transaction ids in the release PR as evidence.
+
+---
+
+## 6. Scenario → test map
+
+| Scenario (from ARCHITECTURE and IDEA) | Test |
+|---|---|
+| Big seller hits the pool | `big_seller_tick_places_bands`, fork `SaucerBand.fork.t.sol` |
+| Assumption breaks (rate falls) | `MercVault.Safety.t.sol::test_watchdogTripsOnRateFall`, invariant rate |
+| Agent dies | `MercVault.Safety.t.sol::test_deadManSwitchPulls`, testnet check |
+| RFQ deal | `rfq_quote_matches_card`, `MercVault.Rfq.t.sol` |
+| Replay a quote | `MercVault.Rfq.t.sol::test_revertsOnUsedNonce` |
+| Model unsure | `second_look_runs_once`, `low_confidence_pulls_buy_side` |
+| Proof fails | `lean_fail_retries_then_stops` |
+| Out of budget | `budget_survival_skips_llm` |
+| Depositor joins and leaves | `MercVault.Pooling.t.sol`, testnet check |
+| Prompt injection in a feed | `merc-models/tests/injection.rs` (data stays fenced; no locked tool reachable) |
