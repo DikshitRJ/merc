@@ -323,6 +323,17 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `contracts/src/interfaces/IMercVault.sol`
 
+**`contracts/src/libraries/`**
+
+- `contracts/src/libraries/FixedPoint.sol`
+- `contracts/src/libraries/RangeMath.sol`
+
+**`contracts/test/unit/`**
+
+- `contracts/test/unit/FixedPoint.t.sol`
+- `contracts/test/unit/Golden.t.sol`
+- `contracts/test/unit/RangeMath.t.sol`
+
 **`deploy/`**
 
 - `deploy/.env.example`
