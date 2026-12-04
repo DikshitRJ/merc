@@ -13,7 +13,7 @@
   - Guard re-runs receipts and checks limits; Commit waits for HCS consensus before Execute; idempotent actions
   - binary: config, `migrate`, `check-config`, `tick --once`, tick loop, heartbeat job; `.env.example` complete
   - graph tests from TESTING.md §2 that do not need real models
-- [ ] 3.3 [feat] Vault deployment scripts and invariant tests (importance: 3) (depends: 1.2) <!-- gh:#8 -->
+- [x] 3.3 [feat] Vault deployment scripts and invariant tests (importance: 3) (depends: 1.2) <!-- gh:#8 -->
   - `Deploy.s.sol`, `Configure.s.sol`, `Upgrade.s.sol` with linked adapters
   - `test/invariant/` handler and the invariants in TESTING.md §3
   - upgrade test and storage layout check
