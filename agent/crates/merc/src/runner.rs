@@ -1,20 +1,23 @@
 //! Runs a command: wires the dependencies and drives the engine.
 //!
-//! Imports: `merc-graph` (engine), `merc-store`, `crate::live`, `crate::demo`.
+//! Imports: `merc-graph` (engine), `merc-store`, `crate::live`, `crate::demo`, `crate::models`.
 //! Exports: [`Action`], [`run`].
-//! Functions: [`run`], `drive`, `tick_loop`, `heartbeat_loop`.
+//! Functions: [`run`], `run_real`, `sync_budget`, `budget_day_loop`, `drive`, `tick_loop`,
+//! `heartbeat_loop`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
+use chrono::{NaiveTime, Utc};
 use merc_graph::{Chain, Engine, Env};
 use merc_models::fake::FakeEmbedder;
-use merc_models::{DecisionModel, Embedder, Llm};
+use merc_models::{BudgetTracker, DecisionModel, Embedder, Llm};
 use merc_store::Store;
 use merc_tools::{LeanClient, Scopes};
 
 use crate::settings::Settings;
-use crate::{demo, live};
+use crate::{demo, live, models};
 
 /// A command after parsing.
 #[derive(Debug, Clone, Copy)]
@@ -40,7 +43,7 @@ pub enum Action {
 /// Runs `action` with `settings`.
 ///
 /// # Errors
-/// Returns the first error. A live tick without `--fake-models` is refused.
+/// Returns the first error. A live tick without `--fake-models` needs the model settings.
 pub async fn run(
     demo_mode: bool,
     fake_models: bool,
@@ -89,14 +92,14 @@ pub async fn run(
     if let Action::CheckConfig { .. } = action {
         return check_live(&chain, &settings).await;
     }
-    if matches!(action, Action::Tick { .. } | Action::Run) && !fake_models {
-        bail!("live ticks need real models (M4). Use --demo, or --fake-models for a test run");
-    }
-    let (llm, decision, _) = demo::models();
     let lean = LeanClient::new(
         &settings.lean_url,
         Duration::from_secs(settings.lean_timeout_secs),
     )?;
+    if matches!(action, Action::Tick { .. } | Action::Run) && !fake_models {
+        return run_real(store, chain, lean, scopes, action, &settings).await;
+    }
+    let (llm, decision, _) = demo::models();
     let env = Env::new(
         store,
         chain,
@@ -109,6 +112,65 @@ pub async fn run(
     .with_lean(lean);
     let engine = Engine::new(env, &settings.database_url).await?;
     drive(&engine, action, &settings).await
+}
+
+/// Runs ticks with the real models: builds the paying clients, syncs the budget and drives.
+async fn run_real<C: Chain>(
+    store: Store,
+    chain: C,
+    lean: LeanClient,
+    scopes: Scopes,
+    action: Action,
+    settings: &Settings,
+) -> Result<()> {
+    let model_settings = models::ModelSettings::from_env(settings.graph.judge_horizon_h)?;
+    let real = models::build(&model_settings, &settings.prompts_dir)?;
+    tracing::info!(payer = %real.payer_address, "x402 payer ready: top it up with USDC on Base");
+    sync_budget(&store, &real.budget).await?;
+    tokio::spawn(budget_day_loop(store.clone(), Arc::clone(&real.budget)));
+    #[cfg(unix)]
+    let _reload = real.prompts.reload_on_sighup()?;
+    let env = Env::new(
+        store,
+        chain,
+        real.llm,
+        real.decision,
+        real.embedder,
+        scopes,
+        settings.graph.clone(),
+    )
+    .with_lean(lean)
+    .with_budget(real.budget, real.payments);
+    let engine = Engine::new(env, &settings.database_url).await?;
+    drive(&engine, action, settings).await
+}
+
+/// Starts today's budget from what the `payments` table says was spent since midnight UTC.
+async fn sync_budget(store: &Store, budget: &BudgetTracker) -> Result<()> {
+    let midnight = Utc::now().date_naive().and_time(NaiveTime::MIN).and_utc();
+    budget.new_day();
+    budget.record_spend(
+        store
+            .spent_since(midnight)
+            .await
+            .context("cannot read today's payments")?,
+    );
+    Ok(())
+}
+
+/// Resets the budget when the UTC day changes.
+async fn budget_day_loop(store: Store, budget: Arc<BudgetTracker>) {
+    let mut day = Utc::now().date_naive();
+    loop {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        let today = Utc::now().date_naive();
+        if today != day {
+            day = today;
+            if let Err(error) = sync_budget(&store, &budget).await {
+                tracing::error!(%error, "budget day reset failed");
+            }
+        }
+    }
 }
 
 /// Reads the vault and the mirror node once, to prove the settings work.

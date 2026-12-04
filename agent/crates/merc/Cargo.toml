@@ -12,7 +12,7 @@ workspace = true
 
 [dependencies]
 merc-domain.workspace = true
-# The `fake` features serve `--demo` and `--fake-models`. Real models arrive with M4.
+# The `fake` features serve `--demo` and `--fake-models`.
 merc-chain = { workspace = true, features = ["fake"] }
 merc-store.workspace = true
 merc-models = { workspace = true, features = ["fake"] }

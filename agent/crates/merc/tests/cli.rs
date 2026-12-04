@@ -83,7 +83,7 @@ fn check_config_rejects_a_bad_address() {
 }
 
 #[test]
-fn live_tick_is_refused_without_the_fake_models_flag() {
+fn live_tick_needs_the_model_settings_without_the_fake_models_flag() {
     // The refusal happens after the database connects, so this needs Postgres.
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
     let mut env = full_env();
@@ -96,7 +96,7 @@ fn live_tick_is_refused_without_the_fake_models_flag() {
     let out = merc(&["tick", "--once"], &env);
     assert!(!out.status.success());
     assert!(
-        text(&out.stderr).contains("real models"),
+        text(&out.stderr).contains("LLM_BASE_URL is missing"),
         "{}",
         text(&out.stderr)
     );

@@ -479,6 +479,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/crates/merc/src/demo.rs`
 - `agent/crates/merc/src/live.rs`
 - `agent/crates/merc/src/main.rs`
+- `agent/crates/merc/src/models.rs`
 - `agent/crates/merc/src/runner.rs`
 - `agent/crates/merc/src/settings.rs`
 
