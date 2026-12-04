@@ -3,7 +3,7 @@
 
 ## 1. Math and vault core
 
-- [ ] 1.1 [feat] merc-math: units, rounding and every TOOLS.md formula with golden and property tests (importance: 5) <!-- gh:#1 -->
+- [x] 1.1 [feat] merc-math: units, rounding and every TOOLS.md formula with golden and property tests (importance: 5) <!-- gh:#1 -->
   - `Price`, `Amount`, `Prob`, `Bps`, `Side`, `MathError`; checked ops; `div_up`, `div_down`, `isqrt`, `isqrt_up`
   - `avg_fill`, `range_amounts`, `fill_profit`, `expected_value`, `min_confidence`, `kelly_size`, `calibrate` (+ Brier, kappa), `ratio_forecast`, `rfq_bound`
   - `simulate_swap` constant product and `exit_loss_bound` math

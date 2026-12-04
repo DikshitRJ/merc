@@ -243,11 +243,28 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-math/`**
 
+- `agent/crates/merc-math/AGENTS.md`
 - `agent/crates/merc-math/Cargo.toml`
+
+**`agent/crates/merc-math/proptest-regressions/`**
+
+- `agent/crates/merc-math/proptest-regressions/proptests.txt`
 
 **`agent/crates/merc-math/src/`**
 
+- `agent/crates/merc-math/src/decision.rs`
+- `agent/crates/merc-math/src/error.rs`
+- `agent/crates/merc-math/src/forecast.rs`
 - `agent/crates/merc-math/src/lib.rs`
+- `agent/crates/merc-math/src/proptests.rs`
+- `agent/crates/merc-math/src/range.rs`
+- `agent/crates/merc-math/src/rounding.rs`
+- `agent/crates/merc-math/src/simulate.rs`
+- `agent/crates/merc-math/src/units.rs`
+
+**`agent/crates/merc-math/tests/`**
+
+- `agent/crates/merc-math/tests/golden.rs`
 
 **`agent/crates/merc-models/`**
 
