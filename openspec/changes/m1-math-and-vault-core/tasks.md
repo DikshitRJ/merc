@@ -9,7 +9,7 @@
   - `simulate_swap` constant product and `exit_loss_bound` math
   - `tests/golden.rs` with every TOOLS.md golden value; proptest properties from TESTING.md §2
   - Rust CI phase 1 stays green (`scripts/verify.sh`)
-- [ ] 1.2 [feat] MercVault core: libraries, storage, roles, quoting and safety with mocks, unit, golden and fork tests (importance: 5) <!-- gh:#2 -->
+- [x] 1.2 [feat] MercVault core: libraries, storage, roles, quoting and safety with mocks, unit, golden and fork tests (importance: 5) <!-- gh:#2 -->
   - submodules: forge-std, openzeppelin-contracts-upgradeable, openzeppelin-foundry-upgrades, hedera-forking
   - `FixedPoint`, `RangeMath`, `HederaTokens`, `HederaSchedule`, `MercVaultStorage`
   - `initialize`, roles, `setLimits`, `setTokenConfig`, `setBands`, `pullBuySide`, `recenter`, `watchdog`, `heartbeat`, `resume`, `emergencyStop`, views

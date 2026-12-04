@@ -190,6 +190,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `.editorconfig`
 - `.gitignore`
+- `.gitmodules`
 - `.taskflow.json`
 - `AGENTS.md`
 - `Merc Abstract.pdf`
@@ -306,13 +307,73 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `contracts/.solhint.json`
 - `contracts/AGENTS.md`
+- `contracts/foundry.lock`
 - `contracts/foundry.toml`
 - `contracts/remappings.txt`
 - `contracts/slither.config.json`
 
+**`contracts/lib/`**
+
+- `contracts/lib/forge-std`
+- `contracts/lib/hedera-forking`
+- `contracts/lib/openzeppelin-contracts-upgradeable`
+- `contracts/lib/openzeppelin-foundry-upgrades`
+
+**`contracts/src/`**
+
+- `contracts/src/MercVault.sol`
+- `contracts/src/MercVaultStorage.sol`
+
+**`contracts/src/adapters/`**
+
+- `contracts/src/adapters/InfinityPoolAdapter.sol`
+- `contracts/src/adapters/SaucerV2Adapter.sol`
+- `contracts/src/adapters/StaderAdapter.sol`
+
 **`contracts/src/interfaces/`**
 
+- `contracts/src/interfaces/IHederaScheduleService.sol`
+- `contracts/src/interfaces/IHederaTokenService.sol`
+- `contracts/src/interfaces/IInfinityPool.sol`
 - `contracts/src/interfaces/IMercVault.sol`
+- `contracts/src/interfaces/INonfungiblePositionManager.sol`
+- `contracts/src/interfaces/ISaucerV2Pool.sol`
+- `contracts/src/interfaces/IStader.sol`
+
+**`contracts/src/libraries/`**
+
+- `contracts/src/libraries/FixedPoint.sol`
+- `contracts/src/libraries/HederaSchedule.sol`
+- `contracts/src/libraries/HederaTokens.sol`
+- `contracts/src/libraries/RangeMath.sol`
+
+**`contracts/test/fork/`**
+
+- `contracts/test/fork/SaucerV2.fork.t.sol`
+- `contracts/test/fork/Schedule.fork.t.sol`
+- `contracts/test/fork/Stader.fork.t.sol`
+
+**`contracts/test/mocks/`**
+
+- `contracts/test/mocks/MockERC20.sol`
+- `contracts/test/mocks/MockHSS.sol`
+- `contracts/test/mocks/MockHTS.sol`
+- `contracts/test/mocks/MockInfinityPool.sol`
+- `contracts/test/mocks/MockPositionManager.sol`
+- `contracts/test/mocks/MockSaucerPool.sol`
+- `contracts/test/mocks/MockStader.sol`
+
+**`contracts/test/unit/`**
+
+- `contracts/test/unit/FixedPoint.t.sol`
+- `contracts/test/unit/Golden.t.sol`
+- `contracts/test/unit/MercVault.Quoting.t.sol`
+- `contracts/test/unit/MercVault.Safety.t.sol`
+- `contracts/test/unit/RangeMath.t.sol`
+
+**`contracts/test/utils/`**
+
+- `contracts/test/utils/VaultTestBase.sol`
 
 **`deploy/`**
 
