@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update fills set pnl = $2::text::numeric, closed_at = $3 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dfad57e7112d331f6e352c571469056ee79f73c238f9cc620e663bb3c005f476"
+}

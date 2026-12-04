@@ -4630,6 +4630,7 @@ name = "merc-chain"
 version = "0.1.0"
 dependencies = [
  "alloy",
+ "chrono",
  "erc8004",
  "hiero-sdk",
  "merc-domain",
@@ -4709,6 +4710,7 @@ dependencies = [
  "serde_json",
  "sqlx 0.9.1",
  "thiserror 2.0.21",
+ "tokio",
  "tracing",
  "uuid",
 ]

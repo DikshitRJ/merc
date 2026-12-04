@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update ticks set outcome = $2, ended_at = now() where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1c0f0ab4b4e66e5224b9ea54dc17680e16ea6e3a9b3c33c2d52baafc3ff2fac7"
+}

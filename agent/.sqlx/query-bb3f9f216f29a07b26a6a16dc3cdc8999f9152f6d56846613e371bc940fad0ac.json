@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into post_mortems (id, body, embedding) values ($1, $2, $3::text::vector)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bb3f9f216f29a07b26a6a16dc3cdc8999f9152f6d56846613e371bc940fad0ac"
+}

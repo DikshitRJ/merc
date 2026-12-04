@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select snapshot from observations where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "snapshot",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "snapshot"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0f5b61131348a7fd9fc5994cd14704d7baec0a00e2d669be8800abdadba48157"
+}

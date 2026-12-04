@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into feeds (id, kind, enabled, config) values ($1, $2, $3, $4)\n             on conflict (id) do update set kind = excluded.kind, enabled = excluded.enabled,\n                                             config = excluded.config",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bool",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d72610aacf3037d39e523f59129d6a7355f6b3430b86460419d62941689acc9a"
+}

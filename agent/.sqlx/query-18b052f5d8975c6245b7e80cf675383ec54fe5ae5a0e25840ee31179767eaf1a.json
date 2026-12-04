@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select i.id, i.feed_id, i.title, i.summary, i.published_at\n             from feed_items i join feeds f on f.id = i.feed_id\n             where f.enabled and i.published_at >= $1\n               and ($2::text is null or i.feed_id = $2)\n               and (cardinality($3::text[]) = 0 or i.tags && $3)\n             order by i.published_at desc limit $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "feed_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "feed_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feed_items",
+            "name": "feed_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feed_items",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "summary",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feed_items",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "published_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "feed_items",
+            "name": "published_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Text",
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "18b052f5d8975c6245b7e80cf675383ec54fe5ae5a0e25840ee31179767eaf1a"
+}

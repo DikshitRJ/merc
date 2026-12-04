@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select jsonb_build_object(\n                         'id', p.id, 'body', p.body, 'created_at', p.created_at,\n                         'fills', coalesce((select jsonb_agg(f.fill_id) from post_mortem_fills f\n                                            where f.post_mortem_id = p.id), '[]'::jsonb)) as \"row!\"\n                       from post_mortems p\n                       where ($1::timestamptz is null or p.created_at >= $1)\n                         and ($2::timestamptz is null or p.created_at < $2)\n                       order by p.created_at desc, p.id limit $3 offset $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "row!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a2c4f9f5032834a761981be44e1a70332ba50e5c334cfac4e3a232db79f3f8d5"
+}

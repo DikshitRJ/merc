@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into post_mortem_fills (post_mortem_id, fill_id)\n             select $1, f from unnest($2::uuid[]) as f on conflict do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "86766f94979f28ea440cc4e3ac4627d51e0ab8089eea7462de85f07ea7a2a265"
+}
