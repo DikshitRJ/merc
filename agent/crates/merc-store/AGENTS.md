@@ -8,7 +8,8 @@ Postgres access through sqlx. Every query Merc runs is a typed function here.
 - Receipts: `insert_receipt`, `receipts_for_tick`. Judge: `insert_evidence`, `insert_judgment`, `resolve_judgment`, `resolved_history`.
 - Cards and plans: `insert_card`, `card`, `set_card_hcs_seq`, `insert_plan`, `set_plan_proof`, `plan`.
 - Actions: `record_action` (false when the idempotency key exists), `update_action`, `action_for`, `actions_for_tick`.
-- RFQ: `insert_rfq`, `set_rfq_status`, `append_rfq_message`, `insert_quote`, `nonce_used`.
+- RFQ: `insert_rfq`, `rfq`, `open_rfq_of`, `rfq_size_since`, `set_rfq_status`, `append_rfq_message`, `insert_quote`, `quote_for_rfq`, `nonce_used`, `next_quote_nonce`.
+- `lock_inventory`: the inventory lock that Guard and Execute take in tick and RFQ sessions. It returns an `InventoryLock`; call `release` when done.
 - Fills: `insert_fill`, `fill`, `close_fill`, `insert_markout`, `markouts`.
 - Learn: `insert_post_mortem`, `insert_lesson` (checks closed fills), `playbook_search`, `pnl_summary`, `insert_payment`, `spent_since`.
 - Feeds: `upsert_feed`, `upsert_feed_item`, `feed_headlines`, `feed_item_page`. HCS: `insert_hcs_message`, `hcs_messages`.
@@ -24,6 +25,7 @@ One file per table group in `src/`. `src/codec.rs` converts numeric text, ppm, h
 - `query_history` rejects a filter that does not apply to the kind.
 - After any SQL change, run `cargo sqlx prepare --workspace` with `DATABASE_URL` set and commit `agent/.sqlx`. CI builds with `SQLX_OFFLINE=true`.
 - New table: a new migration file. Never edit an applied migration.
+- Take the inventory lock only in Guard and Execute, and hold it for as short a time as you can. Call `next_quote_nonce` while you hold it.
 
 ## Test
 ```bash

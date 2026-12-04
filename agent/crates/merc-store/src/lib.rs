@@ -8,10 +8,10 @@
 //! `docs/CODEBASE.md` and `agent/crates/merc-store/AGENTS.md`.
 //!
 //! Imports: `sqlx` (Postgres pool, macros, migrations), `merc-domain` (types), `serde_json`,
-//! `uuid`, `chrono`, `tracing`.
+//! `uuid`, `chrono`, `tokio` (the inventory lock queue), `tracing`.
 //!
-//! Exports: [`Store`], [`StoreError`], [`MIGRATOR`], [`EMBEDDING_DIM`] and the row types
-//! of each repository module.
+//! Exports: [`Store`], [`StoreError`], [`InventoryLock`], [`MIGRATOR`], [`EMBEDDING_DIM`] and
+//! the row types of each repository module.
 
 mod actions;
 mod codec;
@@ -22,6 +22,7 @@ mod hcs;
 mod history;
 mod judgments;
 mod learn;
+mod lock;
 mod observations;
 mod plans;
 mod receipts;
@@ -37,8 +38,9 @@ pub use feeds::{FEED_PAGE_CHARS, FeedHeadline, FeedItemPage, NewFeedItem};
 pub use history::HistoryPage;
 pub use judgments::NewEvidence;
 pub use learn::{LessonHit, PnlRow};
+pub use lock::InventoryLock;
 pub use plans::{NewPlan, PlanRow, ProofStatus};
-pub use rfqs::{NewQuote, NewRfq};
+pub use rfqs::{NewQuote, NewRfq, QuoteRow, RfqRow};
 pub use ticks::TickRow;
 
 /// The embedded migrations in `agent/migrations`.
@@ -48,6 +50,8 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations"
 #[derive(Debug, Clone)]
 pub struct Store {
     pool: PgPool,
+    /// Queues this process's sessions in front of the Postgres inventory lock.
+    inventory: lock::LocalQueue,
 }
 
 impl Store {
@@ -61,13 +65,16 @@ impl Store {
             .acquire_timeout(std::time::Duration::from_secs(10))
             .connect(url)
             .await?;
-        Ok(Self { pool })
+        Ok(Self::from_pool(pool))
     }
 
     /// Wraps an existing pool (tests use the pool `sqlx::test` creates).
     #[must_use]
-    pub const fn from_pool(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn from_pool(pool: PgPool) -> Self {
+        Self {
+            pool,
+            inventory: lock::LocalQueue::default(),
+        }
     }
 
     /// The underlying pool.
