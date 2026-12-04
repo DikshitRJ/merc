@@ -338,7 +338,7 @@ Reference implementation: `contracts/src/interfaces/IMercVault.sol`.
 | Lean | (none; follow style) | `lake build` with warnings visible | grep for forbidden tokens | `lakefile.toml` |
 | Prompts, JSON | 2-space JSON | `python3 -m json.tool`, scope check | | `.editorconfig` |
 | Markdown | | Mermaid renders (preview) | | `.editorconfig` |
-| SQL | lower-case keywords, one statement per migration file | `cargo sqlx prepare --check` | | `agent/migrations` |
+| SQL | lower-case keywords, one table (with its indexes) per migration file, never edit an applied migration | `cargo sqlx prepare --workspace --check` | | `agent/migrations`, `agent/.sqlx` |
 
 Local gate, run before every push:
 

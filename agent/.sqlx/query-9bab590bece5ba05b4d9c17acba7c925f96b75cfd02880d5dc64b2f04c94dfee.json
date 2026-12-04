@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select snapshot from observations where token = $1 order by at desc limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "snapshot",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "snapshot"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9bab590bece5ba05b4d9c17acba7c925f96b75cfd02880d5dc64b2f04c94dfee"
+}

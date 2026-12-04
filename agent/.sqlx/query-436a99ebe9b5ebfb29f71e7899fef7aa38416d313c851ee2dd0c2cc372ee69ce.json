@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into cards (id, tick_id, judgment_id, rfq_id, token, r_min_e8, horizon_h,\n                                watch, label, p_used_ppm, prompt_hashes, hcs_seq)\n             values ($1, $2, $3, $4, $5, $6::text::numeric, $7, $8, $9, $10, $11, $12)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int4",
+        "Jsonb",
+        "Text",
+        "Int4",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "436a99ebe9b5ebfb29f71e7899fef7aa38416d313c851ee2dd0c2cc372ee69ce"
+}

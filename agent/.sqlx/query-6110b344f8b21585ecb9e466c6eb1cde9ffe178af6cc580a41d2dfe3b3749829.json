@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select jsonb_build_object(\n                         'id', id, 'source', source, 'token', token, 'side', side,\n                         'amount', amount::text, 'avg_price_e8', avg_price_e8::text, 'tx_id', tx_id,\n                         'label', label, 'pnl', pnl::text, 'at', at, 'closed_at', closed_at) as \"row!\"\n                       from fills\n                       where ($1::text is null or token = $1) and ($2::text is null or label = $2)\n                         and ($3::text is null or side = $3)\n                         and ($4::timestamptz is null or at >= $4) and ($5::timestamptz is null or at < $5)\n                         and ($6::text is null\n                              or ($6 = 'open' and closed_at is null)\n                              or ($6 = 'profit' and closed_at is not null and pnl > 0)\n                              or ($6 = 'loss' and closed_at is not null and pnl <= 0))\n                         and ($7::text is null or amount >= $7::text::numeric)\n                         and ($8::text is null or amount <= $8::text::numeric)\n                       order by case when $9 = 'pnl_desc' then pnl end desc nulls last,\n                                case when $9 = 'pnl_asc' then pnl end asc nulls last,\n                                at desc, id\n                       limit $10 offset $11",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "row!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6110b344f8b21585ecb9e466c6eb1cde9ffe178af6cc580a41d2dfe3b3749829"
+}

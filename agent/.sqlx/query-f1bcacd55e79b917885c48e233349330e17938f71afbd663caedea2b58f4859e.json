@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into feed_items (id, feed_id, url, title, body, summary, tags, published_at, embedding)\n             values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::vector)\n             on conflict (feed_id, url) do update set title = excluded.title, body = excluded.body,\n                 summary = excluded.summary, tags = excluded.tags,\n                 published_at = excluded.published_at,\n                 embedding = coalesce(excluded.embedding, feed_items.embedding)\n             returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "feed_items",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "TextArray",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f1bcacd55e79b917885c48e233349330e17938f71afbd663caedea2b58f4859e"
+}

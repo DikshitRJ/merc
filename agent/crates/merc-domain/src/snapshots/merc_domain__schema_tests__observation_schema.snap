@@ -1,0 +1,270 @@
+---
+source: crates/merc-domain/src/schema_tests.rs
+expression: schema_for!(Observation)
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Observation",
+  "description": "One token's snapshot: redemption rate, pool state, recent swaps, keys and code hashes.",
+  "type": "object",
+  "properties": {
+    "at": {
+      "description": "Observation time (UTC).",
+      "type": "string",
+      "format": "date-time"
+    },
+    "code_hashes": {
+      "description": "Bytecode hash by contract address (vault, staking contracts, pools).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "gap_bps": {
+      "description": "Gap between rate and pool price in signed bps. Positive: the pool is below the rate.",
+      "type": "integer",
+      "format": "int32"
+    },
+    "id": {
+      "description": "Observation id (`UUIDv7`). Receipts of read and simulate tools cite it.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "keys": {
+      "description": "Token keys and pause state from the mirror node.",
+      "$ref": "#/$defs/TokenKeys"
+    },
+    "pool": {
+      "description": "The main pool of the token.",
+      "$ref": "#/$defs/PoolState"
+    },
+    "rate": {
+      "description": "Redemption value R (HBARX) or rho (xSAUCE), 1e8, rounded down.",
+      "type": "integer",
+      "format": "uint128",
+      "minimum": 0
+    },
+    "swaps": {
+      "description": "Recent swaps in the pool, newest first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SwapEvent"
+      }
+    },
+    "tick_id": {
+      "description": "The tick that made this observation.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "token": {
+      "description": "The quoted token (HBARX or xSAUCE).",
+      "$ref": "#/$defs/TokenSchema"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "tick_id",
+    "at",
+    "token",
+    "rate",
+    "pool",
+    "gap_bps",
+    "swaps",
+    "keys",
+    "code_hashes"
+  ],
+  "$defs": {
+    "PoolState": {
+      "description": "State of a pool at observation time.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "description": "Pool EVM address.",
+          "type": "string"
+        },
+        "fee_bps": {
+          "description": "Pool fee in bps.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "price": {
+          "description": "Pool price (underlying per token), 1e8.",
+          "type": "integer",
+          "format": "uint128",
+          "minimum": 0
+        },
+        "reserve_token": {
+          "description": "Token reserve in base units (constant-product view).",
+          "type": "integer",
+          "format": "uint128",
+          "minimum": 0
+        },
+        "reserve_underlying": {
+          "description": "Underlying reserve in base units (constant-product view).",
+          "type": "integer",
+          "format": "uint128",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "price",
+        "fee_bps",
+        "reserve_token",
+        "reserve_underlying"
+      ]
+    },
+    "SideSchema": {
+      "description": "Side names as they appear in JSON.",
+      "oneOf": [
+        {
+          "description": "Merc buys tokens.",
+          "type": "string",
+          "const": "buy"
+        },
+        {
+          "description": "Merc sells tokens.",
+          "type": "string",
+          "const": "sell"
+        }
+      ]
+    },
+    "SwapEvent": {
+      "description": "One swap seen in a pool.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Trader account (`0.0.n` or EVM address).",
+          "type": "string"
+        },
+        "amount": {
+          "description": "Token amount in base units.",
+          "type": "integer",
+          "format": "uint128",
+          "minimum": 0
+        },
+        "at": {
+          "description": "Consensus time.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "price": {
+          "description": "Average swap price, 1e8.",
+          "type": "integer",
+          "format": "uint128",
+          "minimum": 0
+        },
+        "side": {
+          "description": "Trader side: `sell` means the trader sold the token into the pool.",
+          "$ref": "#/$defs/SideSchema"
+        },
+        "tx_id": {
+          "description": "Hedera transaction id.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tx_id",
+        "account",
+        "side",
+        "amount",
+        "price",
+        "at"
+      ]
+    },
+    "TokenKeys": {
+      "description": "Keys of an HTS token. A changed key is a watchdog trigger.",
+      "type": "object",
+      "properties": {
+        "admin": {
+          "description": "Admin key, if set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "freeze": {
+          "description": "Freeze key, if set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kyc": {
+          "description": "KYC key, if set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pause": {
+          "description": "Pause key, if set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paused": {
+          "description": "True when the token is paused.",
+          "type": "boolean"
+        },
+        "supply": {
+          "description": "Supply key, if set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "paused"
+      ]
+    },
+    "TokenSchema": {
+      "description": "Token names as they appear in JSON.",
+      "oneOf": [
+        {
+          "description": "Native HBAR.",
+          "type": "string",
+          "const": "HBAR"
+        },
+        {
+          "description": "Wrapped HBAR.",
+          "type": "string",
+          "const": "WHBAR"
+        },
+        {
+          "description": "Stader staked HBAR.",
+          "type": "string",
+          "const": "HBARX"
+        },
+        {
+          "description": "Merc vault share.",
+          "type": "string",
+          "const": "mHBAR"
+        },
+        {
+          "description": "`SaucerSwap` token.",
+          "type": "string",
+          "const": "SAUCE"
+        },
+        {
+          "description": "Infinity Pool staked SAUCE.",
+          "type": "string",
+          "const": "xSAUCE"
+        },
+        {
+          "description": "USD Coin.",
+          "type": "string",
+          "const": "USDC"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,157 @@
+---
+source: crates/merc-domain/src/schema_tests.rs
+expression: schema_for!(RfqReply)
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RfqReply",
+  "description": "The reply Merc sends to a seller in an RFQ session.",
+  "type": "object",
+  "properties": {
+    "message": {
+      "description": "Message text written by the LLM.",
+      "type": "string"
+    },
+    "offer_price": {
+      "description": "Offered price, 1e8, as a string. Comes from a tool, never from the LLM text.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "quote": {
+      "description": "Signed quote when `status` is `quote`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SignedQuote"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "rfq_id": {
+      "description": "RFQ id.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "description": "Reply state.",
+      "$ref": "#/$defs/RfqStatus"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "rfq_id",
+    "status",
+    "message"
+  ],
+  "$defs": {
+    "EvmAddress": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{40}$"
+    },
+    "Hash32": {
+      "description": "32-byte hash as 0x + 64 lowercase hex characters",
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "RfqStatus": {
+      "description": "State of an RFQ reply.",
+      "oneOf": [
+        {
+          "description": "A counter-offer inside the bound.",
+          "type": "string",
+          "const": "offer"
+        },
+        {
+          "description": "Agreed: `quote` holds the signed quote.",
+          "type": "string",
+          "const": "quote"
+        },
+        {
+          "description": "Merc declines.",
+          "type": "string",
+          "const": "declined"
+        },
+        {
+          "description": "The quote expired.",
+          "type": "string",
+          "const": "expired"
+        },
+        {
+          "description": "The seller filled the quote.",
+          "type": "string",
+          "const": "filled"
+        }
+      ]
+    },
+    "SignedQuote": {
+      "description": "An EIP-712 quote signed by the agent key. The seller passes it to `fillQuote`.",
+      "type": "object",
+      "properties": {
+        "amount": {
+          "description": "Token amount in base units.",
+          "type": "string"
+        },
+        "bound": {
+          "description": "Bound `r_min − m`, 1e8. The vault checks `price ≤ bound`.",
+          "type": "string"
+        },
+        "chainId": {
+          "description": "Chain id: 295 mainnet, 296 testnet.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "expiry": {
+          "description": "Expiry in Unix seconds.",
+          "type": "string"
+        },
+        "nonce": {
+          "description": "Quote nonce. The vault fills each nonce once.",
+          "type": "string"
+        },
+        "price": {
+          "description": "Price, 1e8.",
+          "type": "string"
+        },
+        "proofHash": {
+          "description": "Proof hash already posted to HCS.",
+          "$ref": "#/$defs/Hash32"
+        },
+        "seller": {
+          "description": "Seller EVM address.",
+          "$ref": "#/$defs/EvmAddress"
+        },
+        "signature": {
+          "description": "65-byte signature as `0x` hex.",
+          "type": "string"
+        },
+        "token": {
+          "description": "Token EVM address.",
+          "$ref": "#/$defs/EvmAddress"
+        },
+        "vault": {
+          "description": "Vault proxy address (EIP-712 verifying contract).",
+          "$ref": "#/$defs/EvmAddress"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "seller",
+        "token",
+        "amount",
+        "price",
+        "bound",
+        "nonce",
+        "expiry",
+        "proofHash",
+        "signature",
+        "vault",
+        "chainId"
+      ]
+    }
+  }
+}

@@ -1,0 +1,302 @@
+---
+source: crates/merc-domain/src/schema_tests.rs
+expression: schema_for!(HistoryQuery)
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HistoryQuery",
+  "description": "The `query_history` input. Every field is optional except `kind`. Unknown fields fail.",
+  "type": "object",
+  "properties": {
+    "from": {
+      "description": "From time, inclusive.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "default": null
+    },
+    "kind": {
+      "description": "What to list.",
+      "$ref": "#/$defs/HistoryKind"
+    },
+    "label": {
+      "description": "Label filter (fills, cards, labels).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Label"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "limit": {
+      "description": "Page size, 1 to 50. Default 20.",
+      "type": "integer",
+      "format": "uint32",
+      "default": 20,
+      "minimum": 0
+    },
+    "max_amount": {
+      "description": "Maximum amount in base units (fills, RFQs).",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint128",
+      "default": null,
+      "minimum": 0
+    },
+    "min_amount": {
+      "description": "Minimum amount in base units (fills, RFQs).",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint128",
+      "default": null,
+      "minimum": 0
+    },
+    "outcome": {
+      "description": "Outcome filter (fills).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HistoryOutcome"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "page": {
+      "description": "Page number from 0.",
+      "type": "integer",
+      "format": "uint32",
+      "default": 0,
+      "minimum": 0
+    },
+    "side": {
+      "description": "Side filter (fills).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SideSchema"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "sort": {
+      "description": "Sort order.",
+      "$ref": "#/$defs/HistorySort",
+      "default": "time_desc"
+    },
+    "to": {
+      "description": "To time, exclusive.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "default": null
+    },
+    "token": {
+      "description": "Token filter.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TokenSchema"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "kind"
+  ],
+  "$defs": {
+    "HistoryKind": {
+      "description": "What to list.",
+      "oneOf": [
+        {
+          "description": "Fills.",
+          "type": "string",
+          "const": "fill"
+        },
+        {
+          "description": "RFQ quotes.",
+          "type": "string",
+          "const": "quote"
+        },
+        {
+          "description": "RFQ sessions.",
+          "type": "string",
+          "const": "rfq"
+        },
+        {
+          "description": "Assumption cards.",
+          "type": "string",
+          "const": "card"
+        },
+        {
+          "description": "Judge labels.",
+          "type": "string",
+          "const": "label"
+        },
+        {
+          "description": "Post-mortems.",
+          "type": "string",
+          "const": "post_mortem"
+        },
+        {
+          "description": "x402 payments.",
+          "type": "string",
+          "const": "payment"
+        },
+        {
+          "description": "Execute actions.",
+          "type": "string",
+          "const": "action"
+        }
+      ]
+    },
+    "HistoryOutcome": {
+      "description": "Fill outcome filter.",
+      "oneOf": [
+        {
+          "description": "Closed with P&L > 0.",
+          "type": "string",
+          "const": "profit"
+        },
+        {
+          "description": "Closed with P&L ≤ 0.",
+          "type": "string",
+          "const": "loss"
+        },
+        {
+          "description": "Not closed.",
+          "type": "string",
+          "const": "open"
+        }
+      ]
+    },
+    "HistorySort": {
+      "description": "Sort order.",
+      "oneOf": [
+        {
+          "description": "Newest first.",
+          "type": "string",
+          "const": "time_desc"
+        },
+        {
+          "description": "Highest P&L first (fills only; others fall back to time).",
+          "type": "string",
+          "const": "pnl_desc"
+        },
+        {
+          "description": "Lowest P&L first (fills only; others fall back to time).",
+          "type": "string",
+          "const": "pnl_asc"
+        }
+      ]
+    },
+    "Label": {
+      "description": "Who is on the other side of the flow. Option ids match `prompts/decisions/judge.json`\nand are stored in the database, so they never change.",
+      "oneOf": [
+        {
+          "description": "A seller forced to sell now; backing is fine.",
+          "type": "string",
+          "const": "forced_liquidation"
+        },
+        {
+          "description": "A long-time holder exiting normally.",
+          "type": "string",
+          "const": "holder_leaving"
+        },
+        {
+          "description": "A bot moving price between pools.",
+          "type": "string",
+          "const": "arbitrage_bot"
+        },
+        {
+          "description": "Many sellers reacting to news or fear.",
+          "type": "string",
+          "const": "market_panic"
+        },
+        {
+          "description": "A new or unexplained wallet.",
+          "type": "string",
+          "const": "unknown_fresh_wallet"
+        },
+        {
+          "description": "Signs the backing is broken.",
+          "type": "string",
+          "const": "exploit_pattern"
+        }
+      ]
+    },
+    "SideSchema": {
+      "description": "Side names as they appear in JSON.",
+      "oneOf": [
+        {
+          "description": "Merc buys tokens.",
+          "type": "string",
+          "const": "buy"
+        },
+        {
+          "description": "Merc sells tokens.",
+          "type": "string",
+          "const": "sell"
+        }
+      ]
+    },
+    "TokenSchema": {
+      "description": "Token names as they appear in JSON.",
+      "oneOf": [
+        {
+          "description": "Native HBAR.",
+          "type": "string",
+          "const": "HBAR"
+        },
+        {
+          "description": "Wrapped HBAR.",
+          "type": "string",
+          "const": "WHBAR"
+        },
+        {
+          "description": "Stader staked HBAR.",
+          "type": "string",
+          "const": "HBARX"
+        },
+        {
+          "description": "Merc vault share.",
+          "type": "string",
+          "const": "mHBAR"
+        },
+        {
+          "description": "`SaucerSwap` token.",
+          "type": "string",
+          "const": "SAUCE"
+        },
+        {
+          "description": "Infinity Pool staked SAUCE.",
+          "type": "string",
+          "const": "xSAUCE"
+        },
+        {
+          "description": "USD Coin.",
+          "type": "string",
+          "const": "USDC"
+        }
+      ]
+    }
+  }
+}

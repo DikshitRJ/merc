@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update actions set status = $2, tx_id = coalesce($3, tx_id), updated_at = now()\n             where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a3ae7225f7c86bae94bd5baba119c28ddf5f739da6019a77a7af29a9ca24d3b9"
+}

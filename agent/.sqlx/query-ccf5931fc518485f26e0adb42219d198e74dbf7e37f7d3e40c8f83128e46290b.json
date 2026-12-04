@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into actions (id, tick_id, plan_id, step, call, tx_id, status)\n             values ($1, $2, $3, $4, $5, $6, $7)\n             on conflict (tick_id, step, call) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ccf5931fc518485f26e0adb42219d198e74dbf7e37f7d3e40c8f83128e46290b"
+}

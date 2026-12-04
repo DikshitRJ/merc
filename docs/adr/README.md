@@ -28,3 +28,5 @@ Each record explains one decision: the context, what we chose and what follows f
 | [0022](0022-git-branch-model.md) | Git branch model | Accepted |
 | [0023](0023-hackathon-security-posture.md) | Hackathon security posture | Accepted |
 | [0024](0024-lean-checker-runs-lean-directly.md) | lean-checker runs Lean directly and screens proof bodies | Accepted |
+| [0025](0025-numeric-money-columns-as-text.md) | Exact numeric money columns, carried as text | Accepted |
+| [0026](0026-locked-tools-feature-and-commitment-type.md) | Locked tools behind a cargo feature and a commitment type | Accepted |

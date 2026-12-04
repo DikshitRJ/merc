@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into judgments (id, tick_id, label, label_probs, p_raw_ppm, p_used_ppm, second_look)\n             values ($1, $2, $3, $4, $5, $6, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Jsonb",
+        "Int4",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ddc9d73d2db01584f2f39069d2d07dff6086dd6603ce97aa7465e98580b853ec"
+}

@@ -206,6 +206,65 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/rust-toolchain.toml`
 - `agent/rustfmt.toml`
 
+**`agent/.sqlx/`**
+
+- `agent/.sqlx/query-0b12fde4d3698c700a74b1074b6800b2320150461272bdba1e055b54da81508a.json`
+- `agent/.sqlx/query-0bd8ddab3bba105e0f03e9e8bf0f5802079875909033d4d714dc229fce9e8a43.json`
+- `agent/.sqlx/query-0f5b61131348a7fd9fc5994cd14704d7baec0a00e2d669be8800abdadba48157.json`
+- `agent/.sqlx/query-13679966d936ee081fdfb6332e232f570bfc9930e49283a5446096535704d320.json`
+- `agent/.sqlx/query-18b052f5d8975c6245b7e80cf675383ec54fe5ae5a0e25840ee31179767eaf1a.json`
+- `agent/.sqlx/query-19e3555d899bdd59b754c41cdba85b6381e85dbf11549ffff3edd5af3b636627.json`
+- `agent/.sqlx/query-1c0f0ab4b4e66e5224b9ea54dc17680e16ea6e3a9b3c33c2d52baafc3ff2fac7.json`
+- `agent/.sqlx/query-1c195b11a469c66f77b9ec2d9bf0913227e8b5de5a64c1f5fea8d804b016b185.json`
+- `agent/.sqlx/query-2ecbdaa6971446f53adf2922432bce1c903910189cef251ea4874d5b18a11a79.json`
+- `agent/.sqlx/query-31be3415ccf4224b492d757cf973b76a1d9287b9034e3e50c40620dae0d49a02.json`
+- `agent/.sqlx/query-35ba176c5c5d9bacb145a5be2c26376959a495b7fb14c7bc03503c2630621bf5.json`
+- `agent/.sqlx/query-396799860483e9942225ff75ca46f81b86f3c4a13f943cc10f5aaeabbf0bfd4c.json`
+- `agent/.sqlx/query-3addf9dc6dec63386bcee6802d6162e3ec78b116e40671934eb0d603bd8a0cca.json`
+- `agent/.sqlx/query-436a99ebe9b5ebfb29f71e7899fef7aa38416d313c851ee2dd0c2cc372ee69ce.json`
+- `agent/.sqlx/query-4aa00e94e781fd9cc891f854fe17d4634195889fe8f43ac54d861c89795e388c.json`
+- `agent/.sqlx/query-4dc1b782bb60fc3a910efa1d5ae6b0659441dd97ce2a30db73f9e82f5fd87e7a.json`
+- `agent/.sqlx/query-52b735229ffcbaf3e4aaf799d92ce460485e4289d7a42345a9365e6e6fa3aad4.json`
+- `agent/.sqlx/query-567dfb79c8656006c15a9703052a801aee3aa65f83acf4587653d978ca936618.json`
+- `agent/.sqlx/query-5b63c2941c925965eb256b769d5830c12ce8489cf0a77776ac7467ddab8db4c9.json`
+- `agent/.sqlx/query-5e4ca4d7172e192c9044dd977d4a5c2437101bd6a33c44801e9b2785b9458b99.json`
+- `agent/.sqlx/query-6110b344f8b21585ecb9e466c6eb1cde9ffe178af6cc580a41d2dfe3b3749829.json`
+- `agent/.sqlx/query-6461ffb0518b7ee1d3a7f45e0acf97afae941694c4457eb0b4f5f32edf42c365.json`
+- `agent/.sqlx/query-6797a080954dd8f447206d0c6436c8a9a6cdd2dacba8ae2317c4e220a99e4fcb.json`
+- `agent/.sqlx/query-6b079ee563d6d8f284c662a14c32559802ea272ed896fbd0b13bf3beea7b4647.json`
+- `agent/.sqlx/query-6d7c9aabdaf8c83466c934fb73b0269fbf900483fa2fd59143b63b8a4df0af1b.json`
+- `agent/.sqlx/query-6f5e31e7b519d6a3f3a4864e3ba79e3f79b1db5f4e5c2bd1b5b049974dc2c2ec.json`
+- `agent/.sqlx/query-709466e451f830f7ebeffed3dd3ba07e128ce039089f08d7f3ccee75c2b0d591.json`
+- `agent/.sqlx/query-7d49f732b11aae879492abde6b78bf5393b60c629e3eb71826aed6078365f07a.json`
+- `agent/.sqlx/query-7e7a53c38e1f9b9eda0280f9a9b40ce79a7376798c20827af2435adea3d27689.json`
+- `agent/.sqlx/query-85f1960d66a809bb7f47be05951730c0cf2863e8d42243175ec73ffa5875c555.json`
+- `agent/.sqlx/query-8606230b04c79d35e9769977ccde9bb6fce8af3fe20d7074aa399be02f897de1.json`
+- `agent/.sqlx/query-86766f94979f28ea440cc4e3ac4627d51e0ab8089eea7462de85f07ea7a2a265.json`
+- `agent/.sqlx/query-9bab590bece5ba05b4d9c17acba7c925f96b75cfd02880d5dc64b2f04c94dfee.json`
+- `agent/.sqlx/query-9c3cd01360ca3e32a9c7989be43c2d11d83389de3ceac48f28e05393c9b75fad.json`
+- `agent/.sqlx/query-a2c4f9f5032834a761981be44e1a70332ba50e5c334cfac4e3a232db79f3f8d5.json`
+- `agent/.sqlx/query-a3ae7225f7c86bae94bd5baba119c28ddf5f739da6019a77a7af29a9ca24d3b9.json`
+- `agent/.sqlx/query-a514ba97bb0aced081f4f49ab4f3b6a83513066bf5602d21f6aa62fc49b02eb1.json`
+- `agent/.sqlx/query-a901fbd7f1ebee5517e02e2e7418bb3f287ac37975203be999fe000498c29266.json`
+- `agent/.sqlx/query-bb3f9f216f29a07b26a6a16dc3cdc8999f9152f6d56846613e371bc940fad0ac.json`
+- `agent/.sqlx/query-bd587153c93b826c597e4a74be99a6ea7a4f16913286f57137752291a1a97485.json`
+- `agent/.sqlx/query-c17d5e427cac126523bcb7e7be31bf65aeb93d83be8fc0ace088560c14c0588e.json`
+- `agent/.sqlx/query-c4cb8e423aa47537509a559d879a150bc9e681630abb552b2f6eae78adc17710.json`
+- `agent/.sqlx/query-c99f8a3f6b40178c161987a4b5e944011135ab7b3170736d17af458a33718d96.json`
+- `agent/.sqlx/query-ccf5931fc518485f26e0adb42219d198e74dbf7e37f7d3e40c8f83128e46290b.json`
+- `agent/.sqlx/query-d31efe7f067ec5b1f8b450ab4fed714b9d71daef0f66829e6def662f38351db4.json`
+- `agent/.sqlx/query-d60e18988dcffdc8871b4be7285c2150becd5c07e19723a13c15461ad458d126.json`
+- `agent/.sqlx/query-d72610aacf3037d39e523f59129d6a7355f6b3430b86460419d62941689acc9a.json`
+- `agent/.sqlx/query-ddc9d73d2db01584f2f39069d2d07dff6086dd6603ce97aa7465e98580b853ec.json`
+- `agent/.sqlx/query-de63fcd5d97aec256dd6dc15c9e04884fc5c9b1ccddefda028240b697dd62121.json`
+- `agent/.sqlx/query-dfad57e7112d331f6e352c571469056ee79f73c238f9cc620e663bb3c005f476.json`
+- `agent/.sqlx/query-e0279621dde4d372b77acc40dbc89201d76be20cb12546ec9a4835d56afb8d96.json`
+- `agent/.sqlx/query-e041e7d259f471c0428d5511fdb479a1b59f19bdda1fafbeb57fc705f5ff4a2a.json`
+- `agent/.sqlx/query-e95830e82e335e07cc14f65fcad555caff7f6673125df2cf08f78a7496ca898e.json`
+- `agent/.sqlx/query-f1bcacd55e79b917885c48e233349330e17938f71afbd663caedea2b58f4859e.json`
+- `agent/.sqlx/query-f3b2c02ad5cc4de85780bff8efd0861b8f6070aa833d6fb3b582c24cd8d06526.json`
+- `agent/.sqlx/query-f83debb7abad47af4e8822f51c5e7942cf9dca4fadcea3c19607e85302197db4.json`
+
 **`agent/crates/merc/`**
 
 - `agent/crates/merc/Cargo.toml`
@@ -220,19 +279,64 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-chain/`**
 
+- `agent/crates/merc-chain/AGENTS.md`
 - `agent/crates/merc-chain/Cargo.toml`
+- `agent/crates/merc-chain/build.rs`
 
 **`agent/crates/merc-chain/src/`**
 
+- `agent/crates/merc-chain/src/error.rs`
+- `agent/crates/merc-chain/src/fake.rs`
+- `agent/crates/merc-chain/src/hcs.rs`
 - `agent/crates/merc-chain/src/lib.rs`
+- `agent/crates/merc-chain/src/mirror.rs`
+- `agent/crates/merc-chain/src/net.rs`
+- `agent/crates/merc-chain/src/traits.rs`
+- `agent/crates/merc-chain/src/types.rs`
+- `agent/crates/merc-chain/src/vault.rs`
+
+**`agent/crates/merc-chain/tests/`**
+
+- `agent/crates/merc-chain/tests/mirror.rs`
+- `agent/crates/merc-chain/tests/vault.rs`
+
+**`agent/crates/merc-chain/tests/fixtures/mirror/`**
+
+- `agent/crates/merc-chain/tests/fixtures/mirror/account.json`
+- `agent/crates/merc-chain/tests/fixtures/mirror/contract.json`
+- `agent/crates/merc-chain/tests/fixtures/mirror/logs.json`
+- `agent/crates/merc-chain/tests/fixtures/mirror/token.json`
+- `agent/crates/merc-chain/tests/fixtures/mirror/transactions.json`
 
 **`agent/crates/merc-domain/`**
 
+- `agent/crates/merc-domain/AGENTS.md`
 - `agent/crates/merc-domain/Cargo.toml`
 
 **`agent/crates/merc-domain/src/`**
 
+- `agent/crates/merc-domain/src/card.rs`
+- `agent/crates/merc-domain/src/error.rs`
+- `agent/crates/merc-domain/src/hash.rs`
+- `agent/crates/merc-domain/src/history.rs`
 - `agent/crates/merc-domain/src/lib.rs`
+- `agent/crates/merc-domain/src/observation.rs`
+- `agent/crates/merc-domain/src/plan.rs`
+- `agent/crates/merc-domain/src/receipt.rs`
+- `agent/crates/merc-domain/src/records.rs`
+- `agent/crates/merc-domain/src/rfq.rs`
+- `agent/crates/merc-domain/src/schema_tests.rs`
+- `agent/crates/merc-domain/src/schema_types.rs`
+- `agent/crates/merc-domain/src/serde_util.rs`
+
+**`agent/crates/merc-domain/src/snapshots/`**
+
+- `agent/crates/merc-domain/src/snapshots/merc_domain__schema_tests__card_schema.snap`
+- `agent/crates/merc-domain/src/snapshots/merc_domain__schema_tests__history_query_schema.snap`
+- `agent/crates/merc-domain/src/snapshots/merc_domain__schema_tests__observation_schema.snap`
+- `agent/crates/merc-domain/src/snapshots/merc_domain__schema_tests__plan_schema.snap`
+- `agent/crates/merc-domain/src/snapshots/merc_domain__schema_tests__receipt_schema.snap`
+- `agent/crates/merc-domain/src/snapshots/merc_domain__schema_tests__rfq_reply_schema.snap`
 
 **`agent/crates/merc-graph/`**
 
@@ -269,27 +373,65 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-models/`**
 
+- `agent/crates/merc-models/AGENTS.md`
 - `agent/crates/merc-models/Cargo.toml`
 
 **`agent/crates/merc-models/src/`**
 
+- `agent/crates/merc-models/src/embed.rs`
 - `agent/crates/merc-models/src/lib.rs`
 
 **`agent/crates/merc-store/`**
 
+- `agent/crates/merc-store/AGENTS.md`
 - `agent/crates/merc-store/Cargo.toml`
 
 **`agent/crates/merc-store/src/`**
 
+- `agent/crates/merc-store/src/actions.rs`
+- `agent/crates/merc-store/src/codec.rs`
+- `agent/crates/merc-store/src/error.rs`
+- `agent/crates/merc-store/src/feeds.rs`
+- `agent/crates/merc-store/src/fills.rs`
+- `agent/crates/merc-store/src/hcs.rs`
+- `agent/crates/merc-store/src/history.rs`
+- `agent/crates/merc-store/src/judgments.rs`
+- `agent/crates/merc-store/src/learn.rs`
 - `agent/crates/merc-store/src/lib.rs`
+- `agent/crates/merc-store/src/observations.rs`
+- `agent/crates/merc-store/src/plans.rs`
+- `agent/crates/merc-store/src/receipts.rs`
+- `agent/crates/merc-store/src/rfqs.rs`
+- `agent/crates/merc-store/src/ticks.rs`
+
+**`agent/crates/merc-store/tests/`**
+
+- `agent/crates/merc-store/tests/store.rs`
 
 **`agent/crates/merc-tools/`**
 
+- `agent/crates/merc-tools/AGENTS.md`
 - `agent/crates/merc-tools/Cargo.toml`
 
 **`agent/crates/merc-tools/src/`**
 
+- `agent/crates/merc-tools/src/canonical.rs`
+- `agent/crates/merc-tools/src/catalog.rs`
+- `agent/crates/merc-tools/src/compute.rs`
+- `agent/crates/merc-tools/src/error.rs`
+- `agent/crates/merc-tools/src/guard.rs`
+- `agent/crates/merc-tools/src/learn.rs`
 - `agent/crates/merc-tools/src/lib.rs`
+- `agent/crates/merc-tools/src/locked.rs`
+- `agent/crates/merc-tools/src/num.rs`
+- `agent/crates/merc-tools/src/prove.rs`
+- `agent/crates/merc-tools/src/read.rs`
+- `agent/crates/merc-tools/src/scopes.rs`
+- `agent/crates/merc-tools/src/session.rs`
+
+**`agent/crates/merc-tools/tests/`**
+
+- `agent/crates/merc-tools/tests/tools.rs`
 
 **`agent/crates/merc/src/`**
 
@@ -298,6 +440,25 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 **`agent/migrations/`**
 
 - `agent/migrations/0001_extensions.sql`
+- `agent/migrations/0002_ticks.sql`
+- `agent/migrations/0003_observations.sql`
+- `agent/migrations/0004_receipts.sql`
+- `agent/migrations/0005_evidence.sql`
+- `agent/migrations/0006_judgments.sql`
+- `agent/migrations/0007_rfqs.sql`
+- `agent/migrations/0008_cards.sql`
+- `agent/migrations/0009_plans.sql`
+- `agent/migrations/0010_actions.sql`
+- `agent/migrations/0011_quotes.sql`
+- `agent/migrations/0012_fills.sql`
+- `agent/migrations/0013_markouts.sql`
+- `agent/migrations/0014_post_mortems.sql`
+- `agent/migrations/0015_post_mortem_fills.sql`
+- `agent/migrations/0016_lessons.sql`
+- `agent/migrations/0017_payments.sql`
+- `agent/migrations/0018_feeds.sql`
+- `agent/migrations/0019_feed_items.sql`
+- `agent/migrations/0020_hcs_messages.sql`
 
 **`config/`**
 

@@ -48,8 +48,8 @@ Every tool call returns a receipt and stores it in `receipts`.
   "id": "t7",
   "receipt": "0192f3c4-...-uuidv7",
   "tool": "fill_profit",
-  "input": { "side": "buy", "a": 127000000, "b": 128500000, "value": 130000000, "q": 1000000000000 },
-  "output": { "avg": 127747799, "profit": 22522010000, "pct_bps": 176 },
+  "input": { "side": "buy", "lower": 127000000, "upper": 128500000, "value": 130000000, "filled": 1000000000000 },
+  "output": { "avg": "127747799", "profit": "22522010000", "pct_bps": 176 },
   "snapshot": "obs-0192f3...",
   "hash": "sha256(canonical_json(tool, input, output, snapshot))",
   "at": "2026-12-08T14:02:11Z"
@@ -57,8 +57,11 @@ Every tool call returns a receipt and stores it in `receipts`.
 ```
 
 - `id` is short (`t1`, `t2`, ...) and unique in the session. Models cite it.
+- Canonical JSON sorts object keys by byte order and has no whitespace. `snapshot` is a UUID string or `null`.
+- Money values (`u128` prices and amounts, `i128` P&L) are decimal strings in inputs and outputs (ADR 0025). Inputs also accept JSON integers up to 18446744073709551615. Ppm, bps and counts stay JSON integers.
 - Read and simulate tools bind to the Observe `snapshot` id, so a re-run uses the same data.
-- Guard re-runs every compute and simulate receipt and compares hashes. Read receipts are checked against the stored snapshot.
+- The tool fills snapshot and history inputs into `input` before it runs: pool reserves and fee (`simulate_swap`), position value and slippage (`exit_loss_bound`), κ (`calibrate`). A model that sends these fields gets an error.
+- Guard re-runs every compute and simulate receipt and compares hashes. Read receipts are checked against the stored snapshot: `get_rates`, `get_pool` and `recent_swaps` are re-run on it, simulate inputs are filled from it again, and every other read must name one of its observation ids.
 - A plan number without a matching receipt rejects the whole plan.
 
 ---
@@ -77,7 +80,7 @@ Every tool call returns a receipt and stores it in `receipts`.
 | `read_feed_item` | `id`, `page` | full text, paged at 2,000 tokens | `feed_items` |
 | `playbook_search` | `query`, `k` (≤ 10) | lessons with similarity and evidence fills | pgvector on `lessons` |
 | `query_history` | typed filters (below) | rows, paged | fixed prepared statements |
-| `ratio_forecast_inputs` | none | today's SaucerSwap revenue so far, current σ from the last governance read, P̄_SAUCE, X | DefiLlama, mirror, feeds |
+| `ratio_forecast_inputs` | none | today's SaucerSwap revenue so far, current σ from the last governance read, P̄_SAUCE, X | DefiLlama, mirror, feeds. Returns "not available" until M4 |
 
 Feeds return headlines first. The LLM calls `read_feed_item` to read more. This keeps prompts small.
 
@@ -157,14 +160,14 @@ Feeds return headlines first. The LLM calls `read_feed_item` to read more. This 
 |---|---|---|
 | `simulate_swap(pool, side, q)` | pool snapshot, trade size | average price, price after, ticks crossed. V2 math walks liquidity tick by tick; V1 uses x·y = k |
 | `exit_loss_bound(q, pool, dt)` | position, pool snapshot, watchdog interval | worst-case loss L = value·s + c (up) and its parts: slippage s(D) at depth D, fees c. Input to Theorem 2 |
-| `backtest(plan, days)` | plan, mirror-node swap history | fills, P&L, idle time |
+| `backtest(plan, days)` | plan, mirror-node swap history | fills, P&L, idle time. Returns "not available" until M4 |
 | `markout(fill, h)` | fill id, horizon (5 min, 1 h, 24 h) | (m_{t+h} − p_fill) / p_fill in bps |
 
 ---
 
 ## 6. Prove
 
-`lean_check(card, plan, proof?)` sends the instance to lean-checker and returns:
+`lean_check(card, plan, proof?)` sends the instance to lean-checker and returns the result below. The client sends every `params` value as a decimal string, so values above 2^64 - 1 arrive intact (PROOFS.md §6).
 
 ```json
 { "status": "pass", "theorems": ["T1", "T2"], "proof_hash": "0x..." }
@@ -187,13 +190,17 @@ Specification: [PROOFS.md](PROOFS.md).
 |---|---|
 | `pnl(filter)` | realised and open P&L by token, label, side, day |
 | `brier(window)` | Brier score and κ over resolved Judge calls |
-| `propose_lesson(text, evidence_fills)` | stores a lesson only if every cited fill exists and is closed; embeds it; posts it to HCS playbook topic |
+| `propose_lesson(text, evidence_fills)` | stores a lesson only if every cited fill exists and is closed, and embeds it. Execute posts it to the HCS playbook topic later, because `post_hcs` is locked |
 
 ---
 
 ## 8. Locked tools (Execute only)
 
 Never registered with any model. Called by plain code in Execute after Guard.
+
+- Only `merc-graph` builds `LockedTools` (cargo feature `locked` of `merc-tools`). A unit test fails when another crate turns the feature on.
+- Commit before execute is a type rule. `post_hcs` returns a `Commitment`. `set_bands`, `sign_quote`, `redeem` and `mint_at_value` take one. `set_bands` and `sign_quote` use the proof hash the commitment carries.
+- `pull_buy_side` and `heartbeat` are safety calls. They never wait for HCS.
 
 | Tool | Chain call |
 |---|---|

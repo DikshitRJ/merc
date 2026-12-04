@@ -437,6 +437,8 @@ erDiagram
         int p_raw_ppm
         int p_used_ppm
         bool second_look
+        bool held
+        timestamptz resolved_at
     }
     cards {
         uuid id PK
@@ -510,7 +512,7 @@ erDiagram
         uuid id PK
         text kind
         text model
-        numeric usd
+        bigint usd_micros
         text base_tx
     }
     feeds {
@@ -534,7 +536,12 @@ erDiagram
     }
 ```
 
-- Money columns are `numeric` holding the exact integer (1e8 prices, base-unit amounts). Never `float`.
+- Money columns are `numeric(39, 0)` holding the exact integer (1e8 prices, base-unit amounts). Never `float`. `merc-store` reads them as text and parses `u128` or `i128`.
+- USD costs are integer micro-USD (`usd_micros`).
+- `actions` has the idempotency key (`tick_id`, `step`, `call`). A resumed session finds the row and does not send again.
+- `post_mortem_fills` joins post-mortems and the fills they cite. A lesson needs at least one cited fill, and every cited fill must be closed.
+- `judgments.held` fills in when the horizon ends. Brier and κ read the last 50 resolved rows.
+- Vector columns are `vector(1024)` (`EMBEDDING_DIM`) with HNSW cosine indexes.
 - Probabilities are stored as parts per million (`*_ppm`).
 - The `query_history` tool maps typed filters onto fixed prepared statements over these tables. The LLM never writes SQL.
 
