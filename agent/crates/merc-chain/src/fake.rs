@@ -13,13 +13,16 @@ use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use chrono::{DateTime, Utc};
-use merc_domain::{Amount, EvmAddress, Hash32, Price};
+use merc_domain::{Amount, EvmAddress, Hash32, PoolState, Price, SwapEvent};
 
 use crate::types::{
     AccountInfo, AccountTx, BandArgs, ContractInfo, ContractLog, HcsReceipt, QuoteArgs, TokenInfo,
     TxRef, VaultLimits,
 };
-use crate::{ChainError, HcsPublisher, MirrorReader, QuoteSigner, VaultReader, VaultWriter};
+use crate::{
+    ChainError, GuardianScheduler, HcsPublisher, MirrorReader, PoolReader, QuoteSigner,
+    VaultReader, VaultWriter,
+};
 
 /// One call the fake chain received, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +75,17 @@ pub enum ChainCall {
         /// Quote nonce.
         nonce: u64,
     },
+    /// A scheduled `setBands` for the guardian to sign.
+    ScheduleSetBands {
+        /// Token.
+        token: EvmAddress,
+        /// Buy band.
+        buy: BandArgs,
+        /// Sell band.
+        sell: BandArgs,
+        /// Proof hash.
+        proof_hash: Hash32,
+    },
 }
 
 /// Mutable state behind the fake.
@@ -80,6 +94,8 @@ struct State {
     calls: Vec<ChainCall>,
     rates: HashMap<String, Price>,
     limits: Option<VaultLimits>,
+    nav: Option<Amount>,
+    pools: HashMap<String, (PoolState, Vec<SwapEvent>)>,
     hcs_seq: HashMap<String, u64>,
     tokens: HashMap<String, TokenInfo>,
     accounts: HashMap<String, (AccountInfo, Vec<AccountTx>)>,
@@ -120,6 +136,27 @@ impl FakeChain {
     pub fn with_limits(self, limits: VaultLimits) -> Self {
         self.state().limits = Some(limits);
         self
+    }
+
+    /// Sets the NAV `nav()` returns.
+    #[must_use]
+    pub fn with_nav(self, nav: Amount) -> Self {
+        self.state().nav = Some(nav);
+        self
+    }
+
+    /// Adds a pool and its recent swaps (newest first) for the pool reads.
+    #[must_use]
+    pub fn with_pool(self, state: PoolState, swaps: Vec<SwapEvent>) -> Self {
+        self.set_pool(state, swaps);
+        self
+    }
+
+    /// Replaces a pool's state and swaps, for tests that move the market between ticks.
+    pub fn set_pool(&self, state: PoolState, swaps: Vec<SwapEvent>) {
+        self.state()
+            .pools
+            .insert(state.address.to_lowercase(), (state, swaps));
     }
 
     /// Adds a token for `token_info`.
@@ -197,6 +234,52 @@ impl VaultReader for FakeChain {
         self.state()
             .limits
             .ok_or_else(|| ChainError::Fake("no limits".to_owned()))
+    }
+
+    async fn nav(&self) -> Result<Amount, ChainError> {
+        self.state()
+            .nav
+            .ok_or_else(|| ChainError::Fake("no nav".to_owned()))
+    }
+}
+
+impl PoolReader for FakeChain {
+    async fn pool_state(&self, pool: &str) -> Result<PoolState, ChainError> {
+        self.state()
+            .pools
+            .get(&pool.to_lowercase())
+            .map(|(state, _)| state.clone())
+            .ok_or_else(|| ChainError::Fake(format!("no pool {pool}")))
+    }
+
+    async fn recent_swaps(&self, pool: &str, limit: u32) -> Result<Vec<SwapEvent>, ChainError> {
+        let state = self.state();
+        let (_, swaps) = state
+            .pools
+            .get(&pool.to_lowercase())
+            .ok_or_else(|| ChainError::Fake(format!("no pool {pool}")))?;
+        Ok(swaps
+            .iter()
+            .take(usize::try_from(limit).unwrap_or(usize::MAX))
+            .cloned()
+            .collect())
+    }
+}
+
+impl GuardianScheduler for FakeChain {
+    async fn schedule_set_bands(
+        &self,
+        token: &EvmAddress,
+        buy_band: BandArgs,
+        sell_band: BandArgs,
+        proof_hash: Hash32,
+    ) -> Result<TxRef, ChainError> {
+        self.write(ChainCall::ScheduleSetBands {
+            token: token.clone(),
+            buy: buy_band,
+            sell: sell_band,
+            proof_hash,
+        })
     }
 }
 
@@ -350,5 +433,53 @@ impl MirrorReader for FakeChain {
             .take(usize::try_from(limit).unwrap_or(usize::MAX))
             .cloned()
             .collect())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use merc_domain::{Bps, Side};
+
+    use super::*;
+
+    fn pool(address: &str) -> PoolState {
+        PoolState {
+            address: address.to_owned(),
+            price: Price::new(130_000_000),
+            fee_bps: Bps::new(30).unwrap(),
+            reserve_token: Amount::new(1_000),
+            reserve_underlying: Amount::new(1_300),
+        }
+    }
+
+    fn swap(tx: &str) -> SwapEvent {
+        SwapEvent {
+            tx_id: tx.to_owned(),
+            account: "0.0.1".to_owned(),
+            side: Side::Sell,
+            amount: Amount::new(5),
+            price: Price::new(129_000_000),
+            at: Utc::now(),
+        }
+    }
+
+    #[tokio::test]
+    async fn pool_nav_and_schedule_are_scripted_and_logged() {
+        let chain = FakeChain::new()
+            .with_nav(Amount::new(77))
+            .with_pool(pool("0xAbC"), vec![swap("a"), swap("b")]);
+        assert_eq!(chain.nav().await.unwrap(), Amount::new(77));
+        assert_eq!(chain.pool_state("0xabc").await.unwrap().address, "0xAbC");
+        assert_eq!(chain.recent_swaps("0xABC", 1).await.unwrap().len(), 1);
+        assert!(chain.pool_state("0xdef").await.is_err());
+
+        let token = EvmAddress::parse(&format!("0x{}", "11".repeat(20))).unwrap();
+        chain
+            .schedule_set_bands(&token, BandArgs::EMPTY, BandArgs::EMPTY, Hash32([3; 32]))
+            .await
+            .unwrap();
+        assert!(matches!(
+            chain.calls().as_slice(),
+            [ChainCall::ScheduleSetBands { proof_hash, .. }] if *proof_hash == Hash32([3; 32])
+        ));
     }
 }

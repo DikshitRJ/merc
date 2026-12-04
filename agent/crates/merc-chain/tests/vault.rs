@@ -12,7 +12,7 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use merc_chain::vault::AlloyVault;
 use merc_chain::{ChainError, RetryPolicy, Timeouts, VaultReader};
-use merc_domain::{EvmAddress, Price};
+use merc_domain::{Amount, EvmAddress, Price};
 use serde_json::{Value, json};
 
 /// A relay that fails the first `fail` requests with 502, then answers every `eth_call` with
@@ -65,6 +65,14 @@ async fn rate_of_retries_502_then_succeeds() {
     });
     assert_eq!(v.rate_of(&token()).await.unwrap(), Price::new(130_000_000));
     assert_eq!(hits.load(Ordering::SeqCst), 2);
+}
+
+/// `nav()` decodes a `uint256` into base units (the relay answers `130_000_000`).
+#[tokio::test]
+async fn nav_reads_the_vault_value() {
+    let (url, _hits) = relay(0, false).await;
+    let v = vault(&url).with_retry(RetryPolicy::NONE);
+    assert_eq!(v.nav().await.unwrap(), Amount::new(130_000_000));
 }
 
 #[tokio::test]
