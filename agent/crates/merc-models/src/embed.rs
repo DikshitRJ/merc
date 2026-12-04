@@ -19,6 +19,9 @@ pub enum ModelError {
     /// The answer did not decode.
     #[error("decode: {0}")]
     Decode(String),
+    /// The budget mode forbids the call (Survival or Wind-down).
+    #[error("budget: {0}")]
+    Budget(String),
 }
 
 /// Turns text into a fixed-size vector (`EMBEDDING_DIM` values).
