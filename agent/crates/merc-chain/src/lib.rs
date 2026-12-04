@@ -1,7 +1,7 @@
 //! Hedera and EVM clients for Merc behind small async traits.
 //!
 //! The traits ([`VaultReader`], [`VaultWriter`], [`QuoteSigner`], [`HcsPublisher`],
-//! [`MirrorReader`]) are what `merc-tools` and `merc-graph` use. The real clients are the
+//! [`MirrorReader`], [`PoolReader`], [`GuardianScheduler`]) are what `merc-tools` and `merc-graph` use. The real clients are the
 //! alloy vault bindings in [`vault`], the mirror node REST client in [`mirror`] and the
 //! hiero-sdk HCS client in [`hcs`]. `fake::FakeChain` (feature `fake`) serves fixtures and
 //! records every call in order, for tests.
@@ -31,7 +31,10 @@ pub mod vault;
 
 pub use error::ChainError;
 pub use net::{RetryPolicy, Timeouts};
-pub use traits::{HcsPublisher, MirrorReader, QuoteSigner, VaultReader, VaultWriter};
+pub use traits::{
+    GuardianScheduler, HcsPublisher, MirrorReader, PoolReader, QuoteSigner, VaultReader,
+    VaultWriter,
+};
 pub use types::{
     AccountInfo, AccountTx, BandArgs, ContractInfo, ContractLog, HcsReceipt, QuoteArgs, TokenInfo,
     TxRef, VaultLimits,

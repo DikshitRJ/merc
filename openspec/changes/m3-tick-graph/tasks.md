@@ -8,7 +8,7 @@
   - migrations for every ARCHITECTURE.md §6 table; `merc-store` typed repositories and `query_history` prepared statements; `.sqlx` cache
   - `merc-chain`: alloy `sol!` bindings, mirror REST client, HCS submit, FakeChain fixtures
   - `merc-tools`: receipt hashing, compute and simulate tools on merc-math, read tools, `lean_check`, learn tools, scopes loader, locked tools
-- [ ] 3.2 [feat] Tick graph and merc binary with fake models, Guard and commit before execute (importance: 5) (depends: 3.1) <!-- gh:#7 -->
+- [x] 3.2 [feat] Tick graph and merc binary with fake models, Guard and commit before execute (importance: 5) (depends: 3.1) <!-- gh:#7 -->
   - graph-flow tasks for every step; Postgres session storage; FakeLlm and FakeDecisionModel
   - Guard re-runs receipts and checks limits; Commit waits for HCS consensus before Execute; idempotent actions
   - binary: config, `migrate`, `check-config`, `tick --once`, tick loop, heartbeat job; `.env.example` complete

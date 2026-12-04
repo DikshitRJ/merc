@@ -45,6 +45,9 @@ pub enum ChainError {
     /// A call did not finish in time.
     #[error("timeout after {0} ms")]
     Timeout(u64),
+    /// The call has no live client yet (for example pool reads before the `SaucerSwap` reader).
+    #[error("not supported yet: {0}")]
+    Unsupported(&'static str),
     /// A scripted failure of the fake chain.
     #[error("fake chain: {0}")]
     Fake(String),

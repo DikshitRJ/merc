@@ -3,11 +3,12 @@
 Hedera and EVM clients behind traits, and a fake chain for tests.
 
 ## Public interface
-- Traits: `VaultReader`, `VaultWriter`, `QuoteSigner`, `HcsPublisher`, `MirrorReader`. `&T` implements each trait that `T` implements.
+- Traits: `VaultReader` (rate, limits, NAV), `VaultWriter`, `QuoteSigner`, `HcsPublisher`, `MirrorReader`, `PoolReader` (pool state and swaps), `GuardianScheduler` (scheduled `setBands` for the guardian). `&T` implements each trait that `T` implements.
 - `vault::AlloyVault` (JSON-RPC relay), `vault::LocalQuoteSigner` (EIP-712, domain `MercVault` version `1`), `vault::quote_digest`, `vault::IMercVault` (generated bindings).
 - `mirror::MirrorClient` and the pure parsers `parse_token`, `parse_account`, `parse_transactions`, `parse_contract`, `parse_logs`, `parse_timestamp`.
 - `hcs::HieroHcs`: topic submits through hiero-sdk.
-- `fake::FakeChain` (feature `fake`): fixtures for every trait and a log of write calls in order.
+- `fake::FakeChain` (feature `fake`): fixtures for every trait and a log of write calls in order. `with_nav`, `with_pool` and `set_pool` script NAV and pools.
+- `PoolReader` and `GuardianScheduler` have no live client yet. `ChainError::Unsupported` is the answer until the SaucerSwap reader and the hiero schedule client land.
 - Types: `BandArgs`, `QuoteArgs`, `VaultLimits`, `TxRef`, `HcsReceipt`, `TokenInfo`, `AccountInfo`, `AccountTx`, `ContractInfo`, `ContractLog`. Error: `ChainError`.
 
 ## Structure

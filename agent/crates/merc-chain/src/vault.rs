@@ -220,6 +220,16 @@ impl<P: Provider + Clone> VaultReader for AlloyVault<P> {
         .await?
         .try_into()
     }
+
+    async fn nav(&self) -> Result<Amount, ChainError> {
+        let nav = retry_read(&self.retry, || {
+            within(self.timeouts.read, async {
+                self.vault.nav().call().await.map_err(|e| rpc(&e))
+            })
+        })
+        .await?;
+        Ok(Amount::new(small(nav, "nav")?))
+    }
 }
 
 impl<P: Provider + Clone> VaultWriter for AlloyVault<P> {

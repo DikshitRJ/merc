@@ -5,13 +5,15 @@
 //! `mint_at_value` need a [`Commitment`], and only [`LockedTools::post_hcs`] makes one.
 //! `pull_buy_side` and `heartbeat` are safety calls and never wait for HCS.
 //!
-//! Imports: `merc-chain` (the writer, signer and HCS traits), `merc-domain`,
+//! Imports: `merc-chain` (the writer, signer, scheduler and HCS traits), `merc-domain`,
 //! [`crate::canonical`].
 //! Exports: [`Commitment`], [`LockedTools`].
 
 use chrono::{DateTime, Utc};
-use merc_chain::{BandArgs, HcsPublisher, QuoteArgs, QuoteSigner, TxRef, VaultWriter};
-use merc_domain::{Amount, EvmAddress, Hash32, HcsEnvelope};
+use merc_chain::{
+    BandArgs, GuardianScheduler, HcsPublisher, QuoteArgs, QuoteSigner, TxRef, VaultWriter,
+};
+use merc_domain::{Amount, EvmAddress, Hash32, HcsEnvelope, HcsMessage};
 
 use crate::ToolError;
 use crate::canonical::canonical_json;
@@ -103,6 +105,24 @@ impl<V: VaultWriter, S: QuoteSigner, H: HcsPublisher> LockedTools<V, S, H> {
         })
     }
 
+    /// Rebuilds the commitment of a message that is already stored with its consensus data.
+    ///
+    /// A resumed session uses it so it does not post the same card twice. The store keeps a
+    /// message only after consensus, so the record is the proof.
+    #[must_use]
+    pub fn commitment_from_record(
+        &self,
+        message: &HcsMessage,
+        proof_hash: Option<Hash32>,
+    ) -> Commitment {
+        Commitment {
+            topic: message.topic.clone(),
+            seq: message.seq,
+            consensus_at: message.consensus_at,
+            proof_hash,
+        }
+    }
+
     /// `setBands` with the proof hash of the committed card.
     ///
     /// # Errors
@@ -179,6 +199,38 @@ impl<V: VaultWriter, S: QuoteSigner, H: HcsPublisher> LockedTools<V, S, H> {
         Ok(self.vault.pull_buy_side(token).await?)
     }
 
+    /// Schedules `setBands` for the guardian to sign, after the decision is on HCS.
+    ///
+    /// # Errors
+    /// Returns [`ToolError::NotCommitted`] when the commitment has no proof hash, and
+    /// [`ToolError::Chain`] when scheduling fails.
+    pub async fn schedule_set_bands(
+        &self,
+        commitment: &Commitment,
+        token: &EvmAddress,
+        buy_band: BandArgs,
+        sell_band: BandArgs,
+    ) -> Result<TxRef, ToolError>
+    where
+        V: GuardianScheduler,
+    {
+        let proof_hash = commitment.proof_hash.ok_or(ToolError::NotCommitted(
+            "a scheduled set_bands needs a committed proof hash",
+        ))?;
+        Ok(self
+            .vault
+            .schedule_set_bands(token, buy_band, sell_band, proof_hash)
+            .await?)
+    }
+
+    /// `watchdog`. A safety call: it never waits for HCS.
+    ///
+    /// # Errors
+    /// Returns [`ToolError::Chain`] when the transaction fails.
+    pub async fn watchdog(&self) -> Result<TxRef, ToolError> {
+        Ok(self.vault.watchdog().await?)
+    }
+
     /// `heartbeat`. A safety call: it never waits for HCS.
     ///
     /// # Errors
@@ -235,6 +287,43 @@ mod tests {
         assert!(
             matches!(&calls[1], ChainCall::SetBands { proof_hash, .. } if *proof_hash == proof)
         );
+    }
+
+    #[tokio::test]
+    async fn schedule_follows_the_commit_and_a_stored_record_rebuilds_it() {
+        let chain = FakeChain::new();
+        let locked = LockedTools::new(&chain, &chain, &chain, addr(9), 296);
+        let proof = Hash32([4; 32]);
+        let c = locked
+            .post_hcs("0.0.1001", &envelope(), Some(proof))
+            .await
+            .unwrap();
+        let record = HcsMessage {
+            stream: merc_domain::HcsTopic::Decisions,
+            topic: c.topic().to_owned(),
+            seq: c.seq(),
+            consensus_at: c.consensus_at(),
+            body: envelope(),
+        };
+        let again = locked.commitment_from_record(&record, Some(proof));
+        assert_eq!(again, c);
+        locked
+            .schedule_set_bands(&again, &addr(1), BandArgs::EMPTY, BandArgs::EMPTY)
+            .await
+            .unwrap();
+        locked.watchdog().await.unwrap();
+        let calls = chain.calls();
+        assert!(
+            matches!(&calls[1], ChainCall::ScheduleSetBands { proof_hash, .. } if *proof_hash == proof)
+        );
+        assert!(matches!(&calls[2], ChainCall::Watchdog));
+        let bare = locked.commitment_from_record(&record, None);
+        assert!(matches!(
+            locked
+                .schedule_set_bands(&bare, &addr(1), BandArgs::EMPTY, BandArgs::EMPTY)
+                .await,
+            Err(ToolError::NotCommitted(_))
+        ));
     }
 
     #[tokio::test]

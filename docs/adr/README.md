@@ -31,3 +31,4 @@ Each record explains one decision: the context, what we chose and what follows f
 | [0025](0025-numeric-money-columns-as-text.md) | Exact numeric money columns, carried as text | Accepted |
 | [0026](0026-locked-tools-feature-and-commitment-type.md) | Locked tools behind a cargo feature and a commitment type | Accepted |
 | [0027](0027-scripted-deploy-and-checked-upgrades.md) | Scripted deploy and checked upgrades for MercVault | Accepted |
+| [0028](0028-tick-graph-step-contract-and-fake-models.md) | Tick graph step contract and fake models | Accepted |

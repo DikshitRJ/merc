@@ -2,14 +2,14 @@
 //!
 //! Each method returns a `Send` future so callers can run it on tokio.
 //!
-//! Imports: `merc-domain` units, [`crate::types`], [`ChainError`].
+//! Imports: `merc-domain` units and pool types, [`crate::types`], [`ChainError`].
 //! Exports: [`VaultReader`], [`VaultWriter`], [`QuoteSigner`], [`HcsPublisher`],
-//! [`MirrorReader`].
+//! [`MirrorReader`], [`PoolReader`], [`GuardianScheduler`].
 
 use std::future::Future;
 
 use chrono::{DateTime, Utc};
-use merc_domain::{Amount, EvmAddress, Hash32, Price};
+use merc_domain::{Amount, EvmAddress, Hash32, PoolState, Price, SwapEvent};
 
 use crate::ChainError;
 use crate::types::{
@@ -25,6 +25,9 @@ pub trait VaultReader: Send + Sync {
 
     /// The current on-chain limits.
     fn limits(&self) -> impl Future<Output = Result<VaultLimits, ChainError>> + Send;
+
+    /// The vault's net asset value in base units of the underlying (`MercVault.nav()`).
+    fn nav(&self) -> impl Future<Output = Result<Amount, ChainError>> + Send;
 }
 
 /// Vault calls that change state. Only the locked tools in `merc-tools` call these.
@@ -122,6 +125,33 @@ pub trait MirrorReader: Send + Sync {
     ) -> impl Future<Output = Result<Vec<ContractLog>, ChainError>> + Send;
 }
 
+/// Reads of a DEX pool: its state and the swaps it saw. Observe uses it.
+pub trait PoolReader: Send + Sync {
+    /// Price, fee and reserves of `pool` now.
+    fn pool_state(&self, pool: &str) -> impl Future<Output = Result<PoolState, ChainError>> + Send;
+
+    /// The newest `limit` swaps of `pool`, newest first.
+    fn recent_swaps(
+        &self,
+        pool: &str,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<SwapEvent>, ChainError>> + Send;
+}
+
+/// Creates the scheduled transaction that the guardian signs to approve a big move.
+///
+/// Only the locked tools in `merc-tools` call it, and only after the decision is on HCS.
+pub trait GuardianScheduler: Send + Sync {
+    /// Schedules `MercVault.setBands(token, buy, sell, proofHash)` for the guardian to sign.
+    fn schedule_set_bands(
+        &self,
+        token: &EvmAddress,
+        buy_band: BandArgs,
+        sell_band: BandArgs,
+        proof_hash: Hash32,
+    ) -> impl Future<Output = Result<TxRef, ChainError>> + Send;
+}
+
 /// Shared references delegate, so one client can serve several roles.
 impl<T: VaultReader + ?Sized> VaultReader for &T {
     fn rate_of(
@@ -133,6 +163,36 @@ impl<T: VaultReader + ?Sized> VaultReader for &T {
 
     fn limits(&self) -> impl Future<Output = Result<VaultLimits, ChainError>> + Send {
         (**self).limits()
+    }
+
+    fn nav(&self) -> impl Future<Output = Result<Amount, ChainError>> + Send {
+        (**self).nav()
+    }
+}
+
+impl<T: PoolReader + ?Sized> PoolReader for &T {
+    fn pool_state(&self, pool: &str) -> impl Future<Output = Result<PoolState, ChainError>> + Send {
+        (**self).pool_state(pool)
+    }
+
+    fn recent_swaps(
+        &self,
+        pool: &str,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<SwapEvent>, ChainError>> + Send {
+        (**self).recent_swaps(pool, limit)
+    }
+}
+
+impl<T: GuardianScheduler + ?Sized> GuardianScheduler for &T {
+    fn schedule_set_bands(
+        &self,
+        token: &EvmAddress,
+        buy_band: BandArgs,
+        sell_band: BandArgs,
+        proof_hash: Hash32,
+    ) -> impl Future<Output = Result<TxRef, ChainError>> + Send {
+        (**self).schedule_set_bands(token, buy_band, sell_band, proof_hash)
     }
 }
 

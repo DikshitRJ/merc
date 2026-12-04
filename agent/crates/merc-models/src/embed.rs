@@ -26,3 +26,9 @@ pub trait Embedder: Send + Sync {
     /// Embeds `text`.
     fn embed(&self, text: &str) -> impl Future<Output = Result<Vec<f32>, ModelError>> + Send;
 }
+
+impl<T: Embedder + ?Sized> Embedder for &T {
+    fn embed(&self, text: &str) -> impl Future<Output = Result<Vec<f32>, ModelError>> + Send {
+        (**self).embed(text)
+    }
+}

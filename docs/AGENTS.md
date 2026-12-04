@@ -36,6 +36,8 @@ cargo check --workspace                  # needs protoc on PATH (hiero-sdk)
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo run -p merc -- --demo tick --once   # one tick with fake chain and models (needs DATABASE_URL)
+cargo run -p merc -- check-config --offline
 
 # Solidity
 cd contracts
