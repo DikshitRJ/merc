@@ -1,0 +1,10 @@
+{
+  "base": "development",
+  "production": "main",
+  "verify": [
+    "scripts/verify.sh"
+  ],
+  "install": "",
+  "agent": "claude",
+  "model": "opus"
+}

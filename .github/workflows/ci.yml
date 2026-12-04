@@ -34,8 +34,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo doc --workspace --no-deps --locked
         env: { RUSTDOCFLAGS: "-D warnings -D missing_docs" }
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with: { manifest-path: agent/Cargo.toml }
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-deny }
+      - run: cargo deny check
       - run: cargo test --workspace --lib --locked     # unit + property tests, no I/O
 
   solidity-quality:
@@ -50,9 +51,10 @@ jobs:
       - run: forge fmt --check
       - run: forge build --sizes          # fails if any contract exceeds 24 KB
       - run: npx --yes solhint@6 'src/**/*.sol'
+      - run: forge test --no-match-path 'test/fork/**'
+      # slither runs in a root container and writes out/ as root, so it goes last.
       - uses: crytic/slither-action@v0.4.1
         with: { target: contracts, fail-on: medium }
-      - run: forge test --no-match-path 'test/fork/**'
 
   lean-quality:
     name: "phase 1: lean"
@@ -94,6 +96,8 @@ jobs:
       HEDERA_AGENT_ACCOUNT_ID: ${{ secrets.TESTNET_ACCOUNT_ID }}
       HEDERA_AGENT_PRIVATE_KEY: ${{ secrets.TESTNET_PRIVATE_KEY }}
     steps:
+      - name: free runner disk (Docker image, cargo target and fork cache need room)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - uses: actions/checkout@v4
         with: { submodules: recursive }
       - uses: dtolnay/rust-toolchain@master
@@ -101,7 +105,7 @@ jobs:
       - uses: arduino/setup-protoc@v3
         with: { repo-token: "${{ secrets.GITHUB_TOKEN }}" }
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: agent }
+        with: { workspaces: agent, save-if: false }
       - uses: foundry-rs/foundry-toolchain@v1
         with: { version: "v1.10.1" }
       - name: start lean-checker
@@ -111,9 +115,11 @@ jobs:
       - name: contract fork tests (Hedera mainnet state)
         working-directory: contracts
         run: forge test --match-path 'test/fork/**' --fork-url https://mainnet.hashio.io/api
+      - uses: taiki-e/install-action@v2
+        with: { tool: sqlx-cli }
       - name: migrations
         working-directory: agent
-        run: cargo install sqlx-cli --no-default-features --features postgres --locked && sqlx migrate run
+        run: sqlx migrate run
       - name: rust integration tests (Postgres, lean-checker, Hedera testnet)
         working-directory: agent
         env: { LEAN_CHECKER_URL: "http://localhost:8090" }
