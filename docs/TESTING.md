@@ -89,14 +89,21 @@ cargo test -p merc --test testnet_tick -- --ignored   # testnet, needs deploy/.e
 | Fork | `test/fork/*.fork.t.sol` | real Stader mint and unstake, real Infinity Pool, real SaucerSwap V2 positions |
 | Golden | `test/unit/Golden.t.sol` | `FixedPoint` and `RangeMath` match TOOLS.md values |
 
-Invariants:
-- No caller without `AGENT_ROLE` or `GUARDIAN_ROLE` changes bands, limits or roles.
-- A buy band upper edge plus `minMargin` is never above the recorded rate.
-- A sell band lower edge is never at or below the rate.
-- A nonce is filled at most once.
-- Inventory never exceeds `inventoryNavBps` of NAV after any call.
-- mHBAR supply × share price ≈ NAV (within rounding, always rounded against the depositor).
-- No call path sends value to an address other than the vault, a seller under a valid quote, a protocol adapter target, or a withdrawing holder.
+Invariants (`test/invariant/MercVault.invariant.t.sol`, driven by `Handler.sol`):
+
+| Invariant | Test | Status |
+|---|---|---|
+| No caller without `AGENT_ROLE` or `GUARDIAN_ROLE` changes bands, limits or roles | `invariant_strangersChangeNothing`, `invariant_agentCannotDoGuardianWork`, `invariant_rolesStayPut`, `invariant_limitsOnlyFromGuardian` | M3 |
+| A buy band upper edge plus `minMargin` is never above the recorded rate | `invariant_buyBandBelowRecordedRate` | M3 |
+| A sell band lower edge is never at or below the rate | `invariant_sellBandAboveRecordedRate` | M3 |
+| No call path sends value to an address other than the vault, a seller under a valid quote, a protocol adapter target, or a withdrawing holder | Partial: `invariant_valueStaysInVaultOrPositions` proves only that the vault plus its positions keep the same token totals and the vault holds no native HBAR. No M3 function pays out, so this is a guard for later changes | Full check in M5 and M6, when quotes and withdrawals pay out |
+| A nonce is filled at most once | | M5 (`fillQuote`) |
+| Inventory never exceeds `inventoryNavBps` of NAV after any call | | M6 (NAV) |
+| mHBAR supply × share price ≈ NAV (within rounding, always rounded against the depositor) | | M6 (pooling) |
+
+- The handler acts as the agent, the guardian, the market (rates, pool prices, clock) and strangers. Strangers call every role-gated function, including `upgradeToAndCall` and `grantRole` or `revokeRole` for `AGENT_ROLE`, `GUARDIAN_ROLE` and `DEFAULT_ADMIN_ROLE`. The agent also calls every guardian-only function. The handler hashes all guarded state (bands, limits, token configs, rate baselines, stop flags, position manager, roles of every actor and of the caller, role admins, implementation) before and after each stranger call.
+- `test_handlerExploresRealPaths` runs 600 fixed calls and fails if `setBands`, `recenter` or `resume` never succeed, so the invariants never run on a vault that only reverts.
+- The buy band invariant uses the `minMargin` from when the band was placed. `setLimits` does not move live bands ([MercVault.md §10](contracts/MercVault.md#10-known-limits-hackathon-scope)).
 
 Mocks for unit tests: `test/mocks/` has `MockStader`, `MockInfinityPool`, `MockSaucerPool`, `MockHTS` (etched at 0x167) and `MockHSS` (etched at 0x16b). Fork tests use `hedera-forking`, which emulates HTS on a fork.
 

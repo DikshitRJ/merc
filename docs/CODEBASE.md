@@ -520,6 +520,11 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/test/fork/Schedule.fork.t.sol`
 - `contracts/test/fork/Stader.fork.t.sol`
 
+**`contracts/test/invariant/`**
+
+- `contracts/test/invariant/Handler.sol`
+- `contracts/test/invariant/MercVault.invariant.t.sol`
+
 **`contracts/test/mocks/`**
 
 - `contracts/test/mocks/MockERC20.sol`

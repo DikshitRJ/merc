@@ -13,7 +13,7 @@ MercVault: the Hedera smart contract that holds Merc's funds and enforces its li
 - `test/unit`: goldens from TOOLS.md, library tests, and vault suites on `test/utils/VaultTestBase.sol`.
 - `test/mocks`: HTS and HSS mocks (etched at 0x167 and 0x16b), Stader, Infinity Pool, V2 pool and position manager.
 - `test/fork`: few, deterministic checks against Hedera mainnet. System contract and Stader answers come from `eth_call` through the relay, because a Foundry fork cannot run 0x16b and reads native balances in weibars.
-- `test/invariant`: from M6.
+- `test/invariant`: `Handler.sol` and `MercVault.invariant.t.sol` (roles, limits, band sides, value stays in the vault). Nonce, inventory and NAV invariants arrive with M5 and M6.
 
 ## Rules
 - Full NatSpec on every public item ([CONTRIBUTING.md §6](../docs/CONTRIBUTING.md#6-natspec-standard)).

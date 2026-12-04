@@ -302,4 +302,5 @@ xSAUCE quoting:
 - Pooling runs on testnet only, with KYC allowlist and deposit caps.
 - Stader withdrawals depend on Stader staying solvent; Theorem 2 caps the loss only while exits work.
 - M1: the inventory and daily loss checks (bits 6 and 7) wait for NAV in M6. Until then the size check counts underlying base units, which undercounts xSAUCE bands in SAUCE.
-- M1: no xSAUCE/SAUCE V2 pool exists on mainnet, so xSAUCE bands need a new pool or another venue.
+- M1: no xSAUCE/SAUCE V2 pool exists on mainnet, so xSAUCE bands need a new pool or another venue (section 9).
+- `setLimits` does not re-check live bands. If the guardian raises `minMargin`, a live buy band keeps the old margin until the next `setBands` or `recenter`. To apply a new margin at once, pull the buy side first.
