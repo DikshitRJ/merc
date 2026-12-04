@@ -111,12 +111,12 @@ Feeds return headlines first. The LLM calls `read_feed_item` to read more. This 
 |---|---|---|
 | `avg_fill(a, b)` | p̄ = √(a·b) | up for buy, down for sell |
 | `range_amounts(L, a, b)` | Δx = L(1/√a − 1/√b), Δy = L(√b − √a) | Δx down, Δy up |
-| `fill_profit(side, a, b, value, q)` | buy: q·(V − p̄); sell: q·(p̄ − V); minus fees c | down |
+| `fill_profit(side, a, b, value, q)` | buy: q·(V − p̄); sell: q·(p̄ − V); minus fees c; `pct_bps` = profit / (q·p̄) | down |
 | `expected_value(p, Π, L, C)` | EV = p·Π − (1 − p)·L − C | down |
-| `min_confidence(Π, L)` | p* = L / (Π + L) | up |
+| `min_confidence(Π, L)` | p* = L / (Π + L) | up, to a step of 0.0001 |
 | `kelly_size(p, Π, L, f_max, nav)` | f = min(½(p/L − (1−p)/Π), f_max); size = f·nav | down |
 | `calibrate(p)` | κ from Brier history; p_used = ½ + κ(p − ½) | down |
-| `ratio_forecast(rev, σ, P, X)` | rho_next = rho + σ·Rev / (P·X); returns low/mid/high | low rounds down |
+| `ratio_forecast(rev, σ, P, X, u)` | rho_next = rho + σ·Rev / (P·X); low and high scale the step by (1 − u) and (1 + u) | low and mid down, high up |
 | `rfq_bound(r_min, m)` | bound = r_min − m | down |
 
 ### `calibrate` details
@@ -128,26 +128,26 @@ Feeds return headlines first. The LLM calls `read_feed_item` to read more. This 
 
 ### Golden values (unit tests must assert these)
 
-10,000 tokens, fees c = 0, prices at 1e8.
+10,000 tokens, fees c = 0, prices at 1e8. Profits are exact in base units (225.2201 HBAR is `22_522_010_000`). `pct_bps` rounds down: 176, 95, 135, 88, 136.
 
 | Case | a | b | V | avg (1e8) | Profit |
 |---|---|---|---|---|---|
 | HBARX buy | 127_000_000 | 128_500_000 | 130_000_000 | 127_747_799 (up) | 225.22 HBAR (1.76%) |
 | HBARX sell | 130_500_000 | 132_000_000 | 130_000_000 | 131_247_857 (down) | 124.78 HBAR (0.95%) |
-| xSAUCE buy | 110_000_000 | 111_000_000 | 112_000_000 | 110_498_869 (up) | 150.11 SAUCE (1.36%) |
+| xSAUCE buy | 110_000_000 | 111_000_000 | 112_000_000 | 110_498_869 (up) | 150.11 SAUCE (1.35%) |
 | xSAUCE sell | 112_500_000 | 113_500_000 | 112_000_000 | 112_998_893 (down) | 99.88 SAUCE (0.88%) |
-| HBARX buy, band too high | 127_000_000 | 129_500_000 | 130_000_000 | 128_243_909 (up) | 175.60 HBAR (1.37%) |
+| HBARX buy, band too high | 127_000_000 | 129_500_000 | 130_000_000 | 128_243_909 (up) | 175.60 HBAR (1.36%) |
 
 | Tool | Inputs | Expected |
 |---|---|---|
 | `min_confidence` | Π = 1.76%, L = 5% | p* = 0.7397 (up from 0.739645) |
-| `expected_value` | p = 0.956, Π = 1.76%, L = 5%, C = 0, size 10,000 HBAR | 146.25 HBAR |
+| `expected_value` | p = 0.956, Π = 1.76%, L = 5%, C = 0, size 10,000 HBAR | 146.256 HBAR (14_625_600_000 tinybars) |
 | `kelly_size` | p = 0.956, Π = 1.76%, L = 5%, f_max = 30%, NAV = 121,200 | raw f = 8.31, cap binds: 36,360 HBAR |
 | `calibrate` | p = 0.97, κ = 0.97 | p_used = 0.9559 |
 | `ratio_forecast` | rho = 1.1200, Rev = $3,000, σ = 50%, P = $0.016, X = 60M | +93,750 SAUCE, rho_next = 1.1215625 |
 | `rfq_bound` | r_min = 1.300, m = 0.010 | 1.290 |
-| `simulate_swap` (constant product) | 1.00M HBARX / 1.30M HBAR, sell 50,000 HBARX, no fee | price after 1.1791 (9.3% below 1.30) |
-| `exit_loss_bound` | 12,775 HBAR position, L = 5% | 638.75 → 639 HBAR (up) |
+| `simulate_swap` (constant product) | 1.00M HBARX / 1.30M HBAR, sell 50,000 HBARX, no fee | price after 117_913_832 (1.1791, 930 bps below 1.30) |
+| `exit_loss_bound` | 12,775 HBAR position, s = 5%, c = 0 | 63_875_000_000 tinybars (638.75 HBAR, exact; inexact results round up) |
 
 ---
 
@@ -156,7 +156,7 @@ Feeds return headlines first. The LLM calls `read_feed_item` to read more. This 
 | Tool | Input | Output |
 |---|---|---|
 | `simulate_swap(pool, side, q)` | pool snapshot, trade size | average price, price after, ticks crossed. V2 math walks liquidity tick by tick; V1 uses x·y = k |
-| `exit_loss_bound(q, pool, dt)` | position, pool snapshot, watchdog interval | worst-case loss L and its parts: slippage s(D) at depth D, fees c. Input to Theorem 2 |
+| `exit_loss_bound(q, pool, dt)` | position, pool snapshot, watchdog interval | worst-case loss L = value·s + c (up) and its parts: slippage s(D) at depth D, fees c. Input to Theorem 2 |
 | `backtest(plan, days)` | plan, mirror-node swap history | fills, P&L, idle time |
 | `markout(fill, h)` | fill id, horizon (5 min, 1 h, 24 h) | (m_{t+h} − p_fill) / p_fill in bps |
 
