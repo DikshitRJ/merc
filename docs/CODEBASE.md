@@ -228,11 +228,33 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-domain/`**
 
+- `agent/crates/merc-domain/AGENTS.md`
 - `agent/crates/merc-domain/Cargo.toml`
 
 **`agent/crates/merc-domain/src/`**
 
+- `agent/crates/merc-domain/src/card.rs`
+- `agent/crates/merc-domain/src/error.rs`
+- `agent/crates/merc-domain/src/hash.rs`
+- `agent/crates/merc-domain/src/history.rs`
 - `agent/crates/merc-domain/src/lib.rs`
+- `agent/crates/merc-domain/src/observation.rs`
+- `agent/crates/merc-domain/src/plan.rs`
+- `agent/crates/merc-domain/src/receipt.rs`
+- `agent/crates/merc-domain/src/records.rs`
+- `agent/crates/merc-domain/src/rfq.rs`
+- `agent/crates/merc-domain/src/schema_tests.rs`
+- `agent/crates/merc-domain/src/schema_types.rs`
+- `agent/crates/merc-domain/src/serde_util.rs`
+
+**`agent/crates/merc-domain/src/snapshots/`**
+
+- `agent/crates/merc-domain/src/snapshots/merc_domain__schema_tests__card_schema.snap`
+- `agent/crates/merc-domain/src/snapshots/merc_domain__schema_tests__history_query_schema.snap`
+- `agent/crates/merc-domain/src/snapshots/merc_domain__schema_tests__observation_schema.snap`
+- `agent/crates/merc-domain/src/snapshots/merc_domain__schema_tests__plan_schema.snap`
+- `agent/crates/merc-domain/src/snapshots/merc_domain__schema_tests__receipt_schema.snap`
+- `agent/crates/merc-domain/src/snapshots/merc_domain__schema_tests__rfq_reply_schema.snap`
 
 **`agent/crates/merc-graph/`**
 

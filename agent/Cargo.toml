@@ -52,7 +52,7 @@ axum = "0.8.9"
 reqwest = { version = "0.13.5", features = ["json", "rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-schemars = "1.2.3"
+schemars = { version = "1.2.3", features = ["uuid1", "chrono04"] }
 utoipa = "6.0.0"
 
 # Errors, config, telemetry, misc
@@ -65,8 +65,12 @@ clap = { version = "4.6.10", features = ["derive", "env"] }
 uuid = { version = "1.29.3", features = ["v7", "serde"] }
 chrono = { version = "0.4.45", features = ["serde"] }
 
+# Hashing (receipts)
+sha2 = "0.10.9"
+
 # Tests
 proptest = "1"
+insta = { version = "1.43", features = ["json"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

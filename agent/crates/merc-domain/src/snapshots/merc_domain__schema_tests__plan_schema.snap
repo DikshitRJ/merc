@@ -1,0 +1,211 @@
+---
+source: crates/merc-domain/src/schema_tests.rs
+expression: schema_for!(Plan)
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Plan",
+  "description": "The plan JSON of docs/TOOLS.md §9.",
+  "type": "object",
+  "properties": {
+    "bands": {
+      "description": "One or two bands (at most one per side).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PlanBand"
+      }
+    },
+    "exit_route": {
+      "description": "Exit route.",
+      "$ref": "#/$defs/ExitRoute"
+    },
+    "expected_profit": {
+      "description": "Expected profit in base units of the underlying.",
+      "$ref": "#/$defs/Cited"
+    },
+    "loss_bound": {
+      "description": "Worst-case loss bound L in base units of the underlying.",
+      "$ref": "#/$defs/Cited"
+    },
+    "notes": {
+      "description": "Free text for the record. Never parsed for numbers.",
+      "type": "string",
+      "default": ""
+    },
+    "pool": {
+      "description": "Pool EVM address.",
+      "type": "string"
+    },
+    "proof": {
+      "description": "Optional LLM proof body.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProofBody"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "token": {
+      "description": "The token the bands quote.",
+      "$ref": "#/$defs/TokenSchema"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "token",
+    "pool",
+    "bands",
+    "expected_profit",
+    "loss_bound",
+    "exit_route"
+  ],
+  "$defs": {
+    "Cited": {
+      "type": "object",
+      "properties": {
+        "receipt": {
+          "$ref": "#/$defs/ReceiptId"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "receipt"
+      ]
+    },
+    "ExitRoute": {
+      "description": "How Merc exits a bought position.",
+      "oneOf": [
+        {
+          "description": "Redeem through the staking contract.",
+          "type": "string",
+          "const": "redeem"
+        },
+        {
+          "description": "Sell back into the pool.",
+          "type": "string",
+          "const": "sell_back"
+        },
+        {
+          "description": "Hold the position.",
+          "type": "string",
+          "const": "hold"
+        }
+      ]
+    },
+    "PlanBand": {
+      "description": "One band of the plan: a price range and the amount to place.",
+      "type": "object",
+      "properties": {
+        "amount": {
+          "description": "Amount in base units (underlying for buy, token for sell).",
+          "$ref": "#/$defs/Cited"
+        },
+        "lower": {
+          "description": "Lower price edge, 1e8.",
+          "$ref": "#/$defs/Cited"
+        },
+        "side": {
+          "description": "Buy or sell side.",
+          "$ref": "#/$defs/SideSchema"
+        },
+        "upper": {
+          "description": "Upper price edge, 1e8.",
+          "$ref": "#/$defs/Cited"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "side",
+        "lower",
+        "upper",
+        "amount"
+      ]
+    },
+    "ProofBody": {
+      "description": "An LLM proof body for lean-checker (docs/PROOFS.md §5).",
+      "type": "object",
+      "properties": {
+        "body": {
+          "description": "Lean tactic block.",
+          "type": "string"
+        },
+        "statement_id": {
+          "description": "Statement id, for example `stmt_buy_band_v1`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "statement_id",
+        "body"
+      ]
+    },
+    "ReceiptId": {
+      "type": "string",
+      "pattern": "^t[1-9][0-9]{0,8}$"
+    },
+    "SideSchema": {
+      "description": "Side names as they appear in JSON.",
+      "oneOf": [
+        {
+          "description": "Merc buys tokens.",
+          "type": "string",
+          "const": "buy"
+        },
+        {
+          "description": "Merc sells tokens.",
+          "type": "string",
+          "const": "sell"
+        }
+      ]
+    },
+    "TokenSchema": {
+      "description": "Token names as they appear in JSON.",
+      "oneOf": [
+        {
+          "description": "Native HBAR.",
+          "type": "string",
+          "const": "HBAR"
+        },
+        {
+          "description": "Wrapped HBAR.",
+          "type": "string",
+          "const": "WHBAR"
+        },
+        {
+          "description": "Stader staked HBAR.",
+          "type": "string",
+          "const": "HBARX"
+        },
+        {
+          "description": "Merc vault share.",
+          "type": "string",
+          "const": "mHBAR"
+        },
+        {
+          "description": "`SaucerSwap` token.",
+          "type": "string",
+          "const": "SAUCE"
+        },
+        {
+          "description": "Infinity Pool staked SAUCE.",
+          "type": "string",
+          "const": "xSAUCE"
+        },
+        {
+          "description": "USD Coin.",
+          "type": "string",
+          "const": "USDC"
+        }
+      ]
+    }
+  }
+}
