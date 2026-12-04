@@ -3,7 +3,7 @@
 
 ## 3. Tick graph
 
-- [ ] 3.1 [feat] Agent data layer: domain types, migrations, store, chain clients and tools with receipts (importance: 5) (depends: 1.1) <!-- gh:#6 -->
+- [x] 3.1 [feat] Agent data layer: domain types, migrations, store, chain clients and tools with receipts (importance: 5) (depends: 1.1) <!-- gh:#6 -->
   - `merc-domain`: Observation, Card, Plan, Receipt, Label, RfqReply with JSON schemas and insta snapshots
   - migrations for every ARCHITECTURE.md §6 table; `merc-store` typed repositories and `query_history` prepared statements; `.sqlx` cache
   - `merc-chain`: alloy `sol!` bindings, mirror REST client, HCS submit, FakeChain fixtures
