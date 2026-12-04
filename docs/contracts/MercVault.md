@@ -287,6 +287,16 @@ Environment names:
 - Deploy rejects zero addresses, an agent equal to the guardian, a bps limit above 10000 and a zero time limit before it sends a transaction.
 - `Configure.run()` runs both steps in one forge run. It needs both signers loaded, so use the two-step form above.
 
+Upgrades (guardian only; mainnet needs the human's go-ahead):
+
+1. Run the unit tests on a clean build: `forge clean && forge build && forge test --no-match-path 'test/fork/**'`. `MercVault.Upgrade.t.sol` checks the storage slots and runs the OpenZeppelin upgrade-safety check.
+2. `forge script script/Upgrade.s.sol --rpc-url hedera_testnet --account guardian --sender $GUARDIAN_EVM_ADDRESS --broadcast`. It validates, deploys the new implementation with its libraries, calls `upgradeToAndCall`, and checks the ERC-1967 implementation slot.
+3. Confirm on the network: `cast storage $VAULT_ADDRESS 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc --rpc-url hedera_testnet` returns the printed implementation. The script's own check reads the forge simulation only.
+4. Post the new implementation address to the HCS ops topic.
+
+- The OpenZeppelin check allows the linked adapter libraries (`external-library-linking`). It checks the new code alone and does not compare it with the deployed version. It cannot see the ERC-7201 layout in `MercVaultStorage`, so the slot pins in the upgrade test are the layout check ([ADR 0027](../adr/0027-scripted-deploy-and-checked-upgrades.md)).
+- A new storage field goes at the end of `Layout` and gets a pin in the upgrade test.
+
 xSAUCE quoting:
 - The pool for xSAUCE bands is `TokenConfig.pool`. The guardian sets it with `setTokenConfig`, and the vault checks that the pool pairs xSAUCE with SAUCE.
 - No xSAUCE/SAUCE SaucerSwap V2 pool exists on mainnet (fees 100, 500, 1500, 3000 and 10000 checked). Until one exists, leave `SAUCERSWAP_V2_POOL_XSAUCE_SAUCE` empty. Configure then quotes HBARX only.

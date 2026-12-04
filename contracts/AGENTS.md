@@ -19,7 +19,7 @@ MercVault: the Hedera smart contract that holds Merc's funds and enforces its li
 - Full NatSpec on every public item ([CONTRIBUTING.md §6](../docs/CONTRIBUTING.md#6-natspec-standard)).
 - Custom errors only. Events for every state change. CEI and reentrancy guard.
 - Check every HTS (0x167) and schedule service (0x16b) response code.
-- Storage only grows; never reorder. Keep each contract under 24 KB.
+- Storage only grows; never reorder. A new `Layout` field gets a slot pin in `test/unit/MercVault.Upgrade.t.sol`. Keep each contract under 24 KB.
 - Later-milestone functions revert with `NotImplemented()`, declared in `MercVault`, not in the interface.
 - solhint `use-natspec` checks internal and private functions too, so they carry `@notice`.
 - Interface change → regenerate the ABI.md tables in the same PR.
@@ -28,8 +28,9 @@ MercVault: the Hedera smart contract that holds Merc's funds and enforces its li
 ```bash
 forge test --no-match-path 'test/fork/**'
 forge test --match-path 'test/fork/**' --fork-url https://mainnet.hashio.io/api
+forge clean && forge build && forge test --mt test_validate_ozUpgradeSafety   # OZ check needs one build-info file
 forge fmt --check && forge build --sizes && npx --yes solhint@6 --quiet 'src/**/*.sol'
 ```
 
 ## Links
-[MercVault.md](../docs/contracts/MercVault.md), ADRs [0012](../docs/adr/0012-mercvault-uups-foundry.md), [0013](../docs/adr/0013-roles-agent-guardian.md), [0014](../docs/adr/0014-hedera-schedules.md), [0016](../docs/adr/0016-saucerswap-v2-bands.md).
+[MercVault.md](../docs/contracts/MercVault.md), ADRs [0012](../docs/adr/0012-mercvault-uups-foundry.md), [0013](../docs/adr/0013-roles-agent-guardian.md), [0014](../docs/adr/0014-hedera-schedules.md), [0016](../docs/adr/0016-saucerswap-v2-bands.md), [0027](../docs/adr/0027-scripted-deploy-and-checked-upgrades.md).

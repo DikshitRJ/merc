@@ -12,6 +12,8 @@ optimizer_runs = 200
 via_ir = true
 bytecode_hash = "none"
 extra_output = ["abi", "devdoc", "userdoc", "storageLayout"]
+ast = true                      # openzeppelin-foundry-upgrades reads the AST and build info.
+build_info = true
 ffi = true                      # hedera-forking needs ffi for HTS emulation in fork tests.
 fs_permissions = [{ access = "read", path = "./" }]
 

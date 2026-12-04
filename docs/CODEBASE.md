@@ -485,6 +485,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/script/Configure.s.sol`
 - `contracts/script/Deploy.s.sol`
 - `contracts/script/MercScript.sol`
+- `contracts/script/Upgrade.s.sol`
 
 **`contracts/src/`**
 
@@ -527,6 +528,8 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`contracts/test/mocks/`**
 
+- `contracts/test/mocks/LayoutProbe.sol`
+- `contracts/test/mocks/MercVaultNext.sol`
 - `contracts/test/mocks/MockERC20.sol`
 - `contracts/test/mocks/MockHSS.sol`
 - `contracts/test/mocks/MockHTS.sol`
@@ -542,6 +545,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/test/unit/MercVault.Deploy.t.sol`
 - `contracts/test/unit/MercVault.Quoting.t.sol`
 - `contracts/test/unit/MercVault.Safety.t.sol`
+- `contracts/test/unit/MercVault.Upgrade.t.sol`
 - `contracts/test/unit/RangeMath.t.sol`
 
 **`contracts/test/utils/`**
