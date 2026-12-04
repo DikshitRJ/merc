@@ -236,20 +236,72 @@ Function signatures of 0x16b follow the Hedera docs for HIP-755 and HIP-1215. Ch
 
 ## 9. Deployment
 
+Scripts live in `contracts/script/`. They read the deploy/.env names below and never read a private key. The signer comes from the forge flags (`--account`, `--ledger` or `--private-key`).
+
 ```mermaid
 flowchart LR
-    A["forge script Deploy.s.sol<br/>(guardian key)"] --> B["deploy adapter libraries"]
+    A["Deploy.s.sol<br/>(deployer or guardian key)"] --> B["deploy StaderAdapter,<br/>InfinityPoolAdapter, SaucerV2Adapter"]
     B --> C["deploy MercVault implementation<br/>(linked)"]
     C --> D["deploy ERC1967Proxy<br/>initialize(agent, guardian, limits,<br/>positionManager, positionNft)"]
-    D --> E["guardian: createShareToken() with HBAR"]
-    E --> F["guardian: setTokenConfig(HBARX), setTokenConfig(xSAUCE)<br/>(associates tokens)"]
-    F --> G["agent: heartbeat() starts the switch<br/>watchdog() starts its schedule"]
-    G --> H["record addresses in deploy/.env"]
+    D --> G["record VAULT_ADDRESS in deploy/.env"]
+    G --> E["Configure.s.sol runGuardian()<br/>setTokenConfig(HBARX)<br/>setTokenConfig(xSAUCE) if its pool is set"]
+    E --> F["Configure.s.sol runAgent()<br/>heartbeat(), watchdog()"]
 ```
 
-- RPC: `HEDERA_JSON_RPC_URL` (Hashio). Fund the deployer with HBAR first.
-- Verify source on HashScan (Sourcify) after each deploy.
-- Upgrades: `forge script Upgrade.s.sol` signed by the guardian; post the new implementation address to the HCS ops topic.
+Steps (testnet; mainnet needs the human's go-ahead):
+
+1. Fill in deploy/.env. Fund the deployer, the guardian and the agent with HBAR.
+2. `cd contracts && set -a && . ../deploy/.env && set +a`
+3. `forge script script/Deploy.s.sol --rpc-url hedera_testnet --account deployer --broadcast`
+4. Copy the printed proxy address into `VAULT_ADDRESS`, then load deploy/.env again.
+5. `forge script script/Configure.s.sol --sig "runGuardian()" --rpc-url hedera_testnet --account guardian --sender $GUARDIAN_EVM_ADDRESS --broadcast`
+6. `forge script script/Configure.s.sol --sig "runAgent()" --rpc-url hedera_testnet --account agent --sender $AGENT_EVM_ADDRESS --broadcast`. Import the agent key once into a Foundry keystore (`cast wallet import agent --interactive`), so the key never appears on a command line.
+7. Check the vault: `cast call $VAULT_ADDRESS "limits()"` and `hasRole` for both roles.
+8. Verify the source on HashScan (Sourcify).
+
+Library linking:
+- Forge deploys the three adapter libraries in the same run and links their addresses into the implementation.
+- When the chain has the deterministic CREATE2 deployer (`0x4e59…956C`), forge deploys the libraries through it. Otherwise it deploys them with CREATE from the sender. Both paths were checked by hand on a local anvil chain while building PR #25; no automated test covers them.
+- To reuse libraries that already exist, pass `--libraries src/adapters/StaderAdapter.sol:StaderAdapter:<address>` for each one.
+
+Environment names:
+
+| Script | Name | Meaning |
+|---|---|---|
+| Deploy | `AGENT_EVM_ADDRESS` | agent account EVM alias, gets `AGENT_ROLE` |
+| Deploy | `GUARDIAN_EVM_ADDRESS` | guardian EOA, gets `GUARDIAN_ROLE` and `DEFAULT_ADMIN_ROLE` |
+| Deploy | `SAUCERSWAP_V2_POSITION_MANAGER` | NonfungiblePositionManager |
+| Deploy | `SAUCERSWAP_V2_LP_NFT_TOKEN_ID` | SSV2-LP position NFT token (mainnet 0.0.4054027) |
+| Deploy | `LIMIT_INVENTORY_NAV_BPS`, `LIMIT_DAILY_LOSS_BPS`, `LIMIT_MAX_POOL_DISCOUNT_BPS`, `LIMIT_PERFORMANCE_FEE_BPS` | limits in bps |
+| Deploy | `MARGIN_M_E8` | `minMargin`, 1e8 |
+| Deploy | `LIMIT_GUARDIAN_ABOVE_HBAR`, `LIMIT_DEPOSIT_CAP_HBAR`, `LIMIT_WIND_DOWN_FLOOR_HBAR` | whole HBAR; the script multiplies by 1e8 |
+| Deploy | `HEARTBEAT_TIMEOUT_SECS`, `DEAD_MAN_DELAY_SECS`, `WATCHDOG_INTERVAL_SECS` | seconds |
+| Configure | `VAULT_ADDRESS` | the proxy |
+| Configure | `HBARX_TOKEN_ID`, `WHBAR_TOKEN_ID`, `XSAUCE_TOKEN_ID`, `SAUCE_TOKEN_ID` | tokens |
+| Configure | `STADER_STAKING_CONTRACT`, `INFINITY_POOL_CONTRACT` | issuers |
+| Configure | `SAUCERSWAP_V2_POOL_HBARX_WHBAR` | HBARX band pool |
+| Configure | `SAUCERSWAP_V2_POOL_XSAUCE_SAUCE` | xSAUCE band pool; empty or `0x` skips xSAUCE |
+
+- Ids can be `0.0.N` (read as the long-zero address) or a 20-byte `0x` address.
+- `createShareToken` (mHBAR) arrives with M6, so Configure skips it.
+- Deploy rejects zero addresses, an agent equal to the guardian, a bps limit above 10000 and a zero time limit before it sends a transaction.
+- `Configure.run()` runs both steps in one forge run. It needs both signers loaded, so use the two-step form above.
+
+Upgrades (guardian only; mainnet needs the human's go-ahead):
+
+1. Run the unit tests on a clean build: `forge clean && forge build && forge test --no-match-path 'test/fork/**'`. `MercVault.Upgrade.t.sol` checks the storage slots and runs the OpenZeppelin upgrade-safety check.
+2. `forge script script/Upgrade.s.sol --rpc-url hedera_testnet --account guardian --sender $GUARDIAN_EVM_ADDRESS --broadcast`. It validates, deploys the new implementation with its libraries, calls `upgradeToAndCall`, and checks the ERC-1967 implementation slot.
+3. Confirm on the network: `cast storage $VAULT_ADDRESS 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc --rpc-url hedera_testnet` returns the printed implementation. The script's own check reads the forge simulation only.
+4. Post the new implementation address to the HCS ops topic.
+
+- The OpenZeppelin check allows the linked adapter libraries (`external-library-linking`). It checks the new code alone and does not compare it with the deployed version. It cannot see the ERC-7201 layout in `MercVaultStorage`, so the slot pins in the upgrade test are the layout check ([ADR 0027](../adr/0027-scripted-deploy-and-checked-upgrades.md)).
+- A new storage field goes at the end of `Layout` and gets a pin in the upgrade test.
+
+xSAUCE quoting:
+- The pool for xSAUCE bands is `TokenConfig.pool`. The guardian sets it with `setTokenConfig`, and the vault checks that the pool pairs xSAUCE with SAUCE.
+- No xSAUCE/SAUCE SaucerSwap V2 pool exists on mainnet (fees 100, 500, 1500, 3000 and 10000 checked). Until one exists, leave `SAUCERSWAP_V2_POOL_XSAUCE_SAUCE` empty. Configure then quotes HBARX only.
+- With the pool empty, Configure does not read `XSAUCE_TOKEN_ID`, `SAUCE_TOKEN_ID` or `INFINITY_POOL_CONTRACT`.
+- Open: create the pool (it needs SaucerSwap's pool factory and a first liquidity deposit), or choose another venue. Either path is a guardian decision with an ADR.
 
 ---
 
@@ -260,4 +312,5 @@ flowchart LR
 - Pooling runs on testnet only, with KYC allowlist and deposit caps.
 - Stader withdrawals depend on Stader staying solvent; Theorem 2 caps the loss only while exits work.
 - M1: the inventory and daily loss checks (bits 6 and 7) wait for NAV in M6. Until then the size check counts underlying base units, which undercounts xSAUCE bands in SAUCE.
-- M1: no xSAUCE/SAUCE V2 pool exists on mainnet, so xSAUCE bands need a new pool or another venue.
+- M1: no xSAUCE/SAUCE V2 pool exists on mainnet, so xSAUCE bands need a new pool or another venue (section 9).
+- `setLimits` does not re-check live bands. If the guardian raises `minMargin`, a live buy band keeps the old margin until the next `setBands` or `recenter`. To apply a new margin at once, pull the buy side first.
