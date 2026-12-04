@@ -5,7 +5,7 @@
 //! A tick with a small gap and no change ends quietly, without a model call.
 //!
 //! Imports: `merc-chain` (readers), `merc-domain` (`Observation`, `gap_bps`), [`crate::env`].
-//! Functions: [`Env::observe`].
+//! Functions: [`Env::observe`], `Env::read_target` (shared with the RFQ graph).
 
 use std::collections::BTreeMap;
 
@@ -14,6 +14,7 @@ use merc_domain::{Observation, TickOutcome, gap_bps};
 use merc_models::{DecisionModel, Embedder, Llm};
 use uuid::Uuid;
 
+use crate::config::Target;
 use crate::env::{Chain, Env};
 use crate::error::GraphError;
 use crate::state::TickState;
@@ -26,35 +27,44 @@ where
     D: DecisionModel + 'static,
     E: Embedder + 'static,
 {
+    /// Reads the rate, the pool, the swaps, the token keys and the code hashes of one target.
+    pub(crate) async fn read_target(
+        &self,
+        tick_id: Uuid,
+        target: &Target,
+    ) -> Result<Observation, GraphError> {
+        let rate = self.chain.rate_of(&target.evm).await?;
+        let pool = self.chain.pool_state(&target.pool).await?;
+        let swaps = self
+            .chain
+            .recent_swaps(&target.pool, self.config.swap_window)
+            .await?;
+        let keys = self.chain.token_info(&target.token_id).await?.keys;
+        let mut code_hashes = BTreeMap::new();
+        for contract in &target.contracts {
+            let info = self.chain.contract_info(contract).await?;
+            code_hashes.insert(contract.clone(), info.bytecode_hash.to_string());
+        }
+        Ok(Observation {
+            id: Uuid::now_v7(),
+            tick_id,
+            at: Utc::now(),
+            token: target.token,
+            rate,
+            gap_bps: gap_bps(rate, pool.price)?,
+            pool,
+            swaps,
+            keys,
+            code_hashes,
+        })
+    }
+
     /// Reads every target and decides whether the tick is worth a model call.
     pub(crate) async fn observe(&self, state: &mut TickState) -> Result<Next, GraphError> {
         let mut snapshot = Vec::new();
         let mut changed = false;
         for target in &self.config.targets {
-            let rate = self.chain.rate_of(&target.evm).await?;
-            let pool = self.chain.pool_state(&target.pool).await?;
-            let swaps = self
-                .chain
-                .recent_swaps(&target.pool, self.config.swap_window)
-                .await?;
-            let keys = self.chain.token_info(&target.token_id).await?.keys;
-            let mut code_hashes = BTreeMap::new();
-            for contract in &target.contracts {
-                let info = self.chain.contract_info(contract).await?;
-                code_hashes.insert(contract.clone(), info.bytecode_hash.to_string());
-            }
-            let observation = Observation {
-                id: Uuid::now_v7(),
-                tick_id: state.tick_id,
-                at: Utc::now(),
-                token: target.token,
-                rate,
-                gap_bps: gap_bps(rate, pool.price)?,
-                pool,
-                swaps,
-                keys,
-                code_hashes,
-            };
+            let observation = self.read_target(state.tick_id, target).await?;
             if let Some(previous) = self.store.latest_observation(target.token).await? {
                 changed |= previous.keys != observation.keys
                     || previous.code_hashes != observation.code_hashes;

@@ -8,7 +8,7 @@
 //! Imports: `merc-tools` (`verify_plan`), `merc-chain` (`VaultReader`), [`crate::env`].
 //! Functions: [`Env::guard`], [`Env::learn`].
 
-use merc_domain::{Side, TickOutcome};
+use merc_domain::{Plan, Side, TickOutcome};
 use merc_models::{DecisionModel, Embedder, Llm};
 use merc_tools::verify_plan;
 
@@ -35,8 +35,17 @@ where
     D: DecisionModel + 'static,
     E: Embedder + 'static,
 {
-    /// Step 7: receipts, limits, guardian threshold.
+    /// Step 7: receipts, limits, guardian threshold. It holds the inventory lock, so a tick and
+    /// an RFQ session never check against the same inventory at the same time.
     pub(crate) async fn guard(&self, state: &mut TickState) -> Result<Next, GraphError> {
+        let lock = self.store.lock_inventory().await?;
+        let result = self.guard_checks(state).await;
+        lock.release().await?;
+        result
+    }
+
+    /// The checks of [`Env::guard`], run under the inventory lock.
+    async fn guard_checks(&self, state: &mut TickState) -> Result<Next, GraphError> {
         let plan = state.plan.clone().ok_or(GraphError::State("plan"))?;
         let receipts = self.session(state).await?.receipts();
         if let Err(error) = verify_plan(&plan, &receipts, &state.snapshot) {
@@ -51,6 +60,31 @@ where
             return Ok(Next::To(Step::Learn));
         }
 
+        let (reason, size_needs_guardian) = self.plan_limits(state, &plan).await?;
+        let limits_ok = reason.is_none();
+        state.guard = Some(GuardResult {
+            receipts_ok: true,
+            limits_ok,
+            needs_guardian: limits_ok && size_needs_guardian,
+            reason,
+        });
+        if limits_ok {
+            Ok(Next::To(Step::Execute))
+        } else {
+            state.outcome = TickOutcome::Rejected;
+            Ok(Next::To(Step::Learn))
+        }
+    }
+
+    /// Checks the plan against the limits (the stricter of ours and the vault's). Returns the
+    /// reason it fails, if any, and whether the plan is big enough to need the guardian.
+    ///
+    /// Execute runs it again under the lock, because the vault may have changed since Guard.
+    pub(crate) async fn plan_limits(
+        &self,
+        state: &TickState,
+        plan: &Plan,
+    ) -> Result<(Option<String>, bool), GraphError> {
         let vault = self.chain.limits().await?;
         let nav = self.chain.nav().await?.get();
         let ours = self.config.limits;
@@ -91,19 +125,8 @@ where
         } else {
             None
         };
-        let limits_ok = reason.is_none();
-        state.guard = Some(GuardResult {
-            receipts_ok: true,
-            limits_ok,
-            needs_guardian: limits_ok && size > guardian_above,
-            reason,
-        });
-        if limits_ok {
-            Ok(Next::To(Step::Execute))
-        } else {
-            state.outcome = TickOutcome::Rejected;
-            Ok(Next::To(Step::Learn))
-        }
+
+        Ok((reason, size > guardian_above))
     }
 
     /// Step 9: stores how the tick ended.

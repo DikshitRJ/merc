@@ -251,6 +251,10 @@ impl Settings {
             let inventory_nav_bps = r.num("LIMIT_INVENTORY_NAV_BPS", 3000);
             let daily_loss_bps = r.num("LIMIT_DAILY_LOSS_BPS", 200);
             let above: u128 = r.num("LIMIT_GUARDIAN_ABOVE_HBAR", 50_000);
+            let rfq_max_rounds = r.num("RFQ_MAX_ROUNDS", 4);
+            let rfq_quote_ttl_secs = r.num("RFQ_QUOTE_TTL_SECS", 60);
+            let rfq_session_ttl_secs = r.num("RFQ_SESSION_TTL_SECS", 600);
+            let rfq_daily_cap: u128 = r.num("RFQ_DAILY_CAP_TOKENS", 500_000);
             if !r.problems.is_empty() {
                 bail!("bad configuration:\n  {}", r.problems.join("\n  "));
             }
@@ -279,6 +283,10 @@ impl Settings {
             graph.limits.inventory_nav_bps = inventory_nav_bps;
             graph.limits.daily_loss_bps = daily_loss_bps;
             graph.limits.guardian_above = Amount::new(above.saturating_mul(E8));
+            graph.rfq.max_rounds = rfq_max_rounds;
+            graph.rfq.quote_ttl_secs = rfq_quote_ttl_secs;
+            graph.rfq.session_ttl_secs = rfq_session_ttl_secs;
+            graph.rfq.daily_cap = Amount::new(rfq_daily_cap.saturating_mul(E8));
             (graph, Some(live))
         };
 

@@ -361,12 +361,16 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/crates/merc-graph/src/lib.rs`
 - `agent/crates/merc-graph/src/observe.rs`
 - `agent/crates/merc-graph/src/plan.rs`
+- `agent/crates/merc-graph/src/rfq.rs`
+- `agent/crates/merc-graph/src/rfq_engine.rs`
+- `agent/crates/merc-graph/src/rfq_steps.rs`
 - `agent/crates/merc-graph/src/state.rs`
 - `agent/crates/merc-graph/src/step.rs`
 - `agent/crates/merc-graph/src/think.rs`
 
 **`agent/crates/merc-graph/tests/`**
 
+- `agent/crates/merc-graph/tests/rfq.rs`
 - `agent/crates/merc-graph/tests/tick.rs`
 
 **`agent/crates/merc-math/`**

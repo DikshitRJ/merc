@@ -4,7 +4,7 @@
 //! reads environment variables.
 //!
 //! Imports: `merc-domain` (units, addresses).
-//! Exports: [`GraphConfig`], [`Target`], [`Topics`], [`OffchainLimits`].
+//! Exports: [`GraphConfig`], [`Target`], [`Topics`], [`OffchainLimits`], [`RfqConfig`].
 
 use std::collections::BTreeMap;
 
@@ -51,6 +51,22 @@ pub struct OffchainLimits {
     pub guardian_above: Amount,
 }
 
+/// Settings of the RFQ desk (`RFQ_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RfqConfig {
+    /// Counter-offers Merc makes before it takes the seller's price or walks away
+    /// (`RFQ_MAX_ROUNDS`).
+    pub max_rounds: u32,
+    /// Seconds a signed quote stays valid (`RFQ_QUOTE_TTL_SECS`).
+    pub quote_ttl_secs: u64,
+    /// Seconds after which an unanswered RFQ no longer blocks its seller
+    /// (`RFQ_SESSION_TTL_SECS`).
+    pub session_ttl_secs: u64,
+    /// Most one seller may ask to sell of one token in 24 hours, in base units
+    /// (`RFQ_DAILY_CAP`).
+    pub daily_cap: Amount,
+}
+
 /// Settings of the tick graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphConfig {
@@ -84,6 +100,8 @@ pub struct GraphConfig {
     pub prompt_hashes: BTreeMap<String, String>,
     /// Swaps Observe reads per pool.
     pub swap_window: u32,
+    /// RFQ desk settings.
+    pub rfq: RfqConfig,
 }
 
 impl GraphConfig {
@@ -119,6 +137,12 @@ impl GraphConfig {
             },
             prompt_hashes: BTreeMap::new(),
             swap_window: 20,
+            rfq: RfqConfig {
+                max_rounds: 4,
+                quote_ttl_secs: 60,
+                session_ttl_secs: 600,
+                daily_cap: Amount::new(50_000_000_000_000),
+            },
         }
     }
 
