@@ -247,7 +247,12 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-math/src/`**
 
+- `agent/crates/merc-math/src/error.rs`
 - `agent/crates/merc-math/src/lib.rs`
+- `agent/crates/merc-math/src/proptests.rs`
+- `agent/crates/merc-math/src/range.rs`
+- `agent/crates/merc-math/src/rounding.rs`
+- `agent/crates/merc-math/src/units.rs`
 
 **`agent/crates/merc-models/`**
 
