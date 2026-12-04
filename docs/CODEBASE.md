@@ -378,8 +378,11 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-models/src/`**
 
+- `agent/crates/merc-models/src/decision.rs`
 - `agent/crates/merc-models/src/embed.rs`
+- `agent/crates/merc-models/src/fake.rs`
 - `agent/crates/merc-models/src/lib.rs`
+- `agent/crates/merc-models/src/llm.rs`
 
 **`agent/crates/merc-store/`**
 

@@ -10,6 +10,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# FakeDecisionModel, FakeLlm and FakeEmbedder for tests and `merc tick --demo`.
+fake = []
+
 [dependencies]
 merc-domain.workspace = true
 rig-core.workspace = true
