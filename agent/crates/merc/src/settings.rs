@@ -1,0 +1,323 @@
+//! Settings from the environment.
+//!
+//! The binary is the only crate that reads environment variables. `Settings::from_lookup`
+//! takes a lookup function, so tests pass a map. A missing variable gives one error that
+//! lists every missing name. Error text never contains a value, so keys stay out of logs.
+//!
+//! Imports: `merc-graph` (config types), `merc-domain` (units), `sha2` (prompt hashes).
+//! Exports: [`Settings`], [`LiveSettings`], [`long_zero`], [`parse_ppm`].
+//! Functions: [`Settings::from_lookup`], [`Settings::from_env`], [`hash_prompts`].
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use merc_domain::{Amount, EvmAddress, Price, Prob, Token};
+use merc_graph::{GraphConfig, Target, Topics};
+use sha2::{Digest, Sha256};
+
+/// One tinybar-scaled HBAR: 1e8.
+const E8: u128 = 100_000_000;
+
+/// What the live chain client needs.
+#[derive(Clone)]
+pub struct LiveSettings {
+    /// `testnet` or `mainnet`.
+    pub network: String,
+    /// The agent account, `0.0.n`.
+    pub operator: String,
+    /// The agent's ECDSA key in hex. Never printed.
+    pub key: String,
+    /// The JSON-RPC relay.
+    pub rpc_url: String,
+    /// The mirror node REST URL.
+    pub mirror_url: String,
+}
+
+impl std::fmt::Debug for LiveSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveSettings")
+            .field("network", &self.network)
+            .field("operator", &self.operator)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Everything the binary needs to run.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    /// The tick graph settings.
+    pub graph: GraphConfig,
+    /// Postgres URL.
+    pub database_url: String,
+    /// lean-checker base URL.
+    pub lean_url: String,
+    /// lean-checker timeout in seconds.
+    pub lean_timeout_secs: u64,
+    /// The prompts folder.
+    pub prompts_dir: PathBuf,
+    /// Seconds between ticks.
+    pub tick_secs: u64,
+    /// Seconds between heartbeats.
+    pub heartbeat_secs: u64,
+    /// Live chain settings. `None` when only `--demo` runs.
+    pub live: Option<LiveSettings>,
+}
+
+/// Reads variables and remembers the names that are missing or wrong.
+struct Reader<'a> {
+    get: &'a dyn Fn(&str) -> Option<String>,
+    problems: Vec<String>,
+}
+
+impl Reader<'_> {
+    /// A required variable. A missing one is recorded and gives an empty string.
+    fn req(&mut self, name: &str) -> String {
+        if let Some(v) = (self.get)(name).filter(|v| !v.trim().is_empty()) {
+            v.trim().to_owned()
+        } else {
+            self.problems.push(format!("{name} is missing"));
+            String::new()
+        }
+    }
+
+    /// An optional variable with a default.
+    fn opt(&mut self, name: &str, default: &str) -> String {
+        (self.get)(name)
+            .filter(|v| !v.trim().is_empty())
+            .map_or_else(|| default.to_owned(), |v| v.trim().to_owned())
+    }
+
+    /// A number, with a default.
+    fn num<T: std::str::FromStr>(&mut self, name: &str, default: T) -> T {
+        match (self.get)(name).filter(|v| !v.trim().is_empty()) {
+            None => default,
+            Some(v) => v.trim().parse().unwrap_or_else(|_| {
+                self.problems.push(format!("{name} is not a number"));
+                default
+            }),
+        }
+    }
+
+    /// A probability like `0.50`, with a default.
+    fn prob(&mut self, name: &str, default: &str) -> Option<Prob> {
+        let text = self.opt(name, default);
+        let prob = parse_ppm(&text).and_then(|ppm| Prob::new(ppm).ok());
+        if prob.is_none() {
+            self.problems.push(format!("{name} is not a probability"));
+        }
+        prob
+    }
+
+    /// An EVM address.
+    fn addr(&mut self, name: &str) -> Option<EvmAddress> {
+        let text = self.req(name);
+        let addr = EvmAddress::parse(&text).ok();
+        if addr.is_none() && !text.is_empty() {
+            self.problems.push(format!("{name} is not an EVM address"));
+        }
+        addr
+    }
+}
+
+/// A decimal fraction to parts per million, without floats. `"0.50"` gives `500000`.
+#[must_use]
+pub fn parse_ppm(text: &str) -> Option<u32> {
+    let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
+    if frac.len() > 6
+        || !whole
+            .chars()
+            .chain(frac.chars())
+            .all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let whole: u32 = whole.parse().ok()?;
+    let frac: u32 = format!("{frac:0<6}").parse().ok()?;
+    whole.checked_mul(1_000_000)?.checked_add(frac)
+}
+
+/// The EVM long-zero address of an HTS id `0.0.n`.
+///
+/// # Errors
+/// Returns an error when `id` is not `shard.realm.num`.
+pub fn long_zero(id: &str) -> Result<EvmAddress> {
+    let num = id
+        .rsplit('.')
+        .next()
+        .and_then(|n| n.parse::<u64>().ok())
+        .filter(|_| id.split('.').count() == 3)
+        .with_context(|| format!("bad entity id {id}"))?;
+    EvmAddress::parse(&format!("0x{num:040x}")).map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+/// SHA-256 of every prompt file, by path under `dir`. Goes into each card.
+///
+/// # Errors
+/// Returns an error when a file cannot be read.
+pub fn hash_prompts(dir: &Path) -> Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    for sub in ["steps", "decisions", "skills", "tools"] {
+        let Ok(entries) = std::fs::read_dir(dir.join(sub)) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry?.path();
+            if path.is_file() {
+                let bytes = std::fs::read(&path)?;
+                let name = format!(
+                    "{sub}/{}",
+                    path.file_name()
+                        .map(|n| n.to_string_lossy())
+                        .unwrap_or_default()
+                );
+                out.insert(name, hex(&Sha256::digest(bytes)));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Lowercase hex.
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
+}
+
+impl Settings {
+    /// Settings from the process environment (after `deploy/.env` is loaded).
+    ///
+    /// # Errors
+    /// Returns one error that names every missing or wrong variable.
+    pub fn from_env(demo: bool) -> Result<Self> {
+        Self::from_lookup(demo, &|name| std::env::var(name).ok())
+    }
+
+    /// Settings from a lookup function. `demo` needs only `DATABASE_URL`.
+    ///
+    /// # Errors
+    /// Returns one error that names every missing or wrong variable.
+    #[allow(clippy::too_many_lines)] // one flat list of variables
+    pub fn from_lookup(demo: bool, get: &dyn Fn(&str) -> Option<String>) -> Result<Self> {
+        let mut r = Reader {
+            get,
+            problems: Vec::new(),
+        };
+        let database_url = r.req("DATABASE_URL");
+        let prompts_dir = PathBuf::from(r.opt("PROMPTS_DIR", "../prompts"));
+        let lean_url = r.opt("LEAN_CHECKER_URL", "http://localhost:8090");
+        let lean_timeout_secs = r.num("LEAN_TIMEOUT_SECS", 10_u64);
+        let tick_secs = r.num("TICK_SECS", 45_u64);
+        let heartbeat_secs = r.num("HEARTBEAT_SECS", 300_u64);
+
+        let (graph, live) = if demo {
+            (crate::demo::graph_config(), None)
+        } else {
+            let network = r.opt("HEDERA_NETWORK", "testnet");
+            let chain_id = if network == "mainnet" { 295 } else { 296 };
+            let live = LiveSettings {
+                network,
+                operator: r.req("HEDERA_AGENT_ACCOUNT_ID"),
+                key: r.req("HEDERA_AGENT_PRIVATE_KEY"),
+                rpc_url: r.req("HEDERA_JSON_RPC_URL"),
+                mirror_url: r.req("HEDERA_MIRROR_REST_URL"),
+            };
+            let vault = r.addr("VAULT_ADDRESS");
+            let token_id = r.req("HBARX_TOKEN_ID");
+            let pool = r.req("SAUCERSWAP_V2_POOL_HBARX_WHBAR");
+            let topics = Topics {
+                decisions: r.req("HCS_TOPIC_DECISIONS"),
+                judgments: r.req("HCS_TOPIC_JUDGMENTS"),
+                ledger: r.req("HCS_TOPIC_LEDGER"),
+                playbook: r.req("HCS_TOPIC_PLAYBOOK"),
+                ops: r.req("HCS_TOPIC_OPS"),
+            };
+            let evm = long_zero(&token_id).ok();
+            if evm.is_none() && !token_id.is_empty() {
+                r.problems.push("HBARX_TOKEN_ID is not 0.0.n".to_owned());
+            }
+            let triage_threshold = r.prob("TRIAGE_THRESHOLD", "0.50");
+            let second_look_band = r.prob("SECOND_LOOK_BAND", "0.15");
+            let triage_gap_bps = r.num("TRIAGE_GAP_BPS", 30);
+            let second_look_max = r.num("SECOND_LOOK_MAX", 1);
+            let judge_horizon_h = r.num("JUDGE_HORIZON_HOURS", 30);
+            let prove_max_attempts = r.num("PROVE_MAX_ATTEMPTS", 3);
+            let gate_loss_bps = r.num("GATE_LOSS_BPS", 500);
+            let swap_window = r.num("SWAP_WINDOW", 20);
+            let margin: u128 = r.num("MARGIN_M_E8", 1_000_000);
+            let inventory_nav_bps = r.num("LIMIT_INVENTORY_NAV_BPS", 3000);
+            let daily_loss_bps = r.num("LIMIT_DAILY_LOSS_BPS", 200);
+            let above: u128 = r.num("LIMIT_GUARDIAN_ABOVE_HBAR", 50_000);
+            if !r.problems.is_empty() {
+                bail!("bad configuration:\n  {}", r.problems.join("\n  "));
+            }
+            let (Some(vault), Some(evm), Some(triage_threshold), Some(second_look_band)) =
+                (vault, evm, triage_threshold, second_look_band)
+            else {
+                bail!("bad configuration");
+            };
+            let target = Target {
+                token: Token::Hbarx,
+                evm,
+                token_id,
+                pool,
+                contracts: Vec::new(),
+            };
+            let mut graph = GraphConfig::new(vec![target], topics, vault, chain_id);
+            graph.triage_threshold = triage_threshold;
+            graph.second_look_band = second_look_band;
+            graph.triage_gap_bps = triage_gap_bps;
+            graph.second_look_max = second_look_max;
+            graph.judge_horizon_h = judge_horizon_h;
+            graph.prove_max_attempts = prove_max_attempts;
+            graph.gate_loss_bps = gate_loss_bps;
+            graph.swap_window = swap_window;
+            graph.margin = Price::new(margin);
+            graph.limits.inventory_nav_bps = inventory_nav_bps;
+            graph.limits.daily_loss_bps = daily_loss_bps;
+            graph.limits.guardian_above = Amount::new(above.saturating_mul(E8));
+            (graph, Some(live))
+        };
+
+        if !r.problems.is_empty() {
+            bail!("bad configuration:\n  {}", r.problems.join("\n  "));
+        }
+        let mut graph = graph;
+        graph.prompt_hashes = hash_prompts(&prompts_dir)
+            .with_context(|| format!("cannot read prompts in {}", prompts_dir.display()))?;
+        Ok(Self {
+            graph,
+            database_url,
+            lean_url,
+            lean_timeout_secs,
+            prompts_dir,
+            tick_secs,
+            heartbeat_secs,
+            live,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ppm_parses_decimals_without_floats() {
+        assert_eq!(parse_ppm("0.50"), Some(500_000));
+        assert_eq!(parse_ppm("0.15"), Some(150_000));
+        assert_eq!(parse_ppm("1"), Some(1_000_000));
+        assert_eq!(parse_ppm("0.0000001"), None);
+        assert_eq!(parse_ppm("x"), None);
+    }
+
+    #[test]
+    fn hts_id_maps_to_long_zero_address() {
+        let a = long_zero("0.0.834116").unwrap();
+        assert_eq!(a.to_string(), "0x00000000000000000000000000000000000cba44");
+        assert!(long_zero("834116").is_err());
+    }
+}

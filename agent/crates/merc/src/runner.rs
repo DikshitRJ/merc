@@ -1,0 +1,201 @@
+//! Runs a command: wires the dependencies and drives the engine.
+//!
+//! Imports: `merc-graph` (engine), `merc-store`, `crate::live`, `crate::demo`.
+//! Exports: [`Action`], [`run`].
+//! Functions: [`run`], `drive`, `tick_loop`, `heartbeat_loop`.
+
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use merc_graph::{Chain, Engine, Env};
+use merc_models::fake::FakeEmbedder;
+use merc_models::{DecisionModel, Embedder, Llm};
+use merc_store::Store;
+use merc_tools::{LeanClient, Scopes};
+
+use crate::settings::Settings;
+use crate::{demo, live};
+
+/// A command after parsing.
+#[derive(Debug, Clone, Copy)]
+pub enum Action {
+    /// Apply migrations.
+    Migrate,
+    /// Check the settings.
+    CheckConfig {
+        /// Skip network calls.
+        offline: bool,
+    },
+    /// Run ticks.
+    Tick {
+        /// One tick, then exit.
+        once: bool,
+    },
+    /// Tick loop and heartbeat job.
+    Run,
+    /// One heartbeat.
+    Heartbeat,
+}
+
+/// Runs `action` with `settings`.
+///
+/// # Errors
+/// Returns the first error. A live tick without `--fake-models` is refused.
+pub async fn run(
+    demo_mode: bool,
+    fake_models: bool,
+    action: Action,
+    settings: Settings,
+) -> Result<()> {
+    if let Action::CheckConfig { offline: true } = action {
+        println!("config ok");
+        return Ok(());
+    }
+    let store = Store::connect(&settings.database_url, 5)
+        .await
+        .context("cannot connect to Postgres")?;
+    if matches!(action, Action::Migrate) || demo_mode {
+        store.migrate().await.context("migration failed")?;
+        if matches!(action, Action::Migrate) {
+            println!("migrations applied");
+            return Ok(());
+        }
+    }
+    let scopes = Scopes::load(&settings.prompts_dir.join("tools/scopes.json"))
+        .context("cannot load tools/scopes.json")?;
+
+    if demo_mode {
+        let lean = demo::lean_checker().await?;
+        let (llm, decision, embedder) = demo::models();
+        let env = Env::new(
+            store,
+            demo::chain(),
+            llm,
+            decision,
+            embedder,
+            scopes,
+            settings.graph.clone(),
+        )
+        .with_lean(LeanClient::new(&lean, Duration::from_secs(5))?);
+        let engine = Engine::new(env, &settings.database_url).await?;
+        return drive(&engine, action, &settings).await;
+    }
+
+    let live_settings = settings
+        .live
+        .as_ref()
+        .context("live settings are missing")?;
+    let chain = live::connect(&settings, live_settings)?;
+    if let Action::CheckConfig { .. } = action {
+        return check_live(&chain, &settings).await;
+    }
+    if matches!(action, Action::Tick { .. } | Action::Run) && !fake_models {
+        bail!("live ticks need real models (M4). Use --demo, or --fake-models for a test run");
+    }
+    let (llm, decision, _) = demo::models();
+    let lean = LeanClient::new(
+        &settings.lean_url,
+        Duration::from_secs(settings.lean_timeout_secs),
+    )?;
+    let env = Env::new(
+        store,
+        chain,
+        llm,
+        decision,
+        FakeEmbedder::new(1024),
+        scopes,
+        settings.graph.clone(),
+    )
+    .with_lean(lean);
+    let engine = Engine::new(env, &settings.database_url).await?;
+    drive(&engine, action, &settings).await
+}
+
+/// Reads the vault and the mirror node once, to prove the settings work.
+async fn check_live<C: Chain>(chain: &C, settings: &Settings) -> Result<()> {
+    let target = settings.graph.targets.first().context("no target")?;
+    let rate = chain
+        .rate_of(&target.evm)
+        .await
+        .context("vault rate read failed")?;
+    let nav = chain.nav().await.context("vault NAV read failed")?;
+    let info = chain
+        .token_info(&target.token_id)
+        .await
+        .context("mirror node read failed")?;
+    println!("config ok: {} rate {rate:?} nav {nav:?}", info.symbol);
+    Ok(())
+}
+
+/// Runs the engine commands.
+async fn drive<C, L, D, E>(
+    engine: &Engine<C, L, D, E>,
+    action: Action,
+    settings: &Settings,
+) -> Result<()>
+where
+    C: Chain,
+    L: Llm + 'static,
+    D: DecisionModel + 'static,
+    E: Embedder + 'static,
+{
+    match action {
+        Action::Tick { once } => tick_loop(engine, settings.tick_secs, once).await,
+        Action::Run => {
+            tokio::try_join!(
+                tick_loop(engine, settings.tick_secs, false),
+                heartbeat_loop(engine, settings.heartbeat_secs)
+            )?;
+            Ok(())
+        }
+        Action::Heartbeat => {
+            let tx = engine.heartbeat().await?;
+            println!("heartbeat {}", tx.tx_id);
+            Ok(())
+        }
+        Action::Migrate | Action::CheckConfig { .. } => Ok(()),
+    }
+}
+
+/// Runs a tick now and then every `secs`. A failed tick is logged and the loop goes on, except
+/// with `once`, where the error is the exit status.
+async fn tick_loop<C, L, D, E>(engine: &Engine<C, L, D, E>, secs: u64, once: bool) -> Result<()>
+where
+    C: Chain,
+    L: Llm + 'static,
+    D: DecisionModel + 'static,
+    E: Embedder + 'static,
+{
+    loop {
+        match engine.run_tick().await {
+            Ok(report) => println!(
+                "tick={} outcome={}",
+                report.tick_id,
+                report.outcome.as_str()
+            ),
+            Err(error) if once => return Err(error.into()),
+            Err(error) => tracing::error!(%error, "tick failed"),
+        }
+        if once {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_secs(secs)).await;
+    }
+}
+
+/// Sends a heartbeat every `secs`. A failure is logged: the dead man's switch is the backstop.
+async fn heartbeat_loop<C, L, D, E>(engine: &Engine<C, L, D, E>, secs: u64) -> Result<()>
+where
+    C: Chain,
+    L: Llm + 'static,
+    D: DecisionModel + 'static,
+    E: Embedder + 'static,
+{
+    loop {
+        match engine.heartbeat().await {
+            Ok(tx) => tracing::info!(tx = %tx.tx_id, "heartbeat sent"),
+            Err(error) => tracing::error!(%error, "heartbeat failed"),
+        }
+        tokio::time::sleep(Duration::from_secs(secs)).await;
+    }
+}

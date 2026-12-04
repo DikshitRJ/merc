@@ -68,6 +68,8 @@ Graph tests (`merc-graph/tests/tick.rs`, M3 task 3.2). They need Postgres (`DATA
 
 Not written yet: `budget_survival_skips_llm` and `prompt_reload_keeps_old_on_error` wait for M4. The RFQ tests wait for M5.
 
+Binary tests (`agent/crates/merc/tests/cli.rs`): `check_config_names_every_missing_variable`, `check_config_accepts_a_full_environment_and_hides_keys`, `check_config_rejects_a_bad_address`, `live_tick_is_refused_without_the_fake_models_flag`, `demo_tick_runs_end_to_end` (one whole tick through the binary).
+
 OpenSpec scenarios of `m3-tick-graph`, task 3.2:
 
 | Scenario | Test |

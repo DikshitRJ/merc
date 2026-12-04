@@ -4592,7 +4592,10 @@ dependencies = [
 name = "merc"
 version = "0.1.0"
 dependencies = [
+ "alloy",
  "anyhow",
+ "axum 0.8.9",
+ "chrono",
  "clap",
  "dotenvy",
  "merc-api",
@@ -4602,6 +4605,8 @@ dependencies = [
  "merc-models",
  "merc-store",
  "merc-tools",
+ "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tracing",
  "tracing-subscriber",
