@@ -190,6 +190,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `.editorconfig`
 - `.gitignore`
+- `.gitmodules`
 - `.taskflow.json`
 - `AGENTS.md`
 - `Merc Abstract.pdf`
@@ -306,9 +307,17 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `contracts/.solhint.json`
 - `contracts/AGENTS.md`
+- `contracts/foundry.lock`
 - `contracts/foundry.toml`
 - `contracts/remappings.txt`
 - `contracts/slither.config.json`
+
+**`contracts/lib/`**
+
+- `contracts/lib/forge-std`
+- `contracts/lib/hedera-forking`
+- `contracts/lib/openzeppelin-contracts-upgradeable`
+- `contracts/lib/openzeppelin-foundry-upgrades`
 
 **`contracts/src/interfaces/`**
 
