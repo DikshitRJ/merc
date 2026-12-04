@@ -7,8 +7,13 @@ use merc_chain::{
     GuardianScheduler, HcsPublisher, MirrorReader, PoolReader, QuoteSigner, VaultReader,
     VaultWriter,
 };
+use std::sync::Arc;
+
 use merc_domain::Receipt;
-use merc_models::{DecisionModel, Embedder, Llm, ModelError, ToolCaller, ToolReply};
+use merc_models::{
+    BudgetTracker, DecisionModel, Embedder, Llm, ModelError, PaymentLog, ToolCaller, ToolDef,
+    ToolReply,
+};
 use merc_store::Store;
 use merc_tools::{LeanClient, Scopes, Session, ToolBox, ToolScope};
 use serde_json::Value;
@@ -62,6 +67,10 @@ pub struct Env<C, L, D, E> {
     pub scopes: Scopes,
     /// Settings.
     pub config: GraphConfig,
+    /// The AI budget, if real models are paid for (fakes have none).
+    pub budget: Option<Arc<BudgetTracker>>,
+    /// Payments waiting to be stored and posted.
+    pub payments: Option<Arc<PaymentLog>>,
 }
 
 impl<C, L, D, E> Env<C, L, D, E>
@@ -91,6 +100,8 @@ where
             lean: None,
             scopes,
             config,
+            budget: None,
+            payments: None,
         }
     }
 
@@ -157,5 +168,16 @@ impl<C: Chain, E: Embedder + 'static> ToolCaller for ScopedTools<'_, C, E> {
             receipt_id: receipt.id.to_string(),
             output: receipt.output,
         })
+    }
+
+    fn specs(&self) -> Vec<ToolDef> {
+        merc_tools::specs(self.scope)
+            .into_iter()
+            .map(|spec| ToolDef {
+                name: spec.name.to_owned(),
+                description: spec.description.to_owned(),
+                parameters: spec.parameters,
+            })
+            .collect()
     }
 }

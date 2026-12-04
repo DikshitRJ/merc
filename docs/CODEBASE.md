@@ -346,6 +346,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-graph/src/`**
 
+- `agent/crates/merc-graph/src/budget.rs`
 - `agent/crates/merc-graph/src/config.rs`
 - `agent/crates/merc-graph/src/engine.rs`
 - `agent/crates/merc-graph/src/env.rs`
@@ -361,6 +362,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-graph/tests/`**
 
+- `agent/crates/merc-graph/tests/budget.rs`
 - `agent/crates/merc-graph/tests/tick.rs`
 
 **`agent/crates/merc-math/`**
