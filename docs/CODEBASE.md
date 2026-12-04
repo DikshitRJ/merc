@@ -480,6 +480,12 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/lib/openzeppelin-contracts-upgradeable`
 - `contracts/lib/openzeppelin-foundry-upgrades`
 
+**`contracts/script/`**
+
+- `contracts/script/Configure.s.sol`
+- `contracts/script/Deploy.s.sol`
+- `contracts/script/MercScript.sol`
+
 **`contracts/src/`**
 
 - `contracts/src/MercVault.sol`
@@ -528,6 +534,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `contracts/test/unit/FixedPoint.t.sol`
 - `contracts/test/unit/Golden.t.sol`
+- `contracts/test/unit/MercVault.Deploy.t.sol`
 - `contracts/test/unit/MercVault.Quoting.t.sol`
 - `contracts/test/unit/MercVault.Safety.t.sol`
 - `contracts/test/unit/RangeMath.t.sol`

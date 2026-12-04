@@ -9,7 +9,7 @@ MercVault: the Hedera smart contract that holds Merc's funds and enforces its li
 - `src/MercVault.sol`, `src/MercVaultStorage.sol`: UUPS implementation and ERC-7201 storage.
 - `src/adapters/`: Stader, Infinity Pool, SaucerSwap V2 as external linked libraries.
 - `src/libraries/`: FixedPoint, RangeMath, HederaTokens, HederaSchedule, Nav.
-- `script/`: Deploy, Upgrade, Configure.
+- `script/`: `Deploy.s.sol` (libraries, implementation, proxy), `Configure.s.sol` (tokens, first heartbeat and watchdog), `Upgrade.s.sol`, and `MercScript.sol` (env helpers). Steps and env names: [MercVault.md §9](../docs/contracts/MercVault.md#9-deployment).
 - `test/unit`: goldens from TOOLS.md, library tests, and vault suites on `test/utils/VaultTestBase.sol`.
 - `test/mocks`: HTS and HSS mocks (etched at 0x167 and 0x16b), Stader, Infinity Pool, V2 pool and position manager.
 - `test/fork`: few, deterministic checks against Hedera mainnet. System contract and Stader answers come from `eth_call` through the relay, because a Foundry fork cannot run 0x16b and reads native balances in weibars.
