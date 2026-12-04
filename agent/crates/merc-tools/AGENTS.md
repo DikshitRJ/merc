@@ -8,7 +8,7 @@ The tools models call, the receipts they leave, Guard's receipt check, and the l
 - `Scopes::load` / `Scopes::parse` read `prompts/tools/scopes.json`. `specs(scope)` gives name, description and JSON schema per tool.
 - `verify_plan(plan, receipts, snapshot)`: Guard's check against the receipts and the session's Observe snapshot. `GuardError` says why a plan fails.
 - `canonical_json`, `receipt_hash`, `LeanClient`, `compute::run` (pure re-run), `catalog::{CATALOG, LOCKED_TOOLS}`.
-- `locked::{LockedTools, Commitment}` behind the feature `locked`.
+- `locked::{LockedTools, Commitment}` behind the feature `locked`. `LockedTools` also has `schedule_set_bands` (guardian), `watchdog` and `commitment_from_record` (a resumed session rebuilds the commitment of a stored HCS message).
 
 ## Structure
 | File | Contents |
