@@ -190,6 +190,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `.editorconfig`
 - `.gitignore`
+- `.taskflow.json`
 - `AGENTS.md`
 - `Merc Abstract.pdf`
 - `README.md`
@@ -393,4 +394,5 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 **`scripts/`**
 
 - `scripts/README.md`
+- `scripts/verify.sh` - Local quality gate for the areas a branch changed, compared with origin/development.
 <!-- AUTO-STRUCTURE:END -->
