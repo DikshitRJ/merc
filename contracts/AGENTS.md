@@ -10,19 +10,25 @@ MercVault: the Hedera smart contract that holds Merc's funds and enforces its li
 - `src/adapters/`: Stader, Infinity Pool, SaucerSwap V2 as external linked libraries.
 - `src/libraries/`: FixedPoint, RangeMath, HederaTokens, HederaSchedule, Nav.
 - `script/`: Deploy, Upgrade, Configure.
-- `test/unit`, `test/fork`, `test/invariant`, `test/mocks`.
+- `test/unit`: goldens from TOOLS.md, library tests, and vault suites on `test/utils/VaultTestBase.sol`.
+- `test/mocks`: HTS and HSS mocks (etched at 0x167 and 0x16b), Stader, Infinity Pool, V2 pool and position manager.
+- `test/fork`: few, deterministic checks against Hedera mainnet. System contract and Stader answers come from `eth_call` through the relay, because a Foundry fork cannot run 0x16b and reads native balances in weibars.
+- `test/invariant`: from M6.
 
 ## Rules
 - Full NatSpec on every public item ([CONTRIBUTING.md §6](../docs/CONTRIBUTING.md#6-natspec-standard)).
 - Custom errors only. Events for every state change. CEI and reentrancy guard.
 - Check every HTS (0x167) and schedule service (0x16b) response code.
 - Storage only grows; never reorder. Keep each contract under 24 KB.
+- Later-milestone functions revert with `NotImplemented()`, declared in `MercVault`, not in the interface.
+- solhint `use-natspec` checks internal and private functions too, so they carry `@notice`.
 - Interface change → regenerate the ABI.md tables in the same PR.
 
 ## Test
 ```bash
-forge test --no-match-path 'test/fork/*'
-forge test --match-path 'test/fork/*' --fork-url https://mainnet.hashio.io/api
+forge test --no-match-path 'test/fork/**'
+forge test --match-path 'test/fork/**' --fork-url https://mainnet.hashio.io/api
+forge fmt --check && forge build --sizes && npx --yes solhint@6 --quiet 'src/**/*.sol'
 ```
 
 ## Links

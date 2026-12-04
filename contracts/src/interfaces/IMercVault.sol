@@ -317,6 +317,10 @@ interface IMercVault {
     /// @notice An amount argument is zero.
     error ZeroAmount();
 
+    /// @notice A watchdog invariant fails, so buying cannot resume.
+    /// @param reasons Bitmask of `REASON_*` values that failed.
+    error InvariantsBroken(uint256 reasons);
+
     /// @notice A Hedera system contract call failed and the action cannot continue.
     /// @param target 0x167 or 0x16b.
     /// @param responseCode The Hedera response code.
@@ -438,7 +442,8 @@ interface IMercVault {
 
     /// @notice Turns buying back on for `token` after a pull or a watchdog trip.
     /// @dev Agent if the token's buy size is at or below `guardianAbove`, otherwise guardian.
-    /// The watchdog must pass at the time of the call.
+    /// The watchdog must pass at the time of the call; otherwise it reverts with
+    /// `InvariantsBroken`.
     /// @param token The token.
     /// @param proofHash Hash of the fresh proof on HCS.
     function resume(
@@ -527,6 +532,14 @@ interface IMercVault {
     function bandsOf(
         address token
     ) external view returns (Band memory buy, Band memory sell);
+
+    /// @notice SaucerSwap V2 position NFT serials (SSV2-LP) that hold the bands of `token`.
+    /// @param token The token.
+    /// @return buyPosition Serial of the buy band position, 0 if none.
+    /// @return sellPosition Serial of the sell band position, 0 if none.
+    function positionsOf(
+        address token
+    ) external view returns (uint256 buyPosition, uint256 sellPosition);
 
     /// @notice Whether buying is paused for `token`.
     /// @param token The token.

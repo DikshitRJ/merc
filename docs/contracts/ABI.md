@@ -73,17 +73,21 @@ Role ids (OpenZeppelin `AccessControl`):
 
 Access: A = agent, G = guardian, V = the vault itself (scheduled self-call), * = anyone.
 
+M1 status: `fillQuote`, `quoteDigest`, `mintAtValue`, `redeem`, `completeWithdrawal`, `windDown`, `deposit`, `requestWithdraw`, `nav`, `sharePrice`, `settle` and `snapshot` revert with `NotImplemented()` until M5 or M6.
+
 ### Quoting
 
 | Function | Selector | Access | Mutability |
 |---|---|---|---|
-| `setBands(address token, Band buy, Band sell, bytes32 proofHash)` | `0x352c72ad` | A | nonpayable |
+| `setBands(address token, Band buy, Band sell, bytes32 proofHash)` | `0x352c72ad` | A, G | nonpayable |
 | `pullBuySide(address token)` | `0x90b6e29b` | A, G, V | nonpayable |
 | `recenter(address token)` | `0x4fb05490` | A, V | nonpayable |
 
 `setBands`
 - Places or moves both bands. `amount = 0` removes a band.
-- Reverts: `TokenNotEnabled`, `BandWrongSide`, `BuySidePaused`, `SizeAboveLimit`, `InventoryCapExceeded`, `VaultStopped`, `SystemCallReverted`.
+- Reverts: `TokenNotEnabled`, `BandWrongSide`, `BuySidePaused`, `SizeAboveLimit`, `InventoryCapExceeded` (from M6), `VaultStopped`, `SystemCallReverted`, `SaucerV2AdapterEmptyPosition`, `SaucerV2AdapterWrongPool`, `SaucerV2AdapterRemoveFailed`, `RangeMathPriceOutOfRange`, `RangeMathBandTooNarrow`, `FixedPointOverflow`, `FixedPointDivisionByZero`.
+- Size is `buy.amount + sell.amount × rate / 1e8`, with the sell value rounded up.
+- The guardian may also call it. Only the guardian may place a size above `guardianAbove`.
 - Emits: `BandsSet`.
 
 `pullBuySide`
@@ -144,6 +148,14 @@ Access: A = agent, G = guardian, V = the vault itself (scheduled self-call), * =
 | 6 | `0x40` | inventory above the NAV cap |
 | 7 | `0x80` | daily loss above the cap |
 
+Bits 6 and 7 are checked from M6.
+
+`resume` reverts with `InvariantsBroken(reasons)` while any watchdog check fails.
+
+`heartbeat` reverts with `VaultStopped` after a stop. It deletes the old switch while it may still be pending, up to and including its deadline second. Codes 201, 212 and 213 (the switch is gone) do not revert; any other code reverts with `SystemCallReverted`.
+
+`watchdog` schedules its next run only while the vault is live.
+
 ### Pooling
 
 | Function | Selector | Access | Mutability |
@@ -170,6 +182,7 @@ Access: A = agent, G = guardian, V = the vault itself (scheduled self-call), * =
 |---|---|
 | `rateOf(address token) returns (uint256 rate)` | `0xcbf09802` |
 | `bandsOf(address token) returns (Band buy, Band sell)` | `0x859c278f` |
+| `positionsOf(address token) returns (uint256 buyPosition, uint256 sellPosition)` | `0xf867d46b` |
 | `buyPaused(address token) returns (bool)` | `0xc1445e8d` |
 | `limits() returns (Limits)` | `0x860aefcf` |
 | `withdrawalOf(uint256 withdrawalId) returns (Withdrawal)` | `0x65bd09e9` |
@@ -224,7 +237,21 @@ Inherited from OpenZeppelin (standard selectors): `hasRole`, `grantRole`, `revok
 | `DepositNotAllowed(address depositor)` | `0x4f067ade` | no KYC on mHBAR, or deposit cap reached |
 | `VaultStopped()` | `0xd52cfff4` | stopped or winding down |
 | `ZeroAmount()` | `0x1f2a2005` | amount is zero |
+| `InvariantsBroken(uint256 reasons)` | `0xc046b8ee` | a watchdog check fails, so buying cannot resume |
 | `SystemCallReverted(address target, int64 responseCode)` | `0x950e52d0` | HTS (0x167) or schedule service (0x16b) returned an error |
+
+Errors outside the interface, which MercVault calls can bubble up:
+
+| Error | Selector | Source | Meaning |
+|---|---|---|---|
+| `NotImplemented()` | `0xd6234725` | MercVault | function arrives in M5 or M6 |
+| `SaucerV2AdapterWrongPool(address pool, address token)` | `0x0b923c17` | SaucerV2Adapter | the pool does not hold the token |
+| `SaucerV2AdapterRemoveFailed(uint256 positionId)` | `0xff2a249d` | SaucerV2Adapter | an old position could not be removed (`setBands`, `recenter`) |
+| `SaucerV2AdapterEmptyPosition(uint256 positionId)` | `0x86c949cc` | SaucerV2Adapter | the position manager added no liquidity |
+| `RangeMathPriceOutOfRange(uint256 price)` | `0xadc1680d` | RangeMath | a band edge is outside the pool's price range |
+| `RangeMathBandTooNarrow(uint256 lower, uint256 upper)` | `0x5bfcfa8e` | RangeMath | no whole tick spacing fits inside the band |
+| `FixedPointOverflow()` | `0x076d4272` | FixedPoint | a result does not fit in 256 bits |
+| `FixedPointDivisionByZero()` | `0x54489779` | FixedPoint | a zero divisor, for example a zero xSAUCE supply in `rateOf` |
 
 OpenZeppelin errors you may also see: `AccessControlUnauthorizedAccount(address,bytes32)` (`0xe2517d3f`), `ReentrancyGuardReentrantCall()` (`0x3ee5aeb5`).
 

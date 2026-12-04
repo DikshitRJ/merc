@@ -7,6 +7,7 @@ MercVault holds all Merc money and enforces every rule, so a bad agent decision 
 - Upgradeable: UUPS proxy (OpenZeppelin v5.7), upgraded by the guardian.
 - Interface: `contracts/src/interfaces/IMercVault.sol`. Function-level reference: [ABI.md](ABI.md).
 - Concepts for beginners: [IDEA.md §18 to §20](../IDEA.md#18-system-design).
+- Build status: M1 builds roles, limits, token config, quoting and safety. RFQ and hedging (M5) and pooling and books (M6) revert with `NotImplemented()` (`0xd6234725`). This error is declared in `MercVault`, not in the interface.
 
 ---
 
@@ -43,7 +44,7 @@ Depositors hold only mHBAR shares. Their value follows NAV: up with profit, down
 
 | Action | Agent (`AGENT_ROLE`) | Guardian (`GUARDIAN_ROLE`) | Vault itself (scheduled) | Anyone |
 |---|---|---|---|---|
-| `setBands` | yes (≤ `guardianAbove`) | via guardian-signed schedule | | |
+| `setBands` | yes (≤ `guardianAbove`) | yes, any size (directly or through a guardian-signed schedule) | | |
 | `pullBuySide` | yes | yes | yes (watchdog, dead man's switch) | |
 | `recenter` | yes | | yes (daily) | |
 | `fillQuote` | | | | yes, if `msg.sender == quote.seller` and the quote is signed by the agent |
@@ -74,22 +75,22 @@ contracts/src/
 ├── MercVaultStorage.sol             ERC-7201 namespaced storage struct (merc.storage.MercVault)
 ├── interfaces/
 │   ├── IMercVault.sol               public interface (the ABI source of truth)
-│   ├── IStader.sol                  stake(), unStake(uint256), withdraw(uint256), getExchangeRate()
+│   ├── IStader.sol                  stake(), getExchangeRate() (M1); unStake, withdraw (M5)
 │   ├── IInfinityPool.sol            enter(uint256), leave(uint256)
-│   ├── ISaucerV2Pool.sol            slot0(), liquidity(), observe()
-│   ├── INonfungiblePositionManager.sol  mint, increase/decreaseLiquidity, collect, burn
-│   ├── IHederaTokenService.sol      HTS system contract at 0x167
-│   └── IHederaScheduleService.sol   HSS system contract at 0x16b (HIP-755, HIP-1215)
+│   ├── ISaucerV2Pool.sol            token0(), token1(), fee(), tickSpacing(), slot0()
+│   ├── INonfungiblePositionManager.sol  mint, positions, decreaseLiquidity, collect, burn
+│   ├── IHederaTokenService.sol      HTS system contract at 0x167: associateToken, getTokenKey
+│   └── IHederaScheduleService.sol   HSS system contract at 0x16b (HIP-1215): scheduleCall, deleteSchedule, hasScheduleCapacity
 ├── adapters/                        external libraries, linked (run in the vault's context)
-│   ├── StaderAdapter.sol            rate(), mint(), requestRedeem(), complete()
-│   ├── InfinityPoolAdapter.sol      ratio(), mint(), redeem()
-│   └── SaucerV2Adapter.sol          placeBand(), removeBand(), collect(), positionValue()
+│   ├── StaderAdapter.sol            rate(), tryRate() (M1); mint, requestRedeem, complete (M5)
+│   ├── InfinityPoolAdapter.sol      ratio(), tryRatio() (M1); mint, redeem (M5)
+│   └── SaucerV2Adapter.sol          placeBand(), removeBand(), tryRemoveBand(), matchesPool(), tryPoolPrice() (M1); collect, positionValue (M6)
 └── libraries/                       internal libraries
     ├── FixedPoint.sol               PRICE_SCALE = 1e8, mulDiv with rounding direction, isqrt
-    ├── RangeMath.sol                price ↔ tick, amounts for a range (matches merc-math)
-    ├── HederaTokens.sol             associate, transfer, mint/burn mHBAR, KYC; checks response codes
+    ├── RangeMath.sol                price ↔ tick, band ticks, average fill (matches merc-math)
+    ├── HederaTokens.sol             associate, token-key hash (M1); mint/burn mHBAR, KYC (M6); checks response codes
     ├── HederaSchedule.sol           scheduleCall / deleteSchedule wrappers with capacity retry
-    └── Nav.sol                      NAV and share price from rates and SAUCE TWAP
+    └── Nav.sol                      NAV and share price from rates and SAUCE TWAP (M6)
 ```
 
 - Adapters are external libraries so the vault stays under Hedera's 24 KB contract size limit while funds never leave the vault.
@@ -119,6 +120,9 @@ One ERC-7201 struct at `keccak256(abi.encode(uint256(keccak256("merc.storage.Mer
 | `watchdogSchedule`, `settleSchedule` | `address` | pending self-calls |
 | `day`, `dayStartNav` | `uint256` | settle counter and daily loss basis |
 | `stopped`, `windingDown` | `bool` | global states |
+| `tokenList` | `address[]` | every configured token, for loops (appended in M1) |
+| `positionManager`, `positionNft` | `address` | SaucerSwap V2 position manager and its HTS NFT token (appended in M1) |
+| `watchdogDeadline` | `uint64` | second of the pending watchdog run; no new run is scheduled before it (appended in M1) |
 
 ---
 
@@ -169,13 +173,13 @@ stateDiagram-v2
 
 | Function | Checks |
 |---|---|
-| `setBands` | token enabled; not stopped; `buy.lower < buy.upper`; `buy.upper + minMargin ≤ rate`; `sell.lower > rate`; buy amount 0 if `buyPaused`; inventory after placing ≤ `inventoryNavBps` × NAV; size ≤ `guardianAbove` unless called through a guardian-signed schedule |
+| `setBands` | token enabled; not stopped; `buy.lower < buy.upper`; `buy.upper + minMargin ≤ rate`; `sell.lower > rate`; buy amount 0 if `buyPaused`; inventory after placing ≤ `inventoryNavBps` × NAV (from M6); size ≤ `guardianAbove` unless called through a guardian-signed schedule. Until M6, size is `buy.amount + sell.amount × rate / 1e8`, with the sell value rounded up in underlying base units. This is exact for HBARX only |
 | `fillQuote` | `msg.sender == seller`; ECDSA signer has `AGENT_ROLE`; `block.timestamp ≤ expiry`; nonce unused; `price ≤ bound`; `bound + minMargin ≤ rate`; inventory and daily loss limits; then pull token in, pay underlying out, mark nonce |
 | `mintAtValue` | agent; amount > 0; uses the issuer only (never the pool) |
 | `redeem` | agent; xSAUCE pays at once; HBARX schedules `completeWithdrawal` |
-| `watchdog` | see invariants below; on failure: pull buy sides, set `buyPaused`, emit `WatchdogTripped(reasons)`; always schedules the next run |
-| `heartbeat` | agent; deletes the old switch schedule, schedules `pullBuySide(address(0))` at `now + deadManDelay` |
-| `resume` | watchdog passes now; agent if buy size ≤ `guardianAbove`, else guardian |
+| `watchdog` | see invariants below; on failure: pull buy sides, set `buyPaused`, emit `WatchdogTripped(reasons)`; schedules the next run while the vault is live (not after a stop or during wind-down) |
+| `heartbeat` | agent; not stopped; deletes the old switch while it may still be pending (`now ≤ deadline`), where codes 201, 212 and 213 mean it is already gone; schedules `pullBuySide(address(0))` at `now + deadManDelay` |
+| `resume` | watchdog passes now, else `InvariantsBroken(reasons)`; agent if buy size ≤ `guardianAbove`, else guardian |
 | `deposit` | not stopped; depositor has KYC on mHBAR; total deposits ≤ `depositCap`; mints `d × N / NAV` (1:1 for the first deposit) |
 | `settle` | collects fees from positions; pays the withdraw queue at the new share price minus `performanceFeeBps` of profit above entry; resets the daily loss basis; schedules the next settle |
 
@@ -185,12 +189,18 @@ stateDiagram-v2
 |---|---|---|
 | `1 << 0` | `REASON_RATE_FELL` | Stader R now < last recorded R |
 | `1 << 1` | `REASON_RATIO_FELL` | Infinity Pool rho now < last recorded rho |
-| `1 << 2` | `REASON_KEYS_CHANGED` | an HBARX/xSAUCE token key or pause state changed (HTS `getTokenKey`, `isPaused` style queries) |
+| `1 << 2` | `REASON_KEYS_CHANGED` | an HBARX/xSAUCE token key, or its deleted or paused flag, changed (HTS `getTokenKey` for 7 key types, and `getTokenInfo`) |
 | `1 << 3` | `REASON_CODE_CHANGED` | `extcodehash` of Stader, Infinity Pool or a watched pool changed |
 | `1 << 4` | `REASON_POOL_DISCOUNT` | pool price more than `maxPoolDiscountBps` below the rate |
 | `1 << 5` | `REASON_HEARTBEAT_STALE` | `now − lastHeartbeat > heartbeatTimeout` |
-| `1 << 6` | `REASON_INVENTORY` | inventory > `inventoryNavBps` × NAV |
-| `1 << 7` | `REASON_DAILY_LOSS` | NAV dropped more than `dailyLossBps` since the day started |
+| `1 << 6` | `REASON_INVENTORY` | inventory > `inventoryNavBps` × NAV (checked from M6) |
+| `1 << 7` | `REASON_DAILY_LOSS` | NAV dropped more than `dailyLossBps` since the day started (checked from M6) |
+
+- A rate that cannot be read counts as a fall. A pool that cannot be read counts as a discount.
+- The pool price rounds down and the discount floor rounds up, so the check trips early.
+- The watchdog records the new R and rho after each run. If scheduling the next run fails, it emits `SystemCallFailed(0x16b, code)` and keeps the pull.
+- A pull never reverts. If a position cannot be removed, buying still pauses and the position id stays for a retry.
+- New R, rho and watchdog schedules emit no event. R and rho can only rise without a trip, and a fall emits `WatchdogTripped`; `rateOf` gives the current value. Each watchdog schedule is a ScheduleCreate record of the vault on the mirror node, and a failure emits `SystemCallFailed`. Events here would cost gas on every run and add nothing that an observer cannot read.
 
 ---
 
@@ -198,12 +208,12 @@ stateDiagram-v2
 
 | Topic | Rule |
 |---|---|
-| HBAR units | Inside the EVM, `msg.value` and balances are tinybars (8 decimals). Through the JSON-RPC relay, clients send weibars (×1e10). Never mix them |
-| Token association | The vault must be associated with HBARX, xSAUCE, SAUCE, WHBAR and mHBAR before it can hold them. `setTokenConfig` associates on first use through HTS (`associateToken`). Sellers and depositors must associate too |
+| HBAR units | Inside the EVM, `msg.value` and balances are tinybars (8 decimals). Through the JSON-RPC relay, clients send weibars (×1e10). Never mix them. A Foundry fork also reports native balances in weibars, so Stader R on a fork reads 1e10 times too high (fork test `test_rateOnForkIsInflatedByWeibars`). Never trust R from a fork |
+| Token association | The vault must be associated with HBARX, xSAUCE, SAUCE, WHBAR and mHBAR before it can hold them. `setTokenConfig` associates the token and its underlying through HTS (`associateToken`). `initialize` associates the V2 position NFT token. `TOKEN_ALREADY_ASSOCIATED` (194) counts as done. Recent mainnet contracts have no free automatic associations, so the vault associates explicitly. Sellers and depositors must associate too |
 | HTS calls | Go through `HederaTokens` and check the returned `int64` response code (`22` = SUCCESS). A failure reverts with `SystemCallReverted(0x167, code)` |
 | mHBAR | Created by the vault through HTS `createFungibleToken` (the vault is treasury and supply key; the guardian holds the KYC key). Creation needs HBAR sent with the call, so it is a separate guardian call after `initialize` |
 | Allowances | Sellers approve HBARX/xSAUCE to the vault (HTS allowance via the ERC-20 facade), then call `fillQuote` |
-| Scheduled self-calls | HIP-1215 `scheduleCall(to, expirySecond, gasLimit, value, callData)` on 0x16b. The vault pays the scheduled fee. `HederaSchedule` checks `hasScheduleCapacity` and moves the second forward when a second is full. Max 62 days ahead |
+| Scheduled self-calls | HIP-1215 `scheduleCall(address,uint256,uint256,uint64,bytes)` (`0x6f5bfde8`) on 0x16b returns `(int64 responseCode, address schedule)` and does not revert. `deleteSchedule(address)` is `0x72d42394`, `hasScheduleCapacity(uint256,uint256)` is `0xdfb4a999`. The vault pays the scheduled fee. `HederaSchedule` checks `hasScheduleCapacity` and moves the second forward, up to 8 tries, when a second is full. Max 62 days ahead. A Foundry fork cannot run 0x16b, so the fork tests ask Hedera through `eth_call` |
 | Native schedules | Guardian approvals and deposit checkouts are `ScheduleCreate` transactions built by the agent (hiero-sdk), not by the contract |
 | Signatures | The agent and guardian use ECDSA secp256k1 keys, so `ecrecover` works for EIP-712 quotes |
 | Fees | Hedera gas is priced in USD-fixed HBAR. Hedera charges at least 80% of the gas limit, so set realistic gas limits |
@@ -218,9 +228,9 @@ Function signatures of 0x16b follow the Hedera docs for HIP-755 and HIP-1215. Ch
 
 | Protocol | Calls | Notes |
 |---|---|---|
-| Stader (HBARX) | `stake()` payable, `unStake(amount)`, `withdraw(index)`, `getExchangeRate()` | Mint is instant at R. Unstake pays after about a day at min(R_unstake, R_finalize). Verify calls from a contract on day 1 |
+| Stader (HBARX) | `stake()` payable, `unStake(amount)`, `withdraw(index)`, `getExchangeRate()` | Staking contract 0.0.1412503 (`0x…158d97`). `getExchangeRate()` returns R at 1e8. Mint is instant at R. Unstake pays after about a day at min(R_unstake, R_finalize). A contract can stake: it must first associate itself with HBARX, then `stake()` mints HBARX to it at R (fork test `test_contractCanStakeAfterAssociating`). `unStake` and `withdraw` from a contract are not checked yet (M5, testnet) |
 | Infinity Pool (xSAUCE) | `enter(sauce)`, `leave(xsauce)` | rho = SAUCE in pool / xSAUCE supply. Both directions instant |
-| SaucerSwap V2 | `NonfungiblePositionManager.mint / increaseLiquidity / decreaseLiquidity / collect / burn`; pool `slot0`, `observe` | Uniswap v3 style. Bands are single-sided ranges below (buy) or above (sell) the current price. Position NFTs are HTS NFTs: the vault must be associated with the NFT token |
+| SaucerSwap V2 | `NonfungiblePositionManager.mint / increaseLiquidity / decreaseLiquidity / collect / burn`; pool `slot0`, `observe` | Uniswap v3 style, same selectors. Position manager 0.0.4053945 (`0x…3ddbb9`). Bands are single-sided ranges below (buy) or above (sell) the current price, with edges rounded inward to the tick spacing. Position NFTs are the HTS NFT SSV2-LP 0.0.4054027. A contract that associates itself with it gets SUCCESS (fork test `test_contractCanAssociateItselfWithTheLpNft`). HBARX/WHBAR pool `0x7eed…b692`: fee 1500, tick spacing 30, token0 HBARX. No xSAUCE/SAUCE V2 pool exists (fees 100, 500, 1500, 3000, 10000 checked). The HBAR fee of `mint` is not measured yet; the vault sends 0 (task 3.3, testnet) |
 
 ---
 
@@ -230,7 +240,7 @@ Function signatures of 0x16b follow the Hedera docs for HIP-755 and HIP-1215. Ch
 flowchart LR
     A["forge script Deploy.s.sol<br/>(guardian key)"] --> B["deploy adapter libraries"]
     B --> C["deploy MercVault implementation<br/>(linked)"]
-    C --> D["deploy ERC1967Proxy<br/>initialize(agent, guardian, limits)"]
+    C --> D["deploy ERC1967Proxy<br/>initialize(agent, guardian, limits,<br/>positionManager, positionNft)"]
     D --> E["guardian: createShareToken() with HBAR"]
     E --> F["guardian: setTokenConfig(HBARX), setTokenConfig(xSAUCE)<br/>(associates tokens)"]
     F --> G["agent: heartbeat() starts the switch<br/>watchdog() starts its schedule"]
@@ -249,3 +259,5 @@ flowchart LR
 - NAV uses on-chain rates and a SAUCE TWAP. It is not audited.
 - Pooling runs on testnet only, with KYC allowlist and deposit caps.
 - Stader withdrawals depend on Stader staying solvent; Theorem 2 caps the loss only while exits work.
+- M1: the inventory and daily loss checks (bits 6 and 7) wait for NAV in M6. Until then the size check counts underlying base units, which undercounts xSAUCE bands in SAUCE.
+- M1: no xSAUCE/SAUCE V2 pool exists on mainnet, so xSAUCE bands need a new pool or another venue.
