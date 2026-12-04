@@ -66,6 +66,20 @@ jobs:
         with: { lake-package-directory: proofs }
       - name: no sorry or axioms in proofs
         run: "! grep -rnE '\\b(sorry|admit|axiom|native_decide)\\b' Merc"
+      # lean-checker tests run real Lean against the Merc library that lean-action built.
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "1.99.0", components: "rustfmt, clippy" }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: proofs/checker }
+      - name: lean-checker fmt, clippy, docs
+        working-directory: proofs/checker
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc --no-deps --locked
+      - name: lean-checker tests
+        working-directory: proofs/checker
+        run: cargo test --locked
 
   prompts-quality:
     name: "phase 1: prompts and config"
@@ -111,7 +125,9 @@ jobs:
       - name: start lean-checker
         run: |
           docker build -t lean-checker -f proofs/checker/Dockerfile proofs
-          docker run -d --name lean-checker -p 8090:8090 lean-checker
+          docker run -d --name lean-checker --read-only -p 8090:8090 lean-checker
+          for i in $(seq 1 30); do curl -fsS http://localhost:8090/health && exit 0; sleep 2; done
+          docker logs lean-checker; exit 1
       - name: contract fork tests (Hedera mainnet state)
         working-directory: contracts
         run: forge test --match-path 'test/fork/**' --fork-url https://mainnet.hashio.io/api

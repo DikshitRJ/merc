@@ -115,11 +115,25 @@ forge snapshot --check                                     # gas regression
 ## 4. Lean
 
 - `lake build` must pass with no `sorry`. CI also greps for forbidden tokens.
-- lean-checker tests (`proofs/checker/tests/`):
-  - a good buy band passes; `hgap` fails with the expected values,
-  - each forbidden token in an LLM body is rejected before Lean runs,
-  - a body that loops hits the 10 s timeout,
-  - `#print axioms` with an extra axiom is rejected.
+- lean-checker tests (`proofs/checker/tests/check.rs`) run real Lean. Run `lake build` first:
+
+```bash
+cd proofs && lake build && cd checker && cargo test
+```
+
+| Scenario (OpenSpec `m2-proofs-and-checker`) | Test |
+|---|---|
+| lean-proofs / Exit loss theorem / Build | `lake build`, the forbidden-token grep, `exit_within_loss_limit_passes_and_over_limit_fails_on_hloss` |
+| lean-proofs / RFQ theorem / Quoted price below bound | `rfq_quote_below_bound_passes_every_side_condition` |
+| lean-checker / Check endpoint / Good buy band | `good_buy_band_passes_with_proof_hash` |
+| lean-checker / Check endpoint / Band too high | `band_too_high_fails_on_hgap_with_values` |
+| lean-checker / Untrusted proof bodies / sorry in body | `forbidden_tokens_are_rejected_before_lean_runs` (the checker has no Lean binary, so a run would be a 500) |
+| lean-checker / Untrusted proof bodies / Loop | `looping_body_times_out` (`repeat skip`, timeout set to 2 s) |
+| lean-checker / Health / Health check | `health_check_reports_lean_version_and_library_hash` |
+
+- More tests: an extra axiom is rejected (`extra_axiom_is_rejected`, fixture in `tests/fixtures/statements/`), LLM bodies pass and fail, sell band, RFQ `hprice` failure, proof hash stability, malformed requests give 400.
+- Unit tests in `src/` cover the token screen, rendering, axiom parsing and statement ids.
+- The Docker image is checked in CI phase 2: it must answer `GET /health` on port 8090 with a read-only filesystem.
 
 ---
 

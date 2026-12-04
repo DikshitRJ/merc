@@ -378,6 +378,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`proofs/`**
 
+- `proofs/.dockerignore`
 - `proofs/AGENTS.md`
 - `proofs/Merc.lean`
 - `proofs/lake-manifest.json`
@@ -387,6 +388,8 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 **`proofs/Merc/`**
 
 - `proofs/Merc/BuyFill.lean`
+- `proofs/Merc/ExitLoss.lean`
+- `proofs/Merc/Rfq.lean`
 - `proofs/Merc/SellFill.lean`
 - `proofs/Merc/Units.lean`
 
@@ -398,15 +401,36 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`proofs/checker/src/`**
 
+- `proofs/checker/src/api.rs`
+- `proofs/checker/src/check.rs`
+- `proofs/checker/src/config.rs`
+- `proofs/checker/src/guard.rs`
+- `proofs/checker/src/lean.rs`
+- `proofs/checker/src/lib.rs`
 - `proofs/checker/src/main.rs`
+- `proofs/checker/src/render.rs`
 
 **`proofs/checker/statements/`**
 
-- `proofs/checker/statements/.gitkeep`
+- `proofs/checker/statements/stmt_buy_band_v1.lean`
+- `proofs/checker/statements/stmt_exit_v1.lean`
+- `proofs/checker/statements/stmt_rfq_v1.lean`
+- `proofs/checker/statements/stmt_sell_band_v1.lean`
 
 **`proofs/checker/templates/`**
 
-- `proofs/checker/templates/.gitkeep`
+- `proofs/checker/templates/buy_band.lean.tmpl`
+- `proofs/checker/templates/exit.lean.tmpl`
+- `proofs/checker/templates/rfq.lean.tmpl`
+- `proofs/checker/templates/sell_band.lean.tmpl`
+
+**`proofs/checker/tests/`**
+
+- `proofs/checker/tests/check.rs`
+
+**`proofs/checker/tests/fixtures/statements/`**
+
+- `proofs/checker/tests/fixtures/statements/stmt_buy_band_v9.lean`
 
 **`scripts/`**
 

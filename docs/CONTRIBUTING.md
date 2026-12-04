@@ -295,7 +295,7 @@ Reference implementation: `contracts/src/interfaces/IMercVault.sol`.
 - [ ] No `sorry`, `admit`, `axiom`, `native_decide`, `unsafe`, `implemented_by` anywhere in `proofs/Merc/` (CI greps for them).
 - [ ] `autoImplicit false` (set in `lakefile.toml`). Every variable is declared.
 - [ ] Every theorem has a `/-- ... -/` docstring that states it in words, with units.
-- [ ] Hypothesis names match the docs and the checker's error mapping (`hcost`, `hR`, `hgap`, `hrev`, `hexit`, `hfee`).
+- [ ] Hypothesis names match the docs and the checker's error mapping (`hcost`, `hR`, `hgap`, `hrev`, `hprice`, `hexit`, `hfee`, `hloss`).
 - [ ] Statements are stable. Changing one is a breaking change: new name with a version suffix, update templates, `statements/`, PROOFS.md and an ADR.
 - [ ] One theorem family per file. File names in `UpperCamelCase`, theorem names in `snake_case`.
 - [ ] When a toolchain bump renames a core lemma, fix the proof. Never weaken a statement to make it compile.

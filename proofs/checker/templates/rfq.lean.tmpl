@@ -1,0 +1,19 @@
+import Merc.Rfq
+open Merc
+
+-- rendered by lean-checker; card = {{card_id}}
+-- RFQ theorem for one quote. Prices 1e8, amounts in base units.
+def q : Nat := {{q}}
+def cost : Nat := {{cost}}
+def rmin : Nat := {{rmin}}
+def price : Nat := {{price}}
+def bound : Nat := {{bound}}
+def m : Nat := {{m}}
+
+theorem hcost : cost ≤ price * q := by decide
+theorem hprice : price ≤ bound := by decide
+theorem hgap : bound + m ≤ rmin := by decide
+
+/-- For every future rate R that satisfies the card's assumption, the quote profits. -/
+theorem t1 : ∀ R, rmin ≤ R → cost + m * q ≤ R * q :=
+  fun R hR => rfq_fill_profitable q cost R rmin price bound m hcost hR hprice hgap

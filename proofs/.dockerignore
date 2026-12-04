@@ -1,0 +1,4 @@
+# Build context of the lean-checker image is proofs/. Keep local build output out.
+.lake
+checker/target
+checker/tests
