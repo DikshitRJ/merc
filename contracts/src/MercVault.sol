@@ -14,7 +14,10 @@ import {
 } from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 /// @title MercVault
@@ -24,10 +27,11 @@ import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 /// switch.
 /// @dev UUPS proxy with ERC-7201 storage (`MercVaultStorage`). Protocol calls go through linked
 /// adapter libraries; Hedera system calls go through `HederaTokens` and `HederaSchedule`.
-/// This version holds the M1 scope: roles, limits, token config, quoting and safety. RFQ and
-/// hedging (M5) and pooling and books (M6) revert with `NotImplemented`. The inventory and
-/// daily loss invariants (bits 6 and 7) need NAV and arrive with M6. Until then the size check
-/// in `setBands` counts underlying base units, which is exact for HBAR-based tokens only.
+/// This version holds the M1 and M5 scope: roles, limits, token config, quoting, safety, RFQ
+/// settlement and hedging. Pooling and books (M6) revert with `NotImplemented`. The inventory
+/// and daily loss checks (watchdog bits 6 and 7, and the same limits in `fillQuote`) need NAV
+/// and arrive with M6. Until then the size checks count a quote or band in underlying base
+/// units, which is exact for HBAR-based tokens only.
 /// @custom:security-contact security@merc.invalid
 contract MercVault is
     IMercVault,
@@ -62,9 +66,37 @@ contract MercVault is
     uint256 public constant WATCHDOG_GAS = 1_000_000;
     /// @notice Gas limit of the scheduled dead man's switch.
     uint256 public constant SWITCH_GAS = 1_000_000;
+    /// @notice Gas limit of the scheduled `completeWithdrawal`.
+    uint256 public constant COMPLETE_GAS = 1_000_000;
+    /// @notice Seconds Stader needs to finish an unstake (about one day).
+    uint256 public constant WITHDRAW_DELAY = 1 days;
+    /// @notice Seconds added to `readyAt` before the scheduled completion runs.
+    uint256 public constant WITHDRAW_BUFFER = 1 hours;
 
-    /// @notice The function belongs to a later milestone (M5 or M6) and is not built yet.
+    /// @notice EIP-712 domain type hash.
+    bytes32 public constant DOMAIN_TYPEHASH = keccak256(
+        "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"
+    );
+    /// @notice EIP-712 type hash of an RFQ quote.
+    bytes32 public constant QUOTE_TYPEHASH = keccak256(
+        "Quote(address seller,address token,uint256 amount,uint128 price,uint128 bound,"
+        "uint64 nonce,uint64 expiry,bytes32 proofHash)"
+    );
+    /// @notice EIP-712 domain name hash ("MercVault").
+    bytes32 private constant _NAME_HASH = keccak256("MercVault");
+    /// @notice EIP-712 domain version hash ("1").
+    bytes32 private constant _VERSION_HASH = keccak256("1");
+
+    /// @notice The function belongs to a later milestone (M6) and is not built yet.
     error NotImplemented();
+
+    /// @notice The vault could not send native HBAR to `to`.
+    /// @param to The receiver.
+    /// @param amount The amount, tinybars.
+    error NativeTransferFailed(address to, uint256 amount);
+
+    /// @notice Accepts native HBAR (tinybars), for example from Stader withdrawals.
+    receive() external payable {}
 
     /// @notice Locks the implementation; only the proxy is initialized.
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -176,20 +208,55 @@ contract MercVault is
     //////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IMercVault
-    /// @dev Not built yet (M5).
+    /// @dev Checks in this order: vault live, caller is the seller, not expired, nonce unused,
+    /// amount above zero, `price <= bound`, token enabled and not paused, `bound + minMargin <=
+    /// rate`, signer has `AGENT_ROLE`, size within `guardianAbove`. Then it marks the nonce, pulls
+    /// the token and pays `amount * price / 1e8`, rounded down: native HBAR for HBARX, SAUCE for
+    /// xSAUCE. The inventory and daily loss limits need NAV and arrive with M6.
     function fillQuote(
-        Quote calldata,
-        bytes calldata
-    ) external pure returns (uint256) {
-        revert NotImplemented();
+        Quote calldata quote,
+        bytes calldata signature
+    ) external nonReentrant returns (uint256 paid) {
+        S.Layout storage s = S.layout();
+        _requireLive(s);
+        if (msg.sender != quote.seller) revert QuoteNotAuthorized();
+        if (block.timestamp > quote.expiry) revert QuoteExpired(quote.expiry);
+        if (s.nonceUsed[quote.nonce]) revert QuoteNonceUsed(quote.nonce);
+        if (quote.amount == 0) revert ZeroAmount();
+        if (quote.price > quote.bound) revert QuotePriceTooHigh(quote.price, quote.bound);
+        TokenConfig memory cfg = _enabledConfig(s, quote.token);
+        if (s.buyPaused[quote.token]) revert BuySidePaused(quote.token);
+        uint256 rate = _rate(quote.token, cfg);
+        uint256 maxBound = rate > s.limits.minMargin ? rate - s.limits.minMargin : 0;
+        if (quote.bound > maxBound) revert QuotePriceTooHigh(quote.bound, maxBound);
+        bytes32 digest = _digest(quote);
+        // slither-disable-next-line unused-return
+        (address signer, ECDSA.RecoverError err,) = ECDSA.tryRecover(digest, signature);
+        if (err != ECDSA.RecoverError.NoError || !hasRole(AGENT_ROLE, signer)) {
+            revert QuoteNotAuthorized();
+        }
+        _checkSize(s, FixedPoint.mulDivUp(quote.amount, rate, FixedPoint.PRICE_SCALE));
+        s.nonceUsed[quote.nonce] = true;
+        paid = FixedPoint.mulDivDown(quote.amount, quote.price, FixedPoint.PRICE_SCALE);
+        // The caller is the seller (checked above), so the vault only pulls from the caller.
+        SafeERC20.safeTransferFrom(IERC20(quote.token), msg.sender, address(this), quote.amount);
+        if (cfg.instantRedeem) {
+            SafeERC20.safeTransfer(IERC20(cfg.underlying), quote.seller, paid);
+        } else {
+            (bool ok,) = quote.seller.call{value: paid}("");
+            if (!ok) revert NativeTransferFailed(quote.seller, paid);
+        }
+        emit QuoteFilled(
+            digest, quote.seller, quote.token, quote.amount, quote.price, quote.proofHash
+        );
     }
 
     /// @inheritdoc IMercVault
-    /// @dev Not built yet (M5).
+    /// @dev The domain is "MercVault", version "1", the current chain id and the proxy address.
     function quoteDigest(
-        Quote calldata
-    ) external pure returns (bytes32) {
-        revert NotImplemented();
+        Quote calldata quote
+    ) external view returns (bytes32) {
+        return _digest(quote);
     }
 
     /// @inheritdoc IMercVault
@@ -204,29 +271,83 @@ contract MercVault is
     //////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IMercVault
-    /// @dev Not built yet (M5).
+    /// @dev HBARX stakes native HBAR at Stader, xSAUCE enters the Infinity Pool with SAUCE. The
+    /// amount may not exceed `guardianAbove`. `tokensOut` is the change in the vault's balance.
     function mintAtValue(
-        address,
-        uint256
-    ) external pure returns (uint256) {
-        revert NotImplemented();
+        address token,
+        uint256 underlyingAmount
+    ) external nonReentrant onlyRole(AGENT_ROLE) returns (uint256 tokensOut) {
+        if (underlyingAmount == 0) revert ZeroAmount();
+        S.Layout storage s = S.layout();
+        _requireLive(s);
+        TokenConfig memory cfg = _enabledConfig(s, token);
+        _checkSize(s, underlyingAmount);
+        uint256 before = IERC20(token).balanceOf(address(this));
+        if (cfg.instantRedeem) {
+            InfinityPoolAdapter.enter(cfg.stakingTarget, cfg.underlying, underlyingAmount);
+        } else {
+            StaderAdapter.stake(cfg.stakingTarget, underlyingAmount);
+        }
+        tokensOut = IERC20(token).balanceOf(address(this)) - before;
+        emit Minted(token, underlyingAmount, tokensOut);
     }
 
     /// @inheritdoc IMercVault
-    /// @dev Not built yet (M5).
+    /// @dev xSAUCE leaves the Infinity Pool and SAUCE arrives at once. HBARX is unstaked at
+    /// Stader as request number `id - 1` (the vault is the only caller, so Stader's list for the
+    /// vault grows in step with the ids), and `completeWithdrawal(id)` is scheduled at
+    /// `readyAt + WITHDRAW_BUFFER`. If the schedule fails, the whole call reverts.
     function redeem(
-        address,
-        uint256
-    ) external pure returns (uint256) {
-        revert NotImplemented();
+        address token,
+        uint256 amount
+    ) external nonReentrant onlyRole(AGENT_ROLE) returns (uint256 withdrawalId) {
+        if (amount == 0) revert ZeroAmount();
+        S.Layout storage s = S.layout();
+        _requireLive(s);
+        TokenConfig memory cfg = _enabledConfig(s, token);
+        _checkSize(s, FixedPoint.mulDivUp(amount, _rate(token, cfg), FixedPoint.PRICE_SCALE));
+        if (cfg.instantRedeem) {
+            uint256 before = IERC20(cfg.underlying).balanceOf(address(this));
+            InfinityPoolAdapter.leave(cfg.stakingTarget, token, amount);
+            emit Redeemed(
+                token, amount, 0, IERC20(cfg.underlying).balanceOf(address(this)) - before
+            );
+            return 0;
+        }
+        withdrawalId = ++s.withdrawalCount;
+        StaderAdapter.unStake(cfg.stakingTarget, token, amount);
+        uint64 readyAt = SafeCast.toUint64(block.timestamp + WITHDRAW_DELAY);
+        // slither-disable-next-line unused-return
+        (address schedule,) = HederaSchedule.schedule(
+            address(this),
+            uint256(readyAt) + WITHDRAW_BUFFER,
+            COMPLETE_GAS,
+            abi.encodeCall(IMercVault.completeWithdrawal, (withdrawalId))
+        );
+        s.withdrawals[withdrawalId] = Withdrawal(token, amount, readyAt, schedule, false);
+        emit Redeemed(token, amount, withdrawalId, 0);
     }
 
     /// @inheritdoc IMercVault
-    /// @dev Not built yet (M5).
+    /// @dev Reverts with `WithdrawalNotReady` for an unknown id, a finished withdrawal or a
+    /// call before `readyAt`. Stader pays native HBAR to the vault; the event reports the change
+    /// in the vault's balance. A call that does not come from the schedule deletes the schedule,
+    /// so the vault pays no fee for a run that would find nothing to do.
     function completeWithdrawal(
-        uint256
-    ) external pure {
-        revert NotImplemented();
+        uint256 withdrawalId
+    ) external nonReentrant {
+        S.Layout storage s = S.layout();
+        Withdrawal storage w = s.withdrawals[withdrawalId];
+        if (w.token == address(0) || w.done || block.timestamp < w.readyAt) {
+            revert WithdrawalNotReady(withdrawalId, w.readyAt);
+        }
+        w.done = true;
+        // The delete is best effort: a schedule that already ran or expired is fine.
+        // slither-disable-next-line unused-return
+        if (msg.sender != address(this)) HederaSchedule.tryRemove(w.schedule);
+        uint256 before = address(this).balance;
+        StaderAdapter.withdraw(s.tokens[w.token].stakingTarget, withdrawalId - 1);
+        emit WithdrawalCompleted(withdrawalId, address(this).balance - before);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -475,6 +596,41 @@ contract MercVault is
     function _authorizeUpgrade(
         address newImplementation
     ) internal override onlyRole(GUARDIAN_ROLE) {}
+
+    /// @notice The EIP-712 digest of `quote` for this vault on this chain.
+    /// @param quote The quote.
+    /// @return The typed-data hash `keccak256(0x1901 ‖ domainSeparator ‖ structHash)`.
+    function _digest(
+        Quote calldata quote
+    ) private view returns (bytes32) {
+        bytes32 domain = keccak256(
+            abi.encode(DOMAIN_TYPEHASH, _NAME_HASH, _VERSION_HASH, block.chainid, address(this))
+        );
+        bytes32 structHash = keccak256(
+            abi.encode(
+                QUOTE_TYPEHASH,
+                quote.seller,
+                quote.token,
+                quote.amount,
+                quote.price,
+                quote.bound,
+                quote.nonce,
+                quote.expiry,
+                quote.proofHash
+            )
+        );
+        return keccak256(abi.encodePacked("\x19\x01", domain, structHash));
+    }
+
+    /// @notice Reverts if `size` is above `guardianAbove`.
+    /// @param s Storage.
+    /// @param size Size in underlying base units (HBAR value for HBARX).
+    function _checkSize(
+        S.Layout storage s,
+        uint256 size
+    ) private view {
+        if (size > s.limits.guardianAbove) revert SizeAboveLimit(size, s.limits.guardianAbove);
+    }
 
     /// @notice Removes the buy band of `token` (best effort) and pauses buying.
     /// @dev Never reverts. If the position cannot be removed, its id stays so a later pull can

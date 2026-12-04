@@ -52,7 +52,9 @@ abstract contract VaultTestBase is Test {
         xsauce = new MockERC20("XSAUCE", 6);
         stader = new MockStader();
         stader.setRate(RATE);
+        stader.setToken(address(hbarx));
         infinity = new MockInfinityPool();
+        infinity.setTokens(address(sauce), address(xsauce));
         sauce.mint(address(infinity), 1_120_000e6);
         // Total xSAUCE supply stays 1M (half outside, half for the vault), so rho = 1.12.
         xsauce.mint(address(0xdead), 500_000e6);
@@ -67,7 +69,7 @@ abstract contract VaultTestBase is Test {
         MercVault impl = new MercVault();
         bytes memory init =
             abi.encodeCall(MercVault.initialize, (agent, guardian, _limits(), address(npm), lpNft));
-        vault = MercVault(address(new ERC1967Proxy(address(impl), init)));
+        vault = MercVault(payable(address(new ERC1967Proxy(address(impl), init))));
 
         vm.startPrank(guardian);
         vault.setTokenConfig(address(hbarx), _hbarxConfig());

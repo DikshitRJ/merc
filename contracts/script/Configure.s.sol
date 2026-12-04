@@ -27,7 +27,7 @@ contract Configure is MercScript {
 
     /// @notice Guardian step: `setTokenConfig` for HBARX, and for xSAUCE when its pool is set.
     function runGuardian() public {
-        MercVault vault = MercVault(_envHederaAddress("VAULT_ADDRESS"));
+        MercVault vault = MercVault(payable(_envHederaAddress("VAULT_ADDRESS")));
         address guardian = _envHederaAddress("GUARDIAN_EVM_ADDRESS");
         // The xSAUCE names are read only when its pool is set.
         bool withXsauce = _envOptionalHederaAddress(XSAUCE_POOL) != address(0);
@@ -49,7 +49,7 @@ contract Configure is MercScript {
     /// @notice Agent step: the first `heartbeat` starts the dead man's switch, then
     /// `watchdog` records the baselines and schedules its next run.
     function runAgent() public {
-        MercVault vault = MercVault(_envHederaAddress("VAULT_ADDRESS"));
+        MercVault vault = MercVault(payable(_envHederaAddress("VAULT_ADDRESS")));
         address agent = _envHederaAddress("AGENT_EVM_ADDRESS");
         vm.startBroadcast(agent);
         vault.heartbeat();
