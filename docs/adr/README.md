@@ -27,3 +27,4 @@ Each record explains one decision: the context, what we chose and what follows f
 | [0021](0021-docker-compose-and-test-networks.md) | Docker Compose and test networks | Accepted |
 | [0022](0022-git-branch-model.md) | Git branch model | Accepted |
 | [0023](0023-hackathon-security-posture.md) | Hackathon security posture | Accepted |
+| [0024](0024-lean-checker-runs-lean-directly.md) | lean-checker runs Lean directly and screens proof bodies | Accepted |

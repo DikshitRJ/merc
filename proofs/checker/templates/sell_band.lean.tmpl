@@ -1,0 +1,17 @@
+import Merc.SellFill
+open Merc
+
+-- rendered by lean-checker; card = {{card_id}}
+-- Theorem 1s (sell side) for one sell band. Prices 1e8, amounts in base units.
+def q : Nat := {{q}}
+def revenue : Nat := {{revenue}}
+def rate : Nat := {{rate}}
+def a : Nat := {{a}}
+def m : Nat := {{m}}
+
+theorem hrev : a * q ≤ revenue := by decide
+theorem hgap : rate + m ≤ a := by decide
+
+/-- Minting at the current rate and selling inside the band earns at least m per unit. -/
+theorem t1s : rate * q + m * q ≤ revenue :=
+  sell_fill_profitable q revenue rate a m hrev hgap

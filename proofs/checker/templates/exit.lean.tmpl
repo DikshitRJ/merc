@@ -1,0 +1,17 @@
+import Merc.ExitLoss
+open Merc
+
+-- rendered by lean-checker; card = {{card_id}}
+-- Theorem 2 for one position. value, c and lmax share the quote unit; s is in bps.
+def value : Nat := {{value}}
+def s : Nat := {{s}}
+def c : Nat := {{c}}
+def lmax : Nat := {{lmax}}
+
+theorem hloss : value * s + c * BPS ≤ lmax * BPS := by decide
+
+/-- For every exit with slippage at most s and fees at most c, the loss is at most lmax. -/
+theorem t2 : ∀ proceeds fees, value * (BPS - s) ≤ proceeds * BPS → fees ≤ c →
+    (value + fees) * BPS ≤ proceeds * BPS + lmax * BPS :=
+  fun proceeds fees hexit hfee =>
+    exit_loss_le_max value proceeds fees s c lmax hexit hfee hloss
