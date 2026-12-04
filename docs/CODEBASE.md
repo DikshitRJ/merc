@@ -117,7 +117,7 @@ merc/
 | `merc-store` | lib | sqlx repositories, typed history queries, pgvector search, migrations runner | build SQL from model text |
 | `merc-models` | lib | rig-core OpenAI-compatible client, Jev client, embeddings, x402 middleware, prompt loader | hold tools that move money |
 | `merc-tools` | lib | every tool, receipts, scope registry; locked tools behind a separate type the models never see | call models |
-| `merc-graph` | lib | graph-flow tasks for each step, edges, session state, Guard and Execute | parse HTTP |
+| `merc-graph` | lib | graph-flow tasks for each step, Postgres sessions, Guard and Execute (the only crate that enables `merc-tools/locked`) | parse HTTP, read env |
 | `merc-api` | lib | MCP (rmcp), A2A, read API (axum + x402-axum), UCP | move money directly (it starts RFQ sessions) |
 | `merc` | bin | config from env, wiring, tick loop, RFQ dispatcher, background jobs, CLI | contain business logic |
 
@@ -155,7 +155,7 @@ flowchart BT
 ```
 
 - `merc-math` has no dependencies except `thiserror` and `serde`.
-- Only `merc-graph`'s Execute step can reach `merc-tools::locked`. The module is `pub(crate)` re-exported through a `LockedTools` handle that only `merc-graph` constructs.
+- Only `merc-graph` enables `merc-tools/locked`, and only `merc-graph/src/execute.rs` builds the `LockedTools` handle (a test checks both).
 - No crate reads environment variables except `merc` (the binary). Others take config structs.
 - Solidity: `MercVault` → `adapters/*` and `libraries/*`. Adapters never import the vault. Interfaces import nothing.
 - Lean: `Merc/*.lean` import only `Merc.Units` and each other. No external packages.
@@ -340,11 +340,27 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-graph/`**
 
+- `agent/crates/merc-graph/AGENTS.md`
 - `agent/crates/merc-graph/Cargo.toml`
 
 **`agent/crates/merc-graph/src/`**
 
+- `agent/crates/merc-graph/src/config.rs`
+- `agent/crates/merc-graph/src/engine.rs`
+- `agent/crates/merc-graph/src/env.rs`
+- `agent/crates/merc-graph/src/error.rs`
+- `agent/crates/merc-graph/src/execute.rs`
+- `agent/crates/merc-graph/src/guard.rs`
 - `agent/crates/merc-graph/src/lib.rs`
+- `agent/crates/merc-graph/src/observe.rs`
+- `agent/crates/merc-graph/src/plan.rs`
+- `agent/crates/merc-graph/src/state.rs`
+- `agent/crates/merc-graph/src/step.rs`
+- `agent/crates/merc-graph/src/think.rs`
+
+**`agent/crates/merc-graph/tests/`**
+
+- `agent/crates/merc-graph/tests/tick.rs`
 
 **`agent/crates/merc-math/`**
 

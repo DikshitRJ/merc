@@ -1,0 +1,39 @@
+# merc-graph
+
+The tick graph on graph-flow: twelve steps, Postgres session storage, Guard, and commit before execute. The RFQ graph arrives with M5.
+
+## Public interface
+- `Engine::new(env, database_url)`, `run_tick()`, `resume_tick(tick_id)`, `heartbeat()`. `TickReport` holds the tick id and outcome.
+- `Env`: store, chain, LLM, decision model, embedder, lean-checker, tool scopes and `GraphConfig`. `Chain` is the bundle of chain traits one client must implement.
+- `GraphConfig`, `Target`, `Topics`: settings. The `merc` binary builds them from the environment. This crate reads no environment variable.
+- `Step`, `TickState`: the step ids and the session state.
+
+## Structure
+| File | Step |
+|---|---|
+| `observe.rs` | 1 Observe: rates, pools, swaps, keys, code hashes; watchdog on a change |
+| `think.rs` | 2 Triage, 3 Investigate, Second look, 4 Judge, 4b Gate |
+| `plan.rs` | 5 Plan, 6 Prove (lean-checker) |
+| `guard.rs` | 7 Guard (receipts, limits, guardian threshold), 9 Learn |
+| `execute.rs` | 8 Execute, Pull, heartbeat, watchdog, every HCS post |
+| `engine.rs` | graph build, `StepTask`, tick loop |
+| `state.rs`, `step.rs`, `config.rs`, `env.rs`, `error.rs` | types |
+
+## Rules
+- Only `execute.rs` builds `LockedTools`. A test fails if another file does. Other steps call methods of `Env` from `execute.rs`.
+- Commit before execute: Execute posts the card, plan and proof hash and waits for consensus, then sends. A resumed session reuses the stored message.
+- Every action goes through `begin_action` and `finish_action`. The key is (session, step, call), so a resumed session never sends twice.
+- Steps return `Next`. A failed step returns an error and the session stays at that step.
+- Prompt, tool and feed text is data. Models get tools only through `ScopedTools`.
+- No floats in money paths. Use checked integer math.
+
+## Test
+```bash
+cd agent
+export DATABASE_URL=postgres://merc:change-me@127.0.0.1:5432/merc
+cargo test -p merc-graph --test tick
+```
+The tests use `FakeChain`, `FakeLlm`, `FakeDecisionModel` and a fake lean-checker (axum). No test calls a paid model.
+
+## Links
+[docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md) section 4, [docs/TESTING.md](../../../docs/TESTING.md), [ADR 0015](../../../docs/adr/0015-hcs-topics-commit-before-execute.md), [ADR 0026](../../../docs/adr/0026-locked-tools-feature-and-commitment-type.md), [ADR 0028](../../../docs/adr/0028-tick-graph-step-contract-and-fake-models.md).

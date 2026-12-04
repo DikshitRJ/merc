@@ -4662,15 +4662,19 @@ dependencies = [
 name = "merc-graph"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "axum 0.8.9",
+ "chrono",
  "graph-flow",
  "merc-chain",
  "merc-domain",
  "merc-models",
  "merc-store",
  "merc-tools",
- "rig-core",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "sqlx 0.9.1",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

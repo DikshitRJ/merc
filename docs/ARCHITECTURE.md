@@ -254,6 +254,21 @@ Full tool specifications: [TOOLS.md](TOOLS.md).
 
 ---
 
+### 4.6 What M3 implements
+
+The tick graph runs end to end with fake models ([ADR 0028](adr/0028-tick-graph-step-contract-and-fake-models.md)).
+
+- Observe skips Triage when the gap is below `TRIAGE_GAP_BPS` and no key or code hash changed. The tick ends as `quiet` and no model runs.
+- Gate: profit Π is the gap less the pool fee and the margin, in bps. Loss L is `GATE_LOSS_BPS` (500). `min_confidence(Π, L)` gives `p*`.
+- Prove sends one `lean_check` per band and one for the exit loss. The card's proof hash is the single hash, or SHA-256 over the hashes in check order.
+- Guard uses the stricter of the `LIMIT_*` settings and the vault limits. It reads NAV from the vault. A buy band above the inventory limit, or a loss bound above the daily loss limit, ends the tick as `rejected`.
+- Gate ends in Pull when the gap leaves no edge after the pool fee and the margin (the margin rounds up).
+- Prove also checks that the plan token and pool match the card, and that the `exit_loss_bound` receipt is for the plan pool and covers the whole bought position.
+- A plan whose size is above `guardianAbove` is committed to HCS and then scheduled for the guardian. Size is the buy amount plus the sell amount at the rate, rounded up, as in `MercVault.setBands`. The tick ends as `awaiting_guardian`.
+- Not yet: the AI budget check (M4), the Postgres advisory lock for RFQ sessions (M5), post-mortems and Brier in Learn (M5).
+
+---
+
 ## 5. Main flows
 
 ### 5.1 A seller hits the pool

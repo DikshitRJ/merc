@@ -30,6 +30,7 @@ merc-api = { path = "crates/merc-api" }
 rig-core = "0.47.2"
 rig-rmcp = "0.47.2"
 graph-flow = "0.8.1"
+async-trait = "0.1"
 rmcp = "3.12.1"
 
 # Chain

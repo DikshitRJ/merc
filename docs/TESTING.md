@@ -48,14 +48,13 @@ flowchart TB
 - Models: a `FakeLlm` and a `FakeDecisionModel` implement the provider traits with scripted answers. No test calls a paid model.
 - Chain: a `FakeChain` serves recorded mirror-node and `eth_call` responses from `agent/crates/merc-chain/tests/fixtures/`.
 
-Graph tests (`merc-graph/tests/`):
+Graph tests (`merc-graph/tests/tick.rs`, M3 task 3.2). They need Postgres (`DATABASE_URL`) and use `FakeChain`, `FakeLlm`, `FakeDecisionModel` and a fake lean-checker served by axum:
 
 | Test | Proves |
 |---|---|
 | `quiet_tick_skips_models` | triage below threshold → no LLM call, bands unchanged |
 | `big_seller_tick_places_bands` | full path Observe → Execute; HCS commit before execute |
-| `low_confidence_pulls_buy_side` | p below p* → `pull_buy_side`, sell side unchanged |
-| `second_look_runs_once` | p = 0.55 → one second look, then Gate |
+| `second_look_runs_once_and_low_confidence_pulls_buy_side` | p = 0.55 → one second look, then Gate; p below p* → `pull_buy_side`, sell side unchanged |
 | `exploit_label_pulls_now` | top label `exploit_pattern` → pull, no Plan |
 | `lean_fail_retries_then_stops` | 3 failed proofs → no execute, failure on HCS ops topic |
 | `guard_rejects_unreceipted_number` | a plan number without a receipt is rejected |
@@ -64,6 +63,20 @@ Graph tests (`merc-graph/tests/`):
 | `rfq_session_respects_lock` | tick and RFQ never execute at the same time |
 | `rfq_quote_matches_card` | signed quote price ≤ bound ≤ r_min − m |
 | `prompt_reload_keeps_old_on_error` | bad prompt file → old prompts stay, error logged |
+| `resumed_execute_does_not_send_twice` | a resumed Execute reuses the stored HCS message and confirmed action, so nothing is sent twice |
+| `locked_tools_are_built_only_in_execute` | only `execute.rs` builds `LockedTools` |
+
+Not written yet: `budget_survival_skips_llm` and `prompt_reload_keeps_old_on_error` wait for M4. The RFQ tests wait for M5.
+
+OpenSpec scenarios of `m3-tick-graph`, task 3.2:
+
+| Scenario | Test |
+|---|---|
+| tick-graph / Receipts for every number / Unreceipted number | `guard_rejects_unreceipted_number` |
+| tick-graph / Commit before execute / Big seller tick | `big_seller_tick_places_bands` |
+| tick-graph / Locked tools / Locked tool in scopes | `merc-tools` `scopes::tests::locked_tool_in_scopes_fails_to_load`, `locked_tools_are_built_only_in_execute` |
+| tick-graph / Quiet tick / Quiet market | `quiet_tick_skips_models` |
+| vault-deployment scenarios | task 3.3 (contracts), not this task |
 
 ### Commands
 
