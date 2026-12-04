@@ -373,10 +373,12 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-models/`**
 
+- `agent/crates/merc-models/AGENTS.md`
 - `agent/crates/merc-models/Cargo.toml`
 
 **`agent/crates/merc-models/src/`**
 
+- `agent/crates/merc-models/src/embed.rs`
 - `agent/crates/merc-models/src/lib.rs`
 
 **`agent/crates/merc-store/`**
@@ -408,11 +410,28 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-tools/`**
 
+- `agent/crates/merc-tools/AGENTS.md`
 - `agent/crates/merc-tools/Cargo.toml`
 
 **`agent/crates/merc-tools/src/`**
 
+- `agent/crates/merc-tools/src/canonical.rs`
+- `agent/crates/merc-tools/src/catalog.rs`
+- `agent/crates/merc-tools/src/compute.rs`
+- `agent/crates/merc-tools/src/error.rs`
+- `agent/crates/merc-tools/src/guard.rs`
+- `agent/crates/merc-tools/src/learn.rs`
 - `agent/crates/merc-tools/src/lib.rs`
+- `agent/crates/merc-tools/src/locked.rs`
+- `agent/crates/merc-tools/src/num.rs`
+- `agent/crates/merc-tools/src/prove.rs`
+- `agent/crates/merc-tools/src/read.rs`
+- `agent/crates/merc-tools/src/scopes.rs`
+- `agent/crates/merc-tools/src/session.rs`
+
+**`agent/crates/merc-tools/tests/`**
+
+- `agent/crates/merc-tools/tests/tools.rs`
 
 **`agent/crates/merc/src/`**
 
