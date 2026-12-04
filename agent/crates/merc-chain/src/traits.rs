@@ -1,0 +1,241 @@
+//! The chain traits. Generic code uses them; the fake and real clients implement them.
+//!
+//! Each method returns a `Send` future so callers can run it on tokio.
+//!
+//! Imports: `merc-domain` units, [`crate::types`], [`ChainError`].
+//! Exports: [`VaultReader`], [`VaultWriter`], [`QuoteSigner`], [`HcsPublisher`],
+//! [`MirrorReader`].
+
+use std::future::Future;
+
+use chrono::{DateTime, Utc};
+use merc_domain::{Amount, EvmAddress, Hash32, Price};
+
+use crate::ChainError;
+use crate::types::{
+    AccountInfo, AccountTx, BandArgs, ContractInfo, ContractLog, HcsReceipt, QuoteArgs, TokenInfo,
+    TxRef, VaultLimits,
+};
+
+/// Read-only vault calls (`eth_call`).
+pub trait VaultReader: Send + Sync {
+    /// The recorded redemption value of `token`, 1e8, rounded down.
+    fn rate_of(&self, token: &EvmAddress)
+    -> impl Future<Output = Result<Price, ChainError>> + Send;
+
+    /// The current on-chain limits.
+    fn limits(&self) -> impl Future<Output = Result<VaultLimits, ChainError>> + Send;
+}
+
+/// Vault calls that change state. Only the locked tools in `merc-tools` call these.
+pub trait VaultWriter: Send + Sync {
+    /// `MercVault.setBands(token, buy, sell, proofHash)`.
+    fn set_bands(
+        &self,
+        token: &EvmAddress,
+        buy: BandArgs,
+        sell: BandArgs,
+        proof_hash: Hash32,
+    ) -> impl Future<Output = Result<TxRef, ChainError>> + Send;
+
+    /// `MercVault.pullBuySide(token)`.
+    fn pull_buy_side(
+        &self,
+        token: &EvmAddress,
+    ) -> impl Future<Output = Result<TxRef, ChainError>> + Send;
+
+    /// `MercVault.redeem(token, amount)`.
+    fn redeem(
+        &self,
+        token: &EvmAddress,
+        amount: Amount,
+    ) -> impl Future<Output = Result<TxRef, ChainError>> + Send;
+
+    /// `MercVault.mintAtValue(token, underlyingAmount)`.
+    fn mint_at_value(
+        &self,
+        token: &EvmAddress,
+        underlying: Amount,
+    ) -> impl Future<Output = Result<TxRef, ChainError>> + Send;
+
+    /// `MercVault.heartbeat()`.
+    fn heartbeat(&self) -> impl Future<Output = Result<TxRef, ChainError>> + Send;
+
+    /// `MercVault.watchdog()`.
+    fn watchdog(&self) -> impl Future<Output = Result<TxRef, ChainError>> + Send;
+}
+
+/// Signs RFQ quotes with the agent key (EIP-712, domain `MercVault` version `1`).
+pub trait QuoteSigner: Send + Sync {
+    /// Returns the 65-byte signature of the quote digest for `vault` on `chain_id`.
+    fn sign_quote(
+        &self,
+        quote: &QuoteArgs,
+        vault: &EvmAddress,
+        chain_id: u64,
+    ) -> impl Future<Output = Result<Vec<u8>, ChainError>> + Send;
+}
+
+/// Submits messages to HCS topics and waits for consensus.
+pub trait HcsPublisher: Send + Sync {
+    /// Submits `message` to `topic` and returns once it reached consensus.
+    fn submit(
+        &self,
+        topic: &str,
+        message: Vec<u8>,
+    ) -> impl Future<Output = Result<HcsReceipt, ChainError>> + Send;
+}
+
+/// Mirror node reads.
+pub trait MirrorReader: Send + Sync {
+    /// Token keys, supply and pause state.
+    fn token_info(
+        &self,
+        token_id: &str,
+    ) -> impl Future<Output = Result<TokenInfo, ChainError>> + Send;
+
+    /// Account data.
+    fn account_info(
+        &self,
+        account: &str,
+    ) -> impl Future<Output = Result<AccountInfo, ChainError>> + Send;
+
+    /// The first page of an account's transactions, newest first.
+    fn account_transactions(
+        &self,
+        account: &str,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<AccountTx>, ChainError>> + Send;
+
+    /// Contract data with the bytecode hash.
+    fn contract_info(
+        &self,
+        contract: &str,
+    ) -> impl Future<Output = Result<ContractInfo, ChainError>> + Send;
+
+    /// Logs of a contract since `since`, oldest first.
+    fn contract_logs(
+        &self,
+        contract: &str,
+        since: DateTime<Utc>,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<ContractLog>, ChainError>> + Send;
+}
+
+/// Shared references delegate, so one client can serve several roles.
+impl<T: VaultReader + ?Sized> VaultReader for &T {
+    fn rate_of(
+        &self,
+        token: &EvmAddress,
+    ) -> impl Future<Output = Result<Price, ChainError>> + Send {
+        (**self).rate_of(token)
+    }
+
+    fn limits(&self) -> impl Future<Output = Result<VaultLimits, ChainError>> + Send {
+        (**self).limits()
+    }
+}
+
+impl<T: VaultWriter + ?Sized> VaultWriter for &T {
+    fn set_bands(
+        &self,
+        token: &EvmAddress,
+        buy_band: BandArgs,
+        sell_band: BandArgs,
+        proof_hash: Hash32,
+    ) -> impl Future<Output = Result<TxRef, ChainError>> + Send {
+        (**self).set_bands(token, buy_band, sell_band, proof_hash)
+    }
+
+    fn pull_buy_side(
+        &self,
+        token: &EvmAddress,
+    ) -> impl Future<Output = Result<TxRef, ChainError>> + Send {
+        (**self).pull_buy_side(token)
+    }
+
+    fn redeem(
+        &self,
+        token: &EvmAddress,
+        amount: Amount,
+    ) -> impl Future<Output = Result<TxRef, ChainError>> + Send {
+        (**self).redeem(token, amount)
+    }
+
+    fn mint_at_value(
+        &self,
+        token: &EvmAddress,
+        underlying: Amount,
+    ) -> impl Future<Output = Result<TxRef, ChainError>> + Send {
+        (**self).mint_at_value(token, underlying)
+    }
+
+    fn heartbeat(&self) -> impl Future<Output = Result<TxRef, ChainError>> + Send {
+        (**self).heartbeat()
+    }
+
+    fn watchdog(&self) -> impl Future<Output = Result<TxRef, ChainError>> + Send {
+        (**self).watchdog()
+    }
+}
+
+impl<T: QuoteSigner + ?Sized> QuoteSigner for &T {
+    fn sign_quote(
+        &self,
+        quote: &QuoteArgs,
+        vault: &EvmAddress,
+        chain_id: u64,
+    ) -> impl Future<Output = Result<Vec<u8>, ChainError>> + Send {
+        (**self).sign_quote(quote, vault, chain_id)
+    }
+}
+
+impl<T: HcsPublisher + ?Sized> HcsPublisher for &T {
+    fn submit(
+        &self,
+        topic: &str,
+        message: Vec<u8>,
+    ) -> impl Future<Output = Result<HcsReceipt, ChainError>> + Send {
+        (**self).submit(topic, message)
+    }
+}
+
+impl<T: MirrorReader + ?Sized> MirrorReader for &T {
+    fn token_info(
+        &self,
+        token_id: &str,
+    ) -> impl Future<Output = Result<TokenInfo, ChainError>> + Send {
+        (**self).token_info(token_id)
+    }
+
+    fn account_info(
+        &self,
+        account: &str,
+    ) -> impl Future<Output = Result<AccountInfo, ChainError>> + Send {
+        (**self).account_info(account)
+    }
+
+    fn account_transactions(
+        &self,
+        account: &str,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<AccountTx>, ChainError>> + Send {
+        (**self).account_transactions(account, limit)
+    }
+
+    fn contract_info(
+        &self,
+        contract: &str,
+    ) -> impl Future<Output = Result<ContractInfo, ChainError>> + Send {
+        (**self).contract_info(contract)
+    }
+
+    fn contract_logs(
+        &self,
+        contract: &str,
+        since: DateTime<Utc>,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<ContractLog>, ChainError>> + Send {
+        (**self).contract_logs(contract, since, limit)
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "logs": [
+    {
+      "address": "0x000000000000000000000000000000000000138d",
+      "contract_id": "0.0.5005",
+      "transaction_hash": "0xabababababababababababababababababababababababababababababababab",
+      "timestamp": "1733299999.000000001",
+      "topics": [
+        "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "0x000000000000000000000000cbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcb"
+      ],
+      "data": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "index": 0
+    }
+  ],
+  "links": {
+    "next": null
+  }
+}

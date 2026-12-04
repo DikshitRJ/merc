@@ -279,11 +279,34 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-chain/`**
 
+- `agent/crates/merc-chain/AGENTS.md`
 - `agent/crates/merc-chain/Cargo.toml`
+- `agent/crates/merc-chain/build.rs`
 
 **`agent/crates/merc-chain/src/`**
 
+- `agent/crates/merc-chain/src/error.rs`
+- `agent/crates/merc-chain/src/fake.rs`
+- `agent/crates/merc-chain/src/hcs.rs`
 - `agent/crates/merc-chain/src/lib.rs`
+- `agent/crates/merc-chain/src/mirror.rs`
+- `agent/crates/merc-chain/src/net.rs`
+- `agent/crates/merc-chain/src/traits.rs`
+- `agent/crates/merc-chain/src/types.rs`
+- `agent/crates/merc-chain/src/vault.rs`
+
+**`agent/crates/merc-chain/tests/`**
+
+- `agent/crates/merc-chain/tests/mirror.rs`
+- `agent/crates/merc-chain/tests/vault.rs`
+
+**`agent/crates/merc-chain/tests/fixtures/mirror/`**
+
+- `agent/crates/merc-chain/tests/fixtures/mirror/account.json`
+- `agent/crates/merc-chain/tests/fixtures/mirror/contract.json`
+- `agent/crates/merc-chain/tests/fixtures/mirror/logs.json`
+- `agent/crates/merc-chain/tests/fixtures/mirror/token.json`
+- `agent/crates/merc-chain/tests/fixtures/mirror/transactions.json`
 
 **`agent/crates/merc-domain/`**
 

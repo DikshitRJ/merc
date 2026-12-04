@@ -4630,6 +4630,7 @@ name = "merc-chain"
 version = "0.1.0"
 dependencies = [
  "alloy",
+ "axum 0.8.9",
  "chrono",
  "erc8004",
  "hiero-sdk",
@@ -4637,6 +4638,7 @@ dependencies = [
  "reqwest 0.13.5",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -4719,6 +4721,8 @@ dependencies = [
 name = "merc-tools"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
+ "chrono",
  "merc-chain",
  "merc-domain",
  "merc-math",
@@ -4729,6 +4733,8 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "sqlx 0.9.1",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
