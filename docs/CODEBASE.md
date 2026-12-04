@@ -387,6 +387,8 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 **`proofs/Merc/`**
 
 - `proofs/Merc/BuyFill.lean`
+- `proofs/Merc/ExitLoss.lean`
+- `proofs/Merc/Rfq.lean`
 - `proofs/Merc/SellFill.lean`
 - `proofs/Merc/Units.lean`
 

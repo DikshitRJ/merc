@@ -74,7 +74,16 @@ theorem buy_fill_profitable (q cost R rmin b m : Nat)
 end Merc
 ```
 
-- RFQ: the same theorem with `b` = the quoted price. The contract also checks `price ≤ bound` and `bound + minMargin ≤ rate`.
+- RFQ: the same theorem with `b` = the quoted price. The contract also checks `price ≤ bound` and `bound + minMargin ≤ rate`. `Merc/Rfq.lean` states it with both checks as hypotheses:
+
+```lean
+theorem rfq_fill_profitable (q cost R rmin price bound m : Nat)
+    (hcost : cost ≤ price * q)
+    (hR : rmin ≤ R)
+    (hprice : price ≤ bound)
+    (hgap : bound + m ≤ rmin) :
+    cost + m * q ≤ R * q
+```
 - Lemma names in core Lean change between versions. If a name breaks on a toolchain bump, fix the proof; never weaken the statement.
 
 ### Theorem 1s, sell side (no assumption needed)
@@ -103,6 +112,23 @@ and the instance check:
 value · s_bps + c · 10000 ≤ L_max · 10000
 ```
 
+In Lean (`Merc/ExitLoss.lean`), with `BPS = 10000`:
+
+```lean
+theorem exit_loss_bounded (value proceeds fees s c : Nat)
+    (hexit : value * (BPS - s) ≤ proceeds * BPS)
+    (hfee : fees ≤ c) :
+    (value + fees) * BPS ≤ proceeds * BPS + value * s + c * BPS
+
+theorem exit_loss_le_max (value proceeds fees s c lmax : Nat)
+    (hexit : value * (BPS - s) ≤ proceeds * BPS)
+    (hfee : fees ≤ c)
+    (hloss : value * s + c * BPS ≤ lmax * BPS) :
+    (value + fees) * BPS ≤ proceeds * BPS + lmax * BPS
+```
+
+- `exit_loss_le_max` adds the instance check `hloss`. The `exit` template proves `hloss` with `decide`.
+- `BPS - s` is truncated subtraction. For `s > BPS` the hypothesis is trivially true and the theorem still holds.
 - `value` is the position cost (Q_max in the abstract), `s` comes from `exit_loss_bound` (worst slippage within the watchdog interval), `c` is the fixed USD fee of the exit converted at a stated HBAR price.
 - "Exit fires" is a hypothesis, not proven. Hedera's native schedules make it hold in practice (see [IDEA.md §27](IDEA.md#27-why-hedera)).
 
