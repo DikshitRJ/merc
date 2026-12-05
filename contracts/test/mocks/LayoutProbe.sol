@@ -50,6 +50,7 @@ contract LayoutProbe {
         s.sauceToken = address(0x56);
         s.settleDeadline = 57;
         s.queueHead = 58;
+        s.entryShares[holder] = 59;
     }
 
     /// Sets the two packed stop flags, so a test can tell them apart.

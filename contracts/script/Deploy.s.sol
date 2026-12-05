@@ -14,8 +14,8 @@ import {IMercVault} from "src/interfaces/IMercVault.sol";
 /// proxy, and calls `initialize` in the same transaction as the proxy.
 /// @dev Usage (testnet, guardian or deployer key):
 /// `forge script script/Deploy.s.sol --rpc-url hedera_testnet --account deployer --broadcast`.
-/// Forge deploys the three external adapter libraries (StaderAdapter, InfinityPoolAdapter,
-/// SaucerV2Adapter) first and links them into the implementation. Settings come from the
+/// Forge deploys the four external libraries (StaderAdapter, InfinityPoolAdapter,
+/// SaucerV2Adapter, Pooling) first and links them into the implementation. Settings come from the
 /// deploy/.env names listed in docs/contracts/MercVault.md section 9.
 contract Deploy is MercScript {
     /// @notice Everything `initialize` needs.

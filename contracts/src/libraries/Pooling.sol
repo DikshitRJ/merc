@@ -36,6 +36,12 @@ library Pooling {
     /// @notice Gas given to the HBAR transfer of one payout, so a holder contract cannot stall
     /// the queue.
     uint256 public constant PAYOUT_GAS = 50_000;
+    /// @notice Shares of the first deposit that the vault keeps for good. They keep the supply
+    /// above zero, so a donation cannot inflate the share price of a near-empty pool and retained
+    /// fees cannot be claimed through a deposit into an empty pool. 0.01 mHBAR.
+    uint256 public constant DEAD_SHARES = 1e6;
+    /// @notice Smallest first deposit, tinybars: 1 HBAR.
+    uint256 public constant MIN_FIRST_DEPOSIT = 1e8;
     /// @notice Most requests one settle pays.
     uint256 public constant MAX_PAYOUTS = 20;
     /// @notice Window of the SAUCE price average, in seconds.
@@ -124,11 +130,13 @@ library Pooling {
     /// @notice Mints shares for `value` tinybars that the vault already received.
     /// @dev Checks, in order: vault live, amount above zero, share token exists, KYC on mHBAR,
     /// NAV readable, shares above zero, deposit cap. The depositor's value after the deposit,
-    /// `(supply * price) + deposit`, may not exceed `depositCap`. Then it mints to the vault
-    /// (treasury), sends the shares to the depositor and records the weighted entry price.
+    /// `(supply * price) + deposit`, may not exceed `depositCap`. The first deposit must be at
+    /// least `MIN_FIRST_DEPOSIT`, and `DEAD_SHARES` of it stay in the vault for good. Then it
+    /// mints to the vault (treasury), sends the shares to the depositor and records the weighted
+    /// entry price over the shares that the depositor bought.
     /// @param depositor The depositor.
     /// @param value The deposit, tinybars.
-    /// @return shares mHBAR minted.
+    /// @return shares mHBAR sent to the depositor.
     function deposit(
         address depositor,
         uint256 value
@@ -148,15 +156,23 @@ library Pooling {
         if (supply != 0 && navBefore == 0) revert IMercVault.DepositNotAllowed(depositor);
         uint256 price = Nav.sharePrice(navBefore, supply);
         shares = Nav.sharesFor(value, navBefore, supply);
+        uint256 minted = shares;
+        if (supply == 0) {
+            if (value < MIN_FIRST_DEPOSIT) revert IMercVault.DepositTooSmall(MIN_FIRST_DEPOSIT);
+            shares -= DEAD_SHARES;
+        }
         if (shares == 0) revert IMercVault.ZeroAmount();
         uint256 outside = FixedPoint.mulDivUp(supply, price, FixedPoint.PRICE_SCALE) + value;
         if (outside > s.limits.depositCap) revert IMercVault.DepositNotAllowed(depositor);
 
-        uint256 held = IERC20(token).balanceOf(depositor) + s.lockedShares[depositor];
-        s.entryPrice[depositor] = Nav.blendEntry(held, s.entryPrice[depositor], shares, price);
+        // The entry price covers only shares that the holder bought here. Shares that arrive by
+        // HTS transfer carry no entry price (see `_payQueue`).
+        s.entryPrice[depositor] =
+            Nav.blendEntry(s.entryShares[depositor], s.entryPrice[depositor], shares, price);
+        s.entryShares[depositor] += shares;
         // The loss basis grows with the deposit; the first deposit starts it.
         s.dayStartNav = s.dayStartNav == 0 ? v.nav : s.dayStartNav + value;
-        HederaTokens.mint(token, shares);
+        HederaTokens.mint(token, minted);
         IERC20(token).safeTransfer(depositor, shares);
         _scheduleSettle(s);
         emit IMercVault.Deposited(depositor, value, shares, price);
@@ -462,7 +478,10 @@ library Pooling {
             s.dayStartNav = v.nav;
             emit IMercVault.Settled(day, v.nav, Nav.sharePrice(v.nav, supply), fees);
             uint256 floor = s.limits.windDownFloor;
-            if (floor != 0 && v.nav < floor) _windDown(s, 2);
+            if (floor != 0 && v.nav < floor) {
+                _windDown(s, 2);
+                v = _valuation(s); // the snapshot shows the vault after the wind-down
+            }
         }
         _emitSnapshot(s, v);
         bool queueEmpty = s.queueHead >= s.withdrawQueue.length;
@@ -521,8 +540,12 @@ library Pooling {
     }
 
     /// @notice Pays queued requests in order until the batch limit or the vault's HBAR runs out.
-    /// @dev State changes come before each transfer. Returns the shares to burn; shares of a
-    /// refused payout go back to the holder and are not burned.
+    /// @dev State changes come before each transfer. Returns the shares to burn. The entry price
+    /// applies only to the holder's `entryShares` (shares bought by deposit); the rest of the
+    /// request pays the fee from 1.00, so shares moved in by HTS transfer cannot borrow a higher
+    /// entry price. If the holder refuses HBAR, the shares go back to the holder. If that fails
+    /// too (for example the holder lost KYC), the request joins the end of the queue and its
+    /// shares stay locked, so it is tried again at a later settle.
     /// @param s Storage.
     /// @param price Share price for this settle, 1e8.
     /// @return burned Shares to burn.
@@ -536,25 +559,45 @@ library Pooling {
         uint256 feeBps = s.limits.performanceFeeBps;
         for (; head < end; ++head) {
             S.WithdrawRequest memory r = s.withdrawQueue[head];
-            (uint256 gross, uint256 fee) =
-                Nav.payout(r.shares, price, s.entryPrice[r.holder], feeBps);
+            uint256 basis = s.entryShares[r.holder];
+            if (basis > r.shares) basis = r.shares;
+            (uint256 gross, uint256 fee) = Nav.payout(basis, price, s.entryPrice[r.holder], feeBps);
+            (uint256 gross2, uint256 fee2) = Nav.payout(r.shares - basis, price, 0, feeBps);
+            gross += gross2;
+            fee += fee2;
             uint256 out = gross - fee;
             if (out > address(this).balance) break;
             delete s.withdrawQueue[head];
             s.lockedShares[r.holder] -= r.shares;
+            s.entryShares[r.holder] -= basis;
             (bool sent,) = r.holder.call{value: out, gas: PAYOUT_GAS}("");
             if (sent) {
                 burned += r.shares;
                 emit IMercVault.WithdrawPaid(r.holder, head + 1, out, fee);
-            } else {
-                // The holder refused HBAR: return the shares, best effort. If that fails too, the
-                // shares stay locked in the vault for the holder and are not burned.
-                (bool back,) =
-                    s.shareToken.call(abi.encodeCall(IERC20.transfer, (r.holder, r.shares)));
-                if (!back) s.lockedShares[r.holder] += r.shares;
+                continue;
+            }
+            // The holder refused HBAR: the shares and their entry price go back to the holder.
+            s.entryShares[r.holder] += basis;
+            if (!_returnShares(s.shareToken, r.holder, r.shares)) {
+                s.lockedShares[r.holder] += r.shares;
+                s.withdrawQueue.push(r);
             }
         }
         s.queueHead = head;
+    }
+
+    /// @notice Sends shares back to a holder. Never reverts.
+    /// @param token The share token.
+    /// @param to The holder.
+    /// @param shares Amount.
+    /// @return True only if the token call succeeded and returned `true`.
+    function _returnShares(
+        address token,
+        address to,
+        uint256 shares
+    ) private returns (bool) {
+        (bool ok, bytes memory ret) = token.call(abi.encodeCall(IERC20.transfer, (to, shares)));
+        return ok && ret.length >= 32 && abi.decode(ret, (bool));
     }
 
     /// @notice Schedules the next settle unless one is pending. A failure emits
@@ -643,8 +686,10 @@ library Pooling {
         uint256 amount = IERC20(token).balanceOf(address(this));
         if (amount == 0 || cfg.underlying == address(0)) return;
         if (cfg.instantRedeem) {
+            uint256 before = IERC20(cfg.underlying).balanceOf(address(this));
             try InfinityPoolAdapter.leave(cfg.stakingTarget, token, amount) {
-                emit IMercVault.Redeemed(token, amount, 0, 0);
+                uint256 out = IERC20(cfg.underlying).balanceOf(address(this)) - before;
+                emit IMercVault.Redeemed(token, amount, 0, out);
             } catch {}
             return;
         }
@@ -656,12 +701,13 @@ library Pooling {
         s.withdrawalCount = SafeCast.toUint64(id);
         s.pendingTokens[token] += amount;
         uint64 readyAt = SafeCast.toUint64(block.timestamp + WITHDRAW_DELAY);
-        (, address schedule,) = HederaSchedule.trySchedule(
+        (int64 rc, address schedule,) = HederaSchedule.trySchedule(
             address(this),
             uint256(readyAt) + WITHDRAW_BUFFER,
             COMPLETE_GAS,
             abi.encodeCall(IMercVault.completeWithdrawal, (id))
         );
+        if (rc != HederaSchedule.SUCCESS) emit IMercVault.SystemCallFailed(HederaSchedule.HSS, rc);
         s.withdrawals[id] = IMercVault.Withdrawal(token, amount, readyAt, schedule, false);
         emit IMercVault.Redeemed(token, amount, id, 0);
     }

@@ -70,6 +70,8 @@ library MercVaultStorage {
     /// @param sauceToken The SAUCE token that `saucePool` prices (M6, appended).
     /// @param settleDeadline Second of the pending scheduled settle (M6, appended).
     /// @param queueHead Index of the first unpaid request in `withdrawQueue` (M6, appended).
+    /// @param entryShares Shares each holder bought by deposit and still holds. `entryPrice` covers
+    /// only these (appended after M6 review).
     struct Layout {
         IMercVault.Limits limits;
         mapping(address token => IMercVault.TokenConfig) tokens;
@@ -102,6 +104,7 @@ library MercVaultStorage {
         address sauceToken;
         uint64 settleDeadline;
         uint256 queueHead;
+        mapping(address holder => uint256) entryShares;
     }
 
     /// @notice The storage pointer.

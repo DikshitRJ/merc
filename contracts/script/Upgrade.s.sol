@@ -11,13 +11,13 @@ import {MercVault} from "src/MercVault.sol";
 
 /// @title Upgrade
 /// @author Merc
-/// @notice Checks the new MercVault code for upgrade safety, deploys it with its linked adapter
-/// libraries, and upgrades the proxy as the guardian.
+/// @notice Checks the new MercVault code for upgrade safety, deploys it with its linked
+/// libraries (the three adapters and Pooling), and upgrades the proxy as the guardian.
 /// @dev Usage (needs the human's go-ahead on mainnet):
 /// `forge script script/Upgrade.s.sol --rpc-url hedera_testnet --account guardian
 /// --sender $GUARDIAN_EVM_ADDRESS --broadcast`.
 /// The OpenZeppelin check (the upgrades-core npm package through ffi) allows the linked
-/// adapter libraries (`external-library-linking`): they hold no state and run by DELEGATECALL
+/// libraries (`external-library-linking`): they hold no state and run by DELEGATECALL
 /// only for MercVault. The check cannot see the ERC-7201 layout in `MercVaultStorage`, so
 /// `test/unit/MercVault.Upgrade.t.sol` pins every field to its slot. Run the tests first.
 contract Upgrade is MercScript {

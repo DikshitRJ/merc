@@ -176,7 +176,7 @@ Bit 6 is also set when NAV cannot be read. Bit 7 needs a loss basis, which the f
 
 - `createShareToken`: guardian only, once. Send HBAR for the HTS creation fee. `kycKey` is the compressed ECDSA public key (33 bytes) of the guardian. Emits `ShareTokenCreated`. Reverts with `ShareTokenExists` or `SystemCallReverted`.
 - `setSauceOracle`: sets the SAUCE/WHBAR pool for the SAUCE price in NAV. The 30 minute tick average must be readable. Emits `SauceOracleSet`. Reverts with `NavUnavailable`.
-- `deposit` sends no argument: the HBAR is `msg.value` (tinybars). It reverts with `ShareTokenNotCreated`, `VaultStopped`, `ZeroAmount`, `DepositNotAllowed` (no KYC on mHBAR, or the cap), `NavUnavailable`. Emits `Deposited`.
+- `deposit` sends no argument: the HBAR is `msg.value` (tinybars). It reverts with `ShareTokenNotCreated`, `VaultStopped`, `ZeroAmount`, `DepositTooSmall` (first deposit below 1 HBAR), `DepositNotAllowed` (no KYC on mHBAR, or the cap), `NavUnavailable`. Emits `Deposited`.
 - `requestWithdraw` locks mHBAR in the vault. The holder approves the vault first. The request id is its queue index plus one. It works after a stop and during wind-down. Payment comes at the next `settle` (`WithdrawPaid`).
 - `nav` and `sharePrice` revert with `NavUnavailable` when a rate, a position or the SAUCE price cannot be read.
 
@@ -255,6 +255,7 @@ Inherited from OpenZeppelin (standard selectors): `hasRole`, `grantRole`, `revok
 | `ShareTokenNotCreated()` | `0x6e01093d` | the guardian has not created mHBAR yet |
 | `ShareTokenExists(address token)` | `0xffbef966` | mHBAR exists already |
 | `NavUnavailable()` | `0x27053676` | a rate, a position or the SAUCE price cannot be read |
+| `DepositTooSmall(uint256 minimum)` | `0xef36cff9` | the first deposit is below the minimum |
 | `ZeroAmount()` | `0x1f2a2005` | amount is zero |
 | `InvariantsBroken(uint256 reasons)` | `0xc046b8ee` | a watchdog check fails, so buying cannot resume |
 | `SystemCallReverted(address target, int64 responseCode)` | `0x950e52d0` | HTS (0x167) or schedule service (0x16b) returned an error |

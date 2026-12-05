@@ -320,6 +320,10 @@ interface IMercVault {
     /// @param depositor The depositor.
     error DepositNotAllowed(address depositor);
 
+    /// @notice The first deposit is below the minimum.
+    /// @param minimum The smallest first deposit, tinybars.
+    error DepositTooSmall(uint256 minimum);
+
     /// @notice The vault is stopped or winding down.
     error VaultStopped();
 

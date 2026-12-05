@@ -29,10 +29,11 @@ import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 /// @dev UUPS proxy with ERC-7201 storage (`MercVaultStorage`). Protocol calls go through linked
 /// adapter libraries; Hedera system calls go through `HederaTokens` and `HederaSchedule`.
 /// This version holds the M1 and M5 scope: roles, limits, token config, quoting, safety, RFQ
-/// settlement and hedging. Pooling and books (M6) revert with `NotImplemented`. The inventory
-/// and daily loss checks (watchdog bits 6 and 7, and the same limits in `fillQuote`) need NAV
-/// and arrive with M6. Until then the size checks count a quote or band in underlying base
-/// units, which is exact for HBAR-based tokens only.
+/// settlement and hedging, and the M6 pool: mHBAR deposits, the withdraw queue, NAV, the daily
+/// settle, the snapshot and the wind-down (in the linked `Pooling` library). The inventory and
+/// daily loss checks (watchdog bits 6 and 7, and the same limits in `fillQuote`) use NAV. The
+/// size checks count a quote or band in underlying base units, which is exact for HBAR-based
+/// tokens only.
 /// @custom:security-contact security@merc.invalid
 contract MercVault is
     IMercVault,
@@ -58,9 +59,9 @@ contract MercVault is
     uint256 public constant REASON_POOL_DISCOUNT = Pooling.REASON_POOL_DISCOUNT;
     /// @notice Watchdog bit: no heartbeat for more than `heartbeatTimeout`.
     uint256 public constant REASON_HEARTBEAT_STALE = Pooling.REASON_HEARTBEAT_STALE;
-    /// @notice Watchdog bit: inventory above `inventoryNavBps` of NAV (checked from M6).
+    /// @notice Watchdog bit: inventory above `inventoryNavBps` of NAV.
     uint256 public constant REASON_INVENTORY = Pooling.REASON_INVENTORY;
-    /// @notice Watchdog bit: daily loss above `dailyLossBps` (checked from M6).
+    /// @notice Watchdog bit: daily loss above `dailyLossBps`.
     uint256 public constant REASON_DAILY_LOSS = Pooling.REASON_DAILY_LOSS;
 
     /// @notice Gas limit of the scheduled watchdog run.
@@ -210,7 +211,7 @@ contract MercVault is
     /// amount above zero, `price <= bound`, token enabled and not paused, `bound + minMargin <=
     /// rate`, signer has `AGENT_ROLE`, size within `guardianAbove`. Then it marks the nonce, pulls
     /// the token and pays `amount * price / 1e8`, rounded down: native HBAR for HBARX, SAUCE for
-    /// xSAUCE. The inventory and daily loss limits need NAV and arrive with M6.
+    /// xSAUCE. The inventory and daily loss limits are checked against NAV before the fill.
     function fillQuote(
         Quote calldata quote,
         bytes calldata signature
@@ -357,7 +358,7 @@ contract MercVault is
     //////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IMercVault
-    /// @dev Checks bits 0 to 5 (bits 6 and 7 need NAV, M6). A rate that cannot be read counts as
+    /// @dev Checks bits 0 to 7 (bits 6 and 7 come from NAV). A rate that cannot be read counts as
     /// a fall, and a pool that cannot be read counts as a discount. After the checks it records
     /// the current R and rho. A run is scheduled when none is pending and the vault is live. If
     /// scheduling fails, the watchdog emits `SystemCallFailed` and still returns, so a pull is

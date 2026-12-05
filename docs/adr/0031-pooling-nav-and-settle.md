@@ -17,7 +17,7 @@
 - NAV that cannot be read reverts `deposit`, `nav` and `fillQuote`, and sets watchdog bit 6.
 - The guardian holds the mHBAR KYC key. The vault reads KYC with HTS `isKyc` in `deposit`. The first deposit mints 1:1. The deposit cap is on `supply × price`, and a cap of 0 blocks deposits.
 - `requestWithdraw` moves shares into the vault. The queue is paid in order at one price per settle, 20 requests at most. A request waits when the vault has too little HBAR.
-- Entry price is the weighted average of the prices paid. Fee = fee bps × gain above entry.
+- Entry price is the weighted average of the prices paid. Fee = fee bps × gain above entry. ([ADR 0032](0032-dead-shares-and-entry-shares.md) limits it to shares bought by deposit and keeps dead shares in the first deposit.)
 - `settle` is scheduled daily with HSS and also runs by hand. A wind-down removes bands, redeems inventory, and stops deposits. Holders then queue their own exits.
 - The loss basis (`dayStartNav`) starts at the first deposit, grows with deposits, and resets at settle.
 - New storage fields are appended: `lockedShares`, `pendingTokens`, `saucePool`, `sauceToken`, `settleDeadline`, `queueHead`.
