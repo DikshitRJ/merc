@@ -124,14 +124,32 @@ pub fn quote_digest(
     Ok(Hash32(digest.0))
 }
 
-/// Maps an alloy error to [`ChainError::Rpc`], naming a decoded vault error when there is one.
+/// Maps an alloy error to a [`ChainError`].
+///
+/// - A revert is [`ChainError::Reverted`], with the decoded vault error, the `Error(string)`
+///   or `Panic` reason, or the raw revert data. A revert is final, so reads must not retry it.
+/// - An ABI decode failure or an empty answer is [`ChainError::Decode`]. It is final too.
+/// - Anything else is a transport problem: [`ChainError::Rpc`], which reads may retry.
 fn rpc(e: &alloy::contract::Error) -> ChainError {
-    match e.as_decoded_interface_error::<IMercVault::IMercVaultErrors>() {
-        Some(decoded) => ChainError::Reverted {
+    if let Some(decoded) = e.as_decoded_interface_error::<IMercVault::IMercVaultErrors>() {
+        return ChainError::Reverted {
             tx: String::new(),
             reason: format!("{decoded:?}"),
-        },
-        None => ChainError::Rpc(e.to_string()),
+        };
+    }
+    if let Some(data) = e.as_revert_data() {
+        let reason = alloy::sol_types::decode_revert_reason(&data)
+            .unwrap_or_else(|| format!("revert data {data}"));
+        return ChainError::Reverted {
+            tx: String::new(),
+            reason,
+        };
+    }
+    match e {
+        alloy::contract::Error::ZeroData(..) | alloy::contract::Error::AbiError(_) => {
+            ChainError::Decode(e.to_string())
+        }
+        _ => ChainError::Rpc(e.to_string()),
     }
 }
 
@@ -442,6 +460,54 @@ mod tests {
         l.depositCap = U256::from(1_u64);
         l.dailyLossBps = 10_001;
         assert!(VaultLimits::try_from(l).is_err());
+    }
+
+    /// An `eth_call` error that carries `data` as revert data.
+    fn reverted_with(data: &str) -> alloy::contract::Error {
+        use alloy::transports::RpcError;
+        let payload = serde_json::json!({"code": 3, "message": "execution reverted", "data": data});
+        alloy::contract::Error::TransportError(RpcError::ErrorResp(
+            serde_json::from_value(payload).unwrap(),
+        ))
+    }
+
+    // Review #52: a revert outside `IMercVault` is a revert, not a transient RPC error.
+    #[test]
+    fn reverts_outside_the_interface_are_reverts_and_not_transient() {
+        // `FixedPointDivisionByZero()`, which `rateOf` hits when xSAUCE supply is zero.
+        let err = rpc(&reverted_with("0x54489779"));
+        assert!(matches!(err, ChainError::Reverted { .. }), "{err:?}");
+        assert!(!err.is_transient());
+    }
+
+    #[test]
+    fn error_strings_are_decoded_in_the_revert_reason() {
+        use alloy::sol_types::{Revert, SolError};
+        let data = alloy::hex::encode_prefixed(Revert::from("not enough").abi_encode());
+        let err = rpc(&reverted_with(&data));
+        assert!(
+            matches!(&err, ChainError::Reverted { reason, .. } if reason.contains("not enough")),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn decode_failures_are_not_transient() {
+        let err = rpc(&alloy::contract::Error::from(
+            alloy::sol_types::Error::Overrun,
+        ));
+        assert!(matches!(err, ChainError::Decode(_)), "{err:?}");
+        assert!(!err.is_transient());
+    }
+
+    #[test]
+    fn transport_errors_stay_transient_rpc_errors() {
+        use alloy::transports::TransportErrorKind;
+        let err = rpc(&alloy::contract::Error::TransportError(
+            TransportErrorKind::custom_str("connection reset"),
+        ));
+        assert!(matches!(err, ChainError::Rpc(_)), "{err:?}");
+        assert!(err.is_transient());
     }
 
     #[test]
