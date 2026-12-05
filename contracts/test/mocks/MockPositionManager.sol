@@ -3,6 +3,8 @@ pragma solidity 0.8.30;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {INonfungiblePositionManager as Npm} from "src/interfaces/INonfungiblePositionManager.sol";
+import {FixedPoint} from "src/libraries/FixedPoint.sol";
+import {RangeMath} from "src/libraries/RangeMath.sol";
 
 /// @title MockPositionManager
 /// @notice Position manager stand-in. Liquidity equals the amount put in; removal returns it.
@@ -20,10 +22,36 @@ contract MockPositionManager {
     }
 
     mapping(uint256 id => Position) public pos;
+    mapping(uint256 id => uint128) public owed0Of;
+    mapping(uint256 id => uint128) public owed1Of;
     uint256 public nextId;
     bool public failing;
     bool public emptyMints;
     Npm.MintParams internal _lastMint;
+
+    /// Test helper: the position earned fees. Mint the tokens to this contract first.
+    function accrueFees(
+        uint256 id,
+        uint128 owed0,
+        uint128 owed1
+    ) external {
+        owed0Of[id] += owed0;
+        owed1Of[id] += owed1;
+    }
+
+    /// Uniswap v3 `LiquidityAmounts` for a single-sided range, so the vault's position math
+    /// reads back what was put in.
+    function _liquidityFor(
+        Npm.MintParams calldata p
+    ) internal pure returns (uint128) {
+        uint256 a = RangeMath.sqrtPriceAtTick(p.tickLower);
+        uint256 b = RangeMath.sqrtPriceAtTick(p.tickUpper);
+        if (p.amount0Desired > 0) {
+            uint256 mid = FixedPoint.mulDivDown(a, b, 2 ** 96);
+            return uint128(FixedPoint.mulDivDown(p.amount0Desired, mid, b - a));
+        }
+        return uint128(FixedPoint.mulDivDown(p.amount1Desired, 2 ** 96, b - a));
+    }
 
     function setFailing(
         bool f
@@ -54,7 +82,7 @@ contract MockPositionManager {
             IERC20(p.token1).transferFrom(msg.sender, address(this), p.amount1Desired);
         }
         id = ++nextId;
-        liquidity = emptyMints ? 0 : uint128(p.amount0Desired + p.amount1Desired);
+        liquidity = emptyMints ? 0 : _liquidityFor(p);
         pos[id] = Position(
             p.recipient,
             p.token0,
@@ -92,21 +120,20 @@ contract MockPositionManager {
     {
         Position storage p = pos[id];
         require(p.owner != address(0), "no position");
-        return
-            (
-                0,
-                address(0),
-                p.token0,
-                p.token1,
-                0,
-                p.tickLower,
-                p.tickUpper,
-                p.liquidity,
-                0,
-                0,
-                0,
-                0
-            );
+        return (
+            0,
+            address(0),
+            p.token0,
+            p.token1,
+            0,
+            p.tickLower,
+            p.tickUpper,
+            p.liquidity,
+            0,
+            0,
+            owed0Of[id],
+            owed1Of[id]
+        );
     }
 
     function decreaseLiquidity(
@@ -122,10 +149,17 @@ contract MockPositionManager {
         Npm.CollectParams calldata p
     ) external payable returns (uint256 a0, uint256 a1) {
         Position storage q = pos[p.tokenId];
-        require(q.owner == msg.sender && q.liquidity == 0, "collect");
-        (a0, a1) = (q.amount0, q.amount1);
-        q.amount0 = 0;
-        q.amount1 = 0;
+        require(q.owner == msg.sender, "collect");
+        // An open position pays only its fees. A closed one pays what it held, too.
+        (a0, a1) = (owed0Of[p.tokenId], owed1Of[p.tokenId]);
+        owed0Of[p.tokenId] = 0;
+        owed1Of[p.tokenId] = 0;
+        if (q.liquidity == 0) {
+            a0 += q.amount0;
+            a1 += q.amount1;
+            q.amount0 = 0;
+            q.amount1 = 0;
+        }
         if (a0 > 0) IERC20(q.token0).transfer(p.recipient, a0);
         if (a1 > 0) IERC20(q.token1).transfer(p.recipient, a1);
     }
@@ -135,7 +169,9 @@ contract MockPositionManager {
     ) external payable {
         Position storage q = pos[id];
         require(
-            q.owner == msg.sender && q.liquidity == 0 && q.amount0 == 0 && q.amount1 == 0, "burn"
+            q.owner == msg.sender && q.liquidity == 0 && q.amount0 == 0 && q.amount1 == 0
+                && owed0Of[id] == 0 && owed1Of[id] == 0,
+            "burn"
         );
         q.burned = true;
     }

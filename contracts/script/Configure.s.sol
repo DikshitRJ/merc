@@ -13,11 +13,20 @@ import {IMercVault} from "src/interfaces/IMercVault.sol";
 /// @dev Two signers, so run it in two steps:
 /// `forge script script/Configure.s.sol --sig "runGuardian()" --account guardian --broadcast`
 /// then `forge script script/Configure.s.sol --sig "runAgent()" --account agent --broadcast`.
-/// `createShareToken` (mHBAR) is not built yet (M6), so this script skips it. xSAUCE is skipped
-/// while SAUCERSWAP_V2_POOL_XSAUCE_SAUCE is not set: no xSAUCE/SAUCE V2 pool exists on mainnet.
+/// xSAUCE is skipped while SAUCERSWAP_V2_POOL_XSAUCE_SAUCE is not set: no xSAUCE/SAUCE V2 pool
+/// exists on mainnet. Two M6 steps are optional: the SAUCE price oracle runs when
+/// SAUCERSWAP_V2_POOL_SAUCE_WHBAR is set, and `createShareToken` (mHBAR) runs when
+/// GUARDIAN_KYC_PUBLIC_KEY is set and the vault has no share token yet. MHBAR_CREATE_FEE is the
+/// value sent with the creation call, in the unit of the RPC (weibars on the Hedera relay).
 contract Configure is MercScript {
     /// @notice Env name of the xSAUCE/SAUCE V2 pool. Empty skips xSAUCE.
     string internal constant XSAUCE_POOL = "SAUCERSWAP_V2_POOL_XSAUCE_SAUCE";
+    /// @notice Env name of the SAUCE/WHBAR V2 pool for the SAUCE price. Empty skips the oracle.
+    string internal constant SAUCE_POOL = "SAUCERSWAP_V2_POOL_SAUCE_WHBAR";
+    /// @notice Env name of the guardian's compressed public key (hex, 33 bytes), the mHBAR KYC key.
+    string internal constant KYC_KEY = "GUARDIAN_KYC_PUBLIC_KEY";
+    /// @notice Env name of the value sent with `createShareToken`.
+    string internal constant MHBAR_FEE = "MHBAR_CREATE_FEE";
 
     /// @notice Runs both steps. Needs the guardian and the agent keys in one forge run.
     function run() external {
@@ -26,6 +35,7 @@ contract Configure is MercScript {
     }
 
     /// @notice Guardian step: `setTokenConfig` for HBARX, and for xSAUCE when its pool is set.
+    /// Then the SAUCE price oracle and the mHBAR share token, each when its env name is set.
     function runGuardian() public {
         MercVault vault = MercVault(payable(_envHederaAddress("VAULT_ADDRESS")));
         address guardian = _envHederaAddress("GUARDIAN_EVM_ADDRESS");
@@ -39,11 +49,19 @@ contract Configure is MercScript {
         vm.startBroadcast(guardian);
         vault.setTokenConfig(hbarxAddr, hbarx);
         if (withXsauce) vault.setTokenConfig(xsauceAddr, xsauce);
+        address saucePool = _envOptionalHederaAddress(SAUCE_POOL);
+        if (saucePool != address(0)) {
+            vault.setSauceOracle(_envHederaAddress("SAUCE_TOKEN_ID"), saucePool);
+        }
+        bytes memory kycKey = vm.envOr(KYC_KEY, bytes(""));
+        bool createToken = kycKey.length != 0 && vault.shareToken() == address(0);
+        if (createToken) vault.createShareToken{value: vm.envUint(MHBAR_FEE)}(kycKey);
         vm.stopBroadcast();
         if (!withXsauce) {
             console.log("xSAUCE skipped: SAUCERSWAP_V2_POOL_XSAUCE_SAUCE is not set");
         }
-        console.log("mHBAR skipped: createShareToken arrives with M6");
+        if (saucePool == address(0)) console.log("SAUCE oracle skipped: pool is not set");
+        console.log("mHBAR share token:", vault.shareToken());
     }
 
     /// @notice Agent step: the first `heartbeat` starts the dead man's switch, then

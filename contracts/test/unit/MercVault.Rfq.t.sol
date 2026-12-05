@@ -10,7 +10,7 @@ import {VaultTestBase} from "test/utils/VaultTestBase.sol";
 /// @dev The signer is a second agent key that the guardian adds, so the tests can sign with
 /// `vm.sign`. The vault holds native HBAR (tinybars) to pay for HBARX.
 contract MercVaultRfqTest is VaultTestBase {
-    uint256 internal constant HBAR_FUND = 1_000_000e8;
+    uint256 internal constant HBAR_FUND = 5_000_000e8;
     uint256 internal constant AMOUNT = 25_000e8;
     uint128 internal constant PRICE = 128_000_000;
     uint128 internal constant BOUND = 129_000_000; // RATE - minMargin
@@ -251,8 +251,47 @@ contract MercVaultRfqTest is VaultTestBase {
         vault.fillQuote(q, sig);
     }
 
+    function test_fillQuote_revertsWhenInventoryWouldPassTheNavShare() external {
+        IMercVault.Limits memory l = vault.limits();
+        l.inventoryNavBps = 1000; // the vault holds about 18% in HBARX and xSAUCE already
+        vm.prank(guardian);
+        vault.setLimits(l);
+        IMercVault.Quote memory q = _quote();
+        bytes memory sig = _sign(q, signerKey);
+        vm.expectPartialRevert(IMercVault.InventoryCapExceeded.selector);
+        vm.prank(seller);
+        vault.fillQuote(q, sig);
+        assertFalse(vault.nonceUsed(NONCE));
+    }
+
+    function test_fillQuote_revertsAfterTheDailyLossLimit() external {
+        vm.prank(agent);
+        vault.settle(); // the loss basis is the NAV now
+        vm.deal(address(vault), HBAR_FUND - 200_000e8); // about 2.7% of NAV, limit is 2%
+        IMercVault.Quote memory q = _quote();
+        bytes memory sig = _sign(q, signerKey);
+        vm.expectPartialRevert(IMercVault.DailyLossExceeded.selector);
+        vm.prank(seller);
+        vault.fillQuote(q, sig);
+        vm.deal(address(vault), HBAR_FUND - 100_000e8); // 1.4%: inside the limit
+        vm.prank(seller);
+        vault.fillQuote(q, sig);
+        assertTrue(vault.nonceUsed(NONCE));
+    }
+
+    function test_fillQuote_revertsWhenNavCannotBeRead() external {
+        saucePool.setOracleFails(true);
+        IMercVault.Quote memory q = _quote();
+        bytes memory sig = _sign(q, signerKey);
+        vm.expectRevert(IMercVault.NavUnavailable.selector);
+        vm.prank(seller);
+        vault.fillQuote(q, sig);
+    }
+
     function test_fillQuote_revertsWhenVaultHasNoHbarToPay() external {
+        // Less HBARX and no native HBAR keep the NAV share of the inventory within its limit.
         vm.deal(address(vault), 0);
+        hbarx.burn(address(vault), 900_000e8);
         IMercVault.Quote memory q = _quote();
         bytes memory sig = _sign(q, signerKey);
         vm.expectRevert(

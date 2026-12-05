@@ -247,6 +247,15 @@ interface IMercVault {
     /// @param reason 1 = guardian, 2 = NAV below floor.
     event WindDownStarted(uint8 reason);
 
+    /// @notice The guardian created the mHBAR share token.
+    /// @param token The HTS token.
+    event ShareTokenCreated(address indexed token);
+
+    /// @notice The guardian set the SAUCE price oracle for NAV.
+    /// @param sauce The SAUCE token.
+    /// @param pool The SaucerSwap V2 pool whose tick oracle gives the SAUCE price in WHBAR.
+    event SauceOracleSet(address indexed sauce, address indexed pool);
+
     /// @notice A Hedera system contract call returned an error code.
     /// @param target 0x167 (HTS) or 0x16b (schedule service).
     /// @param responseCode The Hedera response code.
@@ -313,6 +322,16 @@ interface IMercVault {
 
     /// @notice The vault is stopped or winding down.
     error VaultStopped();
+
+    /// @notice The mHBAR share token does not exist yet (the guardian calls `createShareToken`).
+    error ShareTokenNotCreated();
+
+    /// @notice The mHBAR share token exists already.
+    /// @param token The existing token.
+    error ShareTokenExists(address token);
+
+    /// @notice NAV cannot be computed: a rate, a position or the SAUCE price is unreadable.
+    error NavUnavailable();
 
     /// @notice An amount argument is zero.
     error ZeroAmount();
@@ -476,6 +495,25 @@ interface IMercVault {
     /*//////////////////////////////////////////////////////////////
                                 POOLING
     //////////////////////////////////////////////////////////////*/
+
+    /// @notice Creates the mHBAR HTS share token. Guardian only, once.
+    /// @dev The vault is treasury and supply key. The guardian's key is the KYC key, so only the
+    /// guardian can allow depositors. Send HBAR for the creation fee; HTS keeps what it needs.
+    /// After the call, the guardian grants KYC to the vault natively if HTS reports it missing.
+    /// @param kycKey Compressed ECDSA secp256k1 public key (33 bytes) of the guardian.
+    /// @return token The new share token.
+    function createShareToken(
+        bytes calldata kycKey
+    ) external payable returns (address token);
+
+    /// @notice Sets the pool whose tick oracle prices SAUCE for NAV. Guardian only.
+    /// @dev The pool must pair `sauce` with WHBAR. The 30 minute average must be readable now.
+    /// @param sauce The SAUCE token (the underlying of xSAUCE).
+    /// @param pool The SaucerSwap V2 SAUCE/WHBAR pool.
+    function setSauceOracle(
+        address sauce,
+        address pool
+    ) external;
 
     /// @notice Deposits HBAR and mints mHBAR shares at the current share price.
     /// @dev The depositor needs KYC on mHBAR (testnet allowlist) and the deposit cap must allow

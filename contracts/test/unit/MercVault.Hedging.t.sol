@@ -10,7 +10,7 @@ import {VaultTestBase} from "test/utils/VaultTestBase.sol";
 /// @title MercVaultHedgingTest
 /// @notice mintAtValue, redeem and completeWithdrawal (spec vault-rfq-hedge: hedge by redemption).
 contract MercVaultHedgingTest is VaultTestBase {
-    uint256 internal constant HBAR_FUND = 1_000_000e8;
+    uint256 internal constant HBAR_FUND = 5_000_000e8;
 
     function setUp() public override {
         super.setUp();

@@ -7,7 +7,7 @@ MercVault holds all Merc money and enforces every rule, so a bad agent decision 
 - Upgradeable: UUPS proxy (OpenZeppelin v5.7), upgraded by the guardian.
 - Interface: `contracts/src/interfaces/IMercVault.sol`. Function-level reference: [ABI.md](ABI.md).
 - Concepts for beginners: [IDEA.md §18 to §20](../IDEA.md#18-system-design).
-- Build status: M1 and M5 build roles, limits, token config, quoting, safety, RFQ settlement and hedging. Pooling and books (M6) revert with `NotImplemented()` (`0xd6234725`). This error is declared in `MercVault`, not in the interface.
+- Build status: M1, M5 and M6 build roles, limits, token config, quoting, safety, RFQ settlement, hedging, pooling (mHBAR), NAV, settle, snapshot and wind-down. Pooling, books, wind-down and the watchdog checks live in the linked library `Pooling`, because the vault is close to the 24,576 byte limit.
 
 ---
 
@@ -56,8 +56,8 @@ Depositors hold only mHBAR shares. Their value follows NAV: up with profit, down
 | `emergencyStop`, `setLimits`, `setTokenConfig` | | yes | | |
 | `windDown` | | yes | yes (NAV < floor) | |
 | `deposit`, `requestWithdraw` | | | | yes (KYC on mHBAR, under cap) |
-| `settle` | yes | | yes (daily) | |
-| `snapshot` | yes | | yes (daily) | |
+| `settle` | yes | yes | yes (daily) | |
+| `snapshot` | yes | yes | yes (daily) | |
 | `upgradeToAndCall` | | yes | | |
 | withdraw funds to an address | never | only via `windDown` payouts to holders | | |
 
@@ -84,13 +84,14 @@ contracts/src/
 ├── adapters/                        external libraries, linked (run in the vault's context)
 │   ├── StaderAdapter.sol            rate(), tryRate(), stake(), unStake(), withdraw()
 │   ├── InfinityPoolAdapter.sol      ratio(), tryRatio(), enter(), leave()
-│   └── SaucerV2Adapter.sol          placeBand(), removeBand(), tryRemoveBand(), matchesPool(), tryPoolPrice() (M1); collect, positionValue (M6)
+│   └── SaucerV2Adapter.sol          placeBand(), removeBand(), tryRemoveBand(), matchesPool(), tryPoolPrice() (M1); tryTwapPrice(), tryPositionAmounts(), tryCollectFees() (M6)
 └── libraries/                       internal libraries
     ├── FixedPoint.sol               PRICE_SCALE = 1e8, mulDiv with rounding direction, isqrt
     ├── RangeMath.sol                price ↔ tick, band ticks, average fill (matches merc-math)
-    ├── HederaTokens.sol             associate, token-key hash (M1); mint/burn mHBAR, KYC (M6); checks response codes
+    ├── HederaTokens.sol             associate, token-key hash (M1); create, mint and burn mHBAR, KYC check (M6); checks response codes
     ├── HederaSchedule.sol           scheduleCall / deleteSchedule wrappers with capacity retry
-    └── Nav.sol                      NAV and share price from rates and SAUCE TWAP (M6)
+    └── Nav.sol                      pure math: share price, shares, entry price, fee, daily loss, band amounts (M6)
+    └── Pooling.sol                  external library: share token, deposit, withdraw queue, NAV, settle, snapshot, wind-down, watchdog checks (M6)
 ```
 
 - Adapters are external libraries so the vault stays under Hedera's 24 KB contract size limit while funds never leave the vault.
@@ -124,6 +125,11 @@ One ERC-7201 struct at `keccak256(abi.encode(uint256(keccak256("merc.storage.Mer
 | `positionManager`, `positionNft` | `address` | SaucerSwap V2 position manager and its HTS NFT token (appended in M1) |
 | `watchdogDeadline` | `uint64` | second of the pending watchdog run; no new run is scheduled before it (appended in M1) |
 | `withdrawalCount` | `uint64` | number of Stader unstakes started; the last withdrawal id (appended in M5) |
+| `lockedShares` | `mapping(address => uint256)` | mHBAR each holder has locked in the queue (appended in M6) |
+| `pendingTokens` | `mapping(address => uint256)` | token amount unstaked and not yet collected, valued in NAV (appended in M6) |
+| `saucePool`, `sauceToken` | `address` | SAUCE/WHBAR V2 pool and the SAUCE token it prices (appended in M6) |
+| `settleDeadline` | `uint64` | second of the pending scheduled settle (appended in M6) |
+| `queueHead` | `uint256` | index of the first unpaid request in `withdrawQueue` (appended in M6) |
 
 ---
 
@@ -174,16 +180,21 @@ stateDiagram-v2
 
 | Function | Checks |
 |---|---|
-| `setBands` | token enabled; not stopped; `buy.lower < buy.upper`; `buy.upper + minMargin ≤ rate`; `sell.lower > rate`; buy amount 0 if `buyPaused`; inventory after placing ≤ `inventoryNavBps` × NAV (from M6); size ≤ `guardianAbove` unless called through a guardian-signed schedule. Until M6, size is `buy.amount + sell.amount × rate / 1e8`, with the sell value rounded up in underlying base units. This is exact for HBARX only |
-| `fillQuote` | vault live; `msg.sender == seller`; `block.timestamp ≤ expiry`; nonce unused; amount > 0; `price ≤ bound`; token enabled, buy side not paused; `bound + minMargin ≤ rate`; ECDSA signer has `AGENT_ROLE`; size ≤ `guardianAbove`; then mark nonce, pull token in, pay `amount × price / 1e8` out (native HBAR for HBARX, SAUCE for xSAUCE). Inventory and daily loss limits arrive with NAV in M6 |
+| `setBands` | token enabled; not stopped; `buy.lower < buy.upper`; `buy.upper + minMargin ≤ rate`; `sell.lower > rate`; buy amount 0 if `buyPaused`; size ≤ `guardianAbove` unless called through a guardian-signed schedule. Size is `buy.amount + sell.amount × rate / 1e8`, with the sell value rounded up in underlying base units. This is exact for HBARX only. The inventory limit is not checked here: the watchdog checks it and pulls the buy side |
+| `fillQuote` | vault live; `msg.sender == seller`; `block.timestamp ≤ expiry`; nonce unused; amount > 0; `price ≤ bound`; token enabled, buy side not paused; `bound + minMargin ≤ rate`; ECDSA signer has `AGENT_ROLE`; size ≤ `guardianAbove`; then mark nonce, pull token in, pay `amount × price / 1e8` out (native HBAR for HBARX, SAUCE for xSAUCE). Then NAV checks: inventory after the fill ≤ `inventoryNavBps` × NAV (`InventoryCapExceeded`), and the loss since the settle period began ≤ `dailyLossBps` (`DailyLossExceeded`). NAV that cannot be read reverts with `NavUnavailable` |
 | `mintAtValue` | agent; amount > 0; size ≤ `guardianAbove`; uses the issuer only (never the pool) |
 | `redeem` | agent; amount > 0; size ≤ `guardianAbove`; xSAUCE pays at once; HBARX unstakes and schedules `completeWithdrawal`, and reverts if it cannot schedule |
 | `completeWithdrawal` | known id, not done, `now ≥ readyAt`; anyone may call; collects the HBAR from Stader |
 | `watchdog` | see invariants below; on failure: pull buy sides, set `buyPaused`, emit `WatchdogTripped(reasons)`; schedules the next run while the vault is live (not after a stop or during wind-down) |
 | `heartbeat` | agent; not stopped; deletes the old switch while it may still be pending (`now ≤ deadline`), where codes 201, 212 and 213 mean it is already gone; schedules `pullBuySide(address(0))` at `now + deadManDelay` |
 | `resume` | watchdog passes now, else `InvariantsBroken(reasons)`; agent if buy size ≤ `guardianAbove`, else guardian |
-| `deposit` | not stopped; depositor has KYC on mHBAR; total deposits ≤ `depositCap`; mints `d × N / NAV` (1:1 for the first deposit) |
-| `settle` | collects fees from positions; pays the withdraw queue at the new share price minus `performanceFeeBps` of profit above entry; resets the daily loss basis; schedules the next settle |
+| `createShareToken` | guardian; no share token yet; HBAR sent for the HTS fee |
+| `setSauceOracle` | guardian; the 30 minute tick average of the pool is readable |
+| `deposit` | not stopped or winding down; amount > 0; share token exists; depositor has KYC on mHBAR (HTS `isKyc`); NAV readable; shares > 0; `supply × price + deposit ≤ depositCap` (a cap of 0 blocks deposits); mints `d × N / NAV` rounded down (1:1 for the first deposit); records the weighted entry price; starts the loss basis at the first deposit and adds the deposit to it later; schedules the first settle |
+| `requestWithdraw` | amount > 0; share token exists; the holder approved the vault; moves the shares into the vault and queues the request. Allowed after a stop and in wind-down. The shares stay in the supply, so they stay in the share price until settle burns them |
+| `settle` | agent, guardian or the vault. Collects the fees of the band positions into the vault (the positions stay open). Takes the share price once, from NAV. Pays up to 20 requests in order from `queueHead` at `shares × price` minus `performanceFeeBps` of `shares × (price − entry)` when the price is above the holder's entry price. Stops at the first request that the vault's HBAR cannot pay. A holder that refuses HBAR gets the shares back. Burns the paid shares once. Sets the loss basis to the new NAV, increments the day, emits `Settled` and `Snapshot`, starts the wind-down if NAV < `windDownFloor`, and schedules the next settle unless one is pending or the wind-down is done. If NAV cannot be read, it only emits the snapshot and schedules |
+| `snapshot` | agent, guardian or the vault. Emits `Snapshot` |
+| `windDown` | guardian or the vault. Once. Removes every band, pauses buying, unstakes or redeems all HBARX and xSAUCE (best effort), blocks deposits and quoting. `settle` and `requestWithdraw` still work |
 
 ### Watchdog invariants
 
@@ -195,14 +206,24 @@ stateDiagram-v2
 | `1 << 3` | `REASON_CODE_CHANGED` | `extcodehash` of Stader, Infinity Pool or a watched pool changed |
 | `1 << 4` | `REASON_POOL_DISCOUNT` | pool price more than `maxPoolDiscountBps` below the rate |
 | `1 << 5` | `REASON_HEARTBEAT_STALE` | `now − lastHeartbeat > heartbeatTimeout` |
-| `1 << 6` | `REASON_INVENTORY` | inventory > `inventoryNavBps` × NAV (checked from M6) |
-| `1 << 7` | `REASON_DAILY_LOSS` | NAV dropped more than `dailyLossBps` since the day started (checked from M6) |
+| `1 << 6` | `REASON_INVENTORY` | inventory > `inventoryNavBps` × NAV, or NAV cannot be read |
+| `1 << 7` | `REASON_DAILY_LOSS` | NAV dropped more than `dailyLossBps` below `dayStartNav`. Needs a basis: the first deposit or settle sets it |
 
 - A rate that cannot be read counts as a fall. A pool that cannot be read counts as a discount.
 - The pool price rounds down and the discount floor rounds up, so the check trips early.
 - The watchdog records the new R and rho after each run. If scheduling the next run fails, it emits `SystemCallFailed(0x16b, code)` and keeps the pull.
 - A pull never reverts. If a position cannot be removed, buying still pauses and the position id stays for a retry.
 - New R, rho and watchdog schedules emit no event. R and rho can only rise without a trip, and a fall emits `WatchdogTripped`; `rateOf` gives the current value. Each watchdog schedule is a ScheduleCreate record of the vault on the mirror node, and a failure emits `SystemCallFailed`. Events here would cost gas on every run and add nothing that an observer cannot read.
+
+### NAV and share price
+
+- NAV in HBAR base units = native HBAR + WHBAR + HBARX × R + pending HBARX × R + (SAUCE + xSAUCE × rho) × SAUCE price + band positions.
+- R and rho come from the issuers (Stader, Infinity Pool), never from a pool. The SAUCE price is the 30 minute tick average of the SAUCE/WHBAR pool (`setSauceOracle`).
+- A band position holds token and underlying in the split that its liquidity and the pool's spot price give. The token part counts at its redemption value. A trade against a band can only raise NAV, because bands buy below and sell above that value.
+- Inventory is the value of HBARX and xSAUCE, held and inside bands. Pending Stader claims are not inventory.
+- Every value rounds down. Share price = NAV × 1e8 / supply, rounded down, and 1.00 while no share exists.
+- `NavUnavailable`: a rate, a position or the SAUCE price cannot be read. With no SAUCE or xSAUCE held, the SAUCE oracle is not needed.
+- Fee at settle = `performanceFeeBps` × shares × (price − entry) / 1e8 / 1e4, for price above entry. Entry price is the weighted average of the prices paid. Entry 0 counts as 1.00.
 
 ---
 
@@ -213,8 +234,8 @@ stateDiagram-v2
 | HBAR units | Inside the EVM, `msg.value` and balances are tinybars (8 decimals). Through the JSON-RPC relay, clients send weibars (×1e10). Never mix them. A Foundry fork also reports native balances in weibars, so Stader R on a fork reads 1e10 times too high (fork test `test_rateOnForkIsInflatedByWeibars`). Never trust R from a fork |
 | Token association | The vault must be associated with HBARX, xSAUCE, SAUCE, WHBAR and mHBAR before it can hold them. `setTokenConfig` associates the token and its underlying through HTS (`associateToken`). `initialize` associates the V2 position NFT token. `TOKEN_ALREADY_ASSOCIATED` (194) counts as done. Recent mainnet contracts have no free automatic associations, so the vault associates explicitly. Sellers and depositors must associate too |
 | HTS calls | Go through `HederaTokens` and check the returned `int64` response code (`22` = SUCCESS). A failure reverts with `SystemCallReverted(0x167, code)` |
-| mHBAR | Created by the vault through HTS `createFungibleToken` (the vault is treasury and supply key; the guardian holds the KYC key). Creation needs HBAR sent with the call, so it is a separate guardian call after `initialize` |
-| Native HBAR | The vault pays HBARX sellers in native HBAR, stakes native HBAR at Stader and receives Stader withdrawals as native HBAR. So it has a `receive()` function and must hold HBAR. WHBAR is only the pool token of the bands. Funding comes from the guardian now and from `deposit` in M6 ([ADR 0030](../adr/0030-rfq-settlement-and-hedging.md)) |
+| mHBAR | Created by `createShareToken` through HTS `createFungibleToken`: 8 decimals, no initial supply, the vault is treasury, supply key and auto-renew account, the guardian's public key is the KYC key. Creation needs HBAR sent with the call, so it is a separate guardian call after `initialize`. The guardian grants KYC to each depositor with a native transaction. `deposit` reads it through HTS `isKyc`. If HTS shows the vault itself without KYC, the guardian grants it too |
+| Native HBAR | The vault pays HBARX sellers in native HBAR, stakes native HBAR at Stader and receives Stader withdrawals as native HBAR. So it has a `receive()` function and must hold HBAR. WHBAR is only the pool token of the bands. Funding comes from the guardian and from `deposit` ([ADR 0030](../adr/0030-rfq-settlement-and-hedging.md), [ADR 0031](../adr/0031-pooling-nav-and-settle.md)) |
 | Allowances | Sellers approve HBARX/xSAUCE to the vault (HTS allowance via the ERC-20 facade), then call `fillQuote` |
 | Scheduled self-calls | HIP-1215 `scheduleCall(address,uint256,uint256,uint64,bytes)` (`0x6f5bfde8`) on 0x16b returns `(int64 responseCode, address schedule)` and does not revert. `deleteSchedule(address)` is `0x72d42394`, `hasScheduleCapacity(uint256,uint256)` is `0xdfb4a999`. The vault pays the scheduled fee. `HederaSchedule` checks `hasScheduleCapacity` and moves the second forward, up to 8 tries, when a second is full. Max 62 days ahead. A Foundry fork cannot run 0x16b, so the fork tests ask Hedera through `eth_call` |
 | Native schedules | Guardian approvals and deposit checkouts are `ScheduleCreate` transactions built by the agent (hiero-sdk), not by the contract |
@@ -286,7 +307,7 @@ Environment names:
 | Configure | `SAUCERSWAP_V2_POOL_XSAUCE_SAUCE` | xSAUCE band pool; empty or `0x` skips xSAUCE |
 
 - Ids can be `0.0.N` (read as the long-zero address) or a 20-byte `0x` address.
-- `createShareToken` (mHBAR) arrives with M6, so Configure skips it.
+- Configure runs two optional M6 steps. `SAUCERSWAP_V2_POOL_SAUCE_WHBAR` sets the SAUCE price oracle (`setSauceOracle`). `GUARDIAN_KYC_PUBLIC_KEY` (hex, 33 bytes) creates mHBAR with `MHBAR_CREATE_FEE` as the call value, in the unit of the RPC (weibars on the Hedera relay). Both are untested on a live network. A vault with xSAUCE needs the oracle: without it NAV cannot be read.
 - Deploy rejects zero addresses, an agent equal to the guardian, a bps limit above 10000 and a zero time limit before it sends a transaction.
 - `Configure.run()` runs both steps in one forge run. It needs both signers loaded, so use the two-step form above.
 
@@ -313,7 +334,13 @@ xSAUCE quoting:
 - One guardian EOA and no timelock. A stolen guardian key can upgrade the vault.
 - NAV uses on-chain rates and a SAUCE TWAP. It is not audited.
 - Pooling runs on testnet only, with KYC allowlist and deposit caps.
+- Holders cannot be listed on chain. After a wind-down each holder must call `requestWithdraw`.
+- HBAR in the vault before the first deposit goes to the first depositors, because the first deposit mints 1:1. Fund the gas reserve after it.
+- Pending Stader claims count at the current rate, not at the rate of the unstake. NAV can read high by one day of staking yield.
+- A deposit moves no price, but NAV moves when a band is filled: the position is valued at the pool's spot split with the token at its redemption value. A trade against a band can only raise NAV.
+- Shares moved between holders by HTS transfer carry no entry price. The fee counts from 1.00 for them.
+- `settle` pays 20 requests at most. Run it again for the rest.
 - Stader withdrawals depend on Stader staying solvent; Theorem 2 caps the loss only while exits work.
-- M1: the inventory and daily loss checks (bits 6 and 7) wait for NAV in M6. Until then the size check counts underlying base units, which undercounts xSAUCE bands in SAUCE.
+- The size check counts underlying base units, which undercounts xSAUCE bands in SAUCE. The NAV checks (inventory, daily loss) use the right units.
 - M1: no xSAUCE/SAUCE V2 pool exists on mainnet, so xSAUCE bands need a new pool or another venue (section 9).
 - `setLimits` does not re-check live bands. If the guardian raises `minMargin`, a live buy band keeps the old margin until the next `setBands` or `recenter`. To apply a new margin at once, pull the buy side first.

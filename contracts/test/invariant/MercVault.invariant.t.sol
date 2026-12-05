@@ -15,6 +15,7 @@ contract MercVaultInvariantTest is StdInvariant, VaultTestBase {
     Handler internal handler;
     MockERC20[4] internal assets;
     uint256[4] internal assetTotals;
+    uint256 internal nativeStart;
 
     function setUp() public override {
         super.setUp();
@@ -31,6 +32,7 @@ contract MercVaultInvariantTest is StdInvariant, VaultTestBase {
             guardian
         );
         assets = [whbar, hbarx, sauce, xsauce];
+        nativeStart = address(vault).balance;
         for (uint256 i = 0; i < 4; ++i) {
             assetTotals[i] = _held(assets[i]);
         }
@@ -155,12 +157,12 @@ contract MercVaultInvariantTest is StdInvariant, VaultTestBase {
     }
 
     /// No call path sends value out: every token stays in the vault or in its positions, and
-    /// the vault holds no native HBAR (deposit reverts until M6).
+    /// the native HBAR balance does not move (the handler never deposits or settles).
     function invariant_valueStaysInVaultOrPositions() external view {
         for (uint256 i = 0; i < 4; ++i) {
             assertEq(_held(assets[i]), assetTotals[i]);
         }
-        assertEq(address(vault).balance, 0);
+        assertEq(address(vault).balance, nativeStart);
     }
 
     function _held(

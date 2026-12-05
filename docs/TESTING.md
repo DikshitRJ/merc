@@ -111,10 +111,10 @@ Invariants (`test/invariant/MercVault.invariant.t.sol`, driven by `Handler.sol`)
 | No caller without `AGENT_ROLE` or `GUARDIAN_ROLE` changes bands, limits or roles | `invariant_strangersChangeNothing`, `invariant_agentCannotDoGuardianWork`, `invariant_rolesStayPut`, `invariant_limitsOnlyFromGuardian` | M3 |
 | A buy band upper edge plus `minMargin` is never above the recorded rate | `invariant_buyBandBelowRecordedRate` | M3 |
 | A sell band lower edge is never at or below the rate | `invariant_sellBandAboveRecordedRate` | M3 |
-| No call path sends value to an address other than the vault, a seller under a valid quote, a protocol adapter target, or a withdrawing holder | Partial: `invariant_valueStaysInVaultOrPositions` proves only that the vault plus its positions keep the same token totals and the vault holds no native HBAR. No M3 function pays out, so this is a guard for later changes | Full check in M5 and M6, when quotes and withdrawals pay out |
+| No call path sends value to an address other than the vault, a seller under a valid quote, a protocol adapter target, or a withdrawing holder | Partial: `invariant_valueStaysInVaultOrPositions` proves that the vault plus its positions keep the same token totals and the same native HBAR balance. In the pooling handler, `invariant_noHbarAppearsOrVanishes` proves that native HBAR moves only through deposits, payouts, gifts and losses | M6 |
 | A nonce is filled at most once | Unit: `test_fillQuote_secondFillRevertsWithNonceUsed` in `MercVault.Rfq.t.sol` (the invariant handler does not fill quotes yet) | M5 |
-| Inventory never exceeds `inventoryNavBps` of NAV after any call | | M6 (NAV) |
-| mHBAR supply × share price ≈ NAV (within rounding, always rounded against the depositor) | | M6 (pooling) |
+| Inventory never exceeds `inventoryNavBps` of NAV after any call | Unit: `test_fillQuote_revertsWhenInventoryWouldPassTheNavShare` in `MercVault.Rfq.t.sol`, `test_watchdog_inventoryBit` in `MercVault.Books.t.sol`. The watchdog pulls the buy side when bit 6 trips. `setBands` does not check it | M6 |
+| mHBAR supply × share price ≈ NAV (within rounding, always rounded against the depositor) | `invariant_sharesNeverClaimMoreThanNav`, `invariant_priceOnlyFallsAfterALoss`, `invariant_holdersGainOnlyFromGifts`, `invariant_lockedSharesAreHeldByTheVault` in `MercVault.Pooling.invariant.t.sol` | M6 |
 
 - The handler acts as the agent, the guardian, the market (rates, pool prices, clock) and strangers. Strangers call every role-gated function, including `upgradeToAndCall` and `grantRole` or `revokeRole` for `AGENT_ROLE`, `GUARDIAN_ROLE` and `DEFAULT_ADMIN_ROLE`. The agent also calls every guardian-only function. The handler hashes all guarded state (bands, limits, token configs, rate baselines, stop flags, position manager, roles of every actor and of the caller, role admins, implementation) before and after each stranger call.
 - `test_handlerExploresRealPaths` runs 600 fixed calls and fails if `setBands`, `recenter` or `resume` never succeed, so the invariants never run on a vault that only reverts.
@@ -184,7 +184,7 @@ cd proofs && lake build && cd checker && cargo test
 | Model unsure | `second_look_runs_once`, `low_confidence_pulls_buy_side` |
 | Proof fails | `lean_fail_retries_then_stops` |
 | Out of budget | `budget_survival_skips_llm` |
-| Depositor joins and leaves | `MercVault.Pooling.t.sol`, testnet check |
+| Depositor joins and leaves | `MercVault.Pooling.t.sol` (first deposit, cap, KYC), `MercVault.Books.t.sol` (profit fee, queue, wind-down), testnet check |
 | Prompt injection in a feed | `merc-models/tests/injection.rs` (data stays fenced; no locked tool reachable) |
 | Bad prompt file on SIGHUP | `merc-models/tests/prompts.rs::prompt_reload_keeps_old_on_error` |
 | Budget modes and the paid-call cap | `merc-models/tests/budget.rs`, `merc-models/tests/x402.rs`, `merc-models/tests/clients.rs::survival_makes_no_model_call` |

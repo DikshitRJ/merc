@@ -41,4 +41,18 @@ interface ISaucerV2Pool {
             uint8 feeProtocol,
             bool unlocked
         );
+
+    /// @notice Cumulative ticks at `secondsAgos` seconds before now (Uniswap v3 oracle).
+    /// @param secondsAgos Offsets in seconds from now.
+    /// @return tickCumulatives Cumulative tick at each offset.
+    /// @return secondsPerLiquidityCumulativeX128s Cumulative seconds per liquidity (unused).
+    function observe(
+        uint32[] calldata secondsAgos
+    )
+        external
+        view
+        returns (
+            int56[] memory tickCumulatives,
+            uint160[] memory secondsPerLiquidityCumulativeX128s
+        );
 }

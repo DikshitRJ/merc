@@ -34,3 +34,4 @@ Each record explains one decision: the context, what we chose and what follows f
 | [0028](0028-tick-graph-step-contract-and-fake-models.md) | Tick graph step contract and fake models | Accepted |
 | [0029](0029-model-clients-and-capped-x402-payer.md) | Model clients and a capped x402 payer | Accepted |
 | [0030](0030-rfq-settlement-and-hedging.md) | RFQ settlement and hedging in native HBAR | Accepted |
+| [0031](0031-pooling-nav-and-settle.md) | Pooling, NAV and settle in a linked library | Accepted |

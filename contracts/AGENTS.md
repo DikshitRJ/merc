@@ -8,12 +8,12 @@ MercVault: the Hedera smart contract that holds Merc's funds and enforces its li
 ## Structure
 - `src/MercVault.sol`, `src/MercVaultStorage.sol`: UUPS implementation and ERC-7201 storage.
 - `src/adapters/`: Stader (rate, stake, unStake, withdraw), Infinity Pool (ratio, enter, leave), SaucerSwap V2 as external linked libraries.
-- `src/libraries/`: FixedPoint, RangeMath, HederaTokens, HederaSchedule, Nav.
+- `src/libraries/`: FixedPoint, RangeMath, HederaTokens, HederaSchedule, Nav (pure NAV math) and Pooling (external library: share token, deposit, withdraw queue, NAV, settle, snapshot, wind-down, watchdog checks).
 - `script/`: `Deploy.s.sol` (libraries, implementation, proxy), `Configure.s.sol` (tokens, first heartbeat and watchdog), `Upgrade.s.sol`, and `MercScript.sol` (env helpers). Steps and env names: [MercVault.md §9](../docs/contracts/MercVault.md#9-deployment).
-- `test/unit`: goldens from TOOLS.md, library tests, and vault suites on `test/utils/VaultTestBase.sol`. `MercVault.Rfq.t.sol` covers `fillQuote` and the EIP-712 vector. `MercVault.Hedging.t.sol` covers `mintAtValue`, `redeem` and `completeWithdrawal`.
-- `test/mocks`: HTS and HSS mocks (etched at 0x167 and 0x16b), Stader and Infinity Pool (they mint, burn and pay), V2 pool and position manager.
+- `test/unit`: goldens from TOOLS.md, library tests, and vault suites on `test/utils/VaultTestBase.sol`. `MercVault.Rfq.t.sol` covers `fillQuote` and the EIP-712 vector. `MercVault.Hedging.t.sol` covers `mintAtValue`, `redeem` and `completeWithdrawal`. `MercVault.Pooling.t.sol` covers the share token, `deposit`, `requestWithdraw` and NAV. `MercVault.Books.t.sol` covers `settle`, `snapshot`, `windDown` and the NAV limits. `Nav.t.sol` covers the pure math.
+- `test/mocks`: HTS (with a share token and KYC table) and HSS mocks (etched at 0x167 and 0x16b), Stader and Infinity Pool (they mint, burn and pay), V2 pool and position manager.
 - `test/fork`: few, deterministic checks against Hedera mainnet. System contract and Stader answers come from `eth_call` through the relay, because a Foundry fork cannot run 0x16b and reads native balances in weibars.
-- `test/invariant`: `Handler.sol` and `MercVault.invariant.t.sol` (roles, limits, band sides, value stays in the vault). Inventory and NAV invariants arrive with M6.
+- `test/invariant`: `Handler.sol` and `MercVault.invariant.t.sol` (roles, limits, band sides, value stays in the vault). `PoolingHandler.sol` and `MercVault.Pooling.invariant.t.sol` cover NAV: no HBAR appears or vanishes, shares never claim more than NAV, the price falls only after a loss.
 
 ## Rules
 - Full NatSpec on every public item ([CONTRIBUTING.md §6](../docs/CONTRIBUTING.md#6-natspec-standard)).
@@ -22,7 +22,8 @@ MercVault: the Hedera smart contract that holds Merc's funds and enforces its li
 - Storage only grows; never reorder. A new `Layout` field gets a slot pin in `test/unit/MercVault.Upgrade.t.sol`. Keep each contract under 24 KB.
 - The vault holds native HBAR: it pays HBARX sellers and stakes with it. Keep `receive()`.
 - The RFQ digest follows ABI.md §3. A change to the domain or the Quote type needs a new vector in `openspec/changes/m5-rfq-and-hedge/agents/eip712-quote-vector.json`.
-- Later-milestone functions (M6) revert with `NotImplemented()`, declared in `MercVault`, not in the interface.
+- Pooling, books and the watchdog checks are in the `Pooling` library, called by DELEGATECALL. Library functions cannot be payable, so the vault passes `msg.sender` and `msg.value` as arguments. A new vault feature goes into a library first: MercVault has about 1.2 KB of room.
+- NAV uses the issuer rates (never a pool price) and a SAUCE tick average. Every value rounds down.
 - solhint `use-natspec` checks internal and private functions too, so they carry `@notice`.
 - Interface change → regenerate the ABI.md tables in the same PR.
 
@@ -35,4 +36,4 @@ forge fmt --check && forge build --sizes && npx --yes solhint@6 --quiet 'src/**/
 ```
 
 ## Links
-[MercVault.md](../docs/contracts/MercVault.md), ADRs [0012](../docs/adr/0012-mercvault-uups-foundry.md), [0013](../docs/adr/0013-roles-agent-guardian.md), [0014](../docs/adr/0014-hedera-schedules.md), [0016](../docs/adr/0016-saucerswap-v2-bands.md), [0027](../docs/adr/0027-scripted-deploy-and-checked-upgrades.md).
+[MercVault.md](../docs/contracts/MercVault.md), ADRs [0012](../docs/adr/0012-mercvault-uups-foundry.md), [0013](../docs/adr/0013-roles-agent-guardian.md), [0014](../docs/adr/0014-hedera-schedules.md), [0016](../docs/adr/0016-saucerswap-v2-bands.md), [0027](../docs/adr/0027-scripted-deploy-and-checked-upgrades.md), [0031](../docs/adr/0031-pooling-nav-and-settle.md).

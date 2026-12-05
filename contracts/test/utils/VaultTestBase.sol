@@ -24,6 +24,11 @@ abstract contract VaultTestBase is Test {
     uint256 internal constant RATE = 130_000_000; // R = 1.30
     uint256 internal constant RHO = 112_000_000; // rho = 1.12
     bytes32 internal constant PROOF = keccak256("card, plan and Lean result");
+    /// Mean tick of the SAUCE/WHBAR pool: 1.0001^16094 = 4.9998 tinybars per SAUCE base unit,
+    /// which is 0.05 HBAR per SAUCE.
+    int24 internal constant SAUCE_TICK = 16_094;
+    /// Native HBAR the base vault holds, so the inventory limit (30% of NAV) holds.
+    uint256 internal constant BASE_HBAR = 5_000_000e8;
 
     address internal agent = makeAddr("agent");
     address internal guardian = makeAddr("guardian");
@@ -40,6 +45,7 @@ abstract contract VaultTestBase is Test {
     MockERC20 internal xsauce;
     MockSaucerPool internal hbarxPool;
     MockSaucerPool internal xsaucePool;
+    MockSaucerPool internal saucePool;
 
     function setUp() public virtual {
         vm.warp(1_765_000_000);
@@ -64,22 +70,30 @@ abstract contract VaultTestBase is Test {
         xsaucePool = new MockSaucerPool(address(sauce), address(xsauce), 1500, 30);
         _setPoolPrice(hbarxPool, address(hbarx), RATE);
         _setPoolPrice(xsaucePool, address(xsauce), RHO);
+        saucePool = new MockSaucerPool(address(sauce), address(whbar), 3000, 60);
+        saucePool.setTwapTick(SAUCE_TICK);
         npm = new MockPositionManager();
 
-        MercVault impl = new MercVault();
-        bytes memory init =
-            abi.encodeCall(MercVault.initialize, (agent, guardian, _limits(), address(npm), lpNft));
-        vault = MercVault(payable(address(new ERC1967Proxy(address(impl), init))));
+        vault = _newVault();
 
-        vm.startPrank(guardian);
-        vault.setTokenConfig(address(hbarx), _hbarxConfig());
-        vault.setTokenConfig(address(xsauce), _xsauceConfig());
-        vm.stopPrank();
-
+        vm.deal(address(vault), BASE_HBAR);
         whbar.mint(address(vault), 1_000_000e8);
         hbarx.mint(address(vault), 1_000_000e8);
         sauce.mint(address(vault), 1_000_000e6);
         xsauce.transfer(address(vault), 500_000e6);
+    }
+
+    /// A fresh proxy with the two tokens and the SAUCE oracle configured and no balances.
+    function _newVault() internal returns (MercVault fresh) {
+        MercVault impl = new MercVault();
+        bytes memory init =
+            abi.encodeCall(MercVault.initialize, (agent, guardian, _limits(), address(npm), lpNft));
+        fresh = MercVault(payable(address(new ERC1967Proxy(address(impl), init))));
+        vm.startPrank(guardian);
+        fresh.setTokenConfig(address(hbarx), _hbarxConfig());
+        fresh.setTokenConfig(address(xsauce), _xsauceConfig());
+        fresh.setSauceOracle(address(sauce), address(saucePool));
+        vm.stopPrank();
     }
 
     function _limits() internal pure returns (IMercVault.Limits memory) {

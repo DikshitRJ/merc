@@ -25,6 +25,8 @@ contract MercVaultDeployTest is Test {
     address internal constant HTS = address(0x167);
     address internal constant HSS = address(0x16b);
     uint256 internal constant RATE = 130_000_000;
+    bytes internal constant KYC_KEY =
+        hex"02aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899";
 
     address internal agent = makeAddr("agent");
     address internal guardian = makeAddr("guardian");
@@ -38,6 +40,7 @@ contract MercVaultDeployTest is Test {
     MockERC20 internal sauce;
     MockERC20 internal xsauce;
     MockSaucerPool internal hbarxPool;
+    MockSaucerPool internal saucePool;
     Deploy internal deployer;
     Configure internal configure;
 
@@ -55,6 +58,9 @@ contract MercVaultDeployTest is Test {
         xsauce = new MockERC20("XSAUCE", 6);
         hbarxPool = new MockSaucerPool(address(hbarx), address(whbar), 1500, 30);
         hbarxPool.setSqrtPrice(RangeMath.sqrtPriceFromPrice(RATE, false));
+        saucePool = new MockSaucerPool(address(sauce), address(whbar), 3000, 60);
+        saucePool.setTwapTick(16_094);
+        vm.deal(guardian, 100e8);
         deployer = new Deploy();
         configure = new Configure();
         // Every test sets the same values, so parallel tests never race on the environment.
@@ -143,6 +149,24 @@ contract MercVaultDeployTest is Test {
         assertFalse(vault.buyPaused(address(hbarx)));
     }
 
+    /// Configure: the SAUCE oracle and the share token are created when their env names are set.
+    function test_configure_createsTheShareTokenAndSetsTheSauceOracle() external {
+        (address proxy,) = deployer.run();
+        MercVault vault = MercVault(payable(proxy));
+        vm.setEnv("VAULT_ADDRESS", vm.toString(proxy));
+        bytes memory key = KYC_KEY;
+
+        configure.runGuardian();
+
+        assertEq(vault.shareToken(), MockHTS(HTS).lastToken());
+        assertEq(MockHTS(HTS).lastKycKey(), key);
+        assertEq(MockHTS(HTS).lastValue(), 10e8);
+        // A second run does not create another token.
+        address first = vault.shareToken();
+        configure.runGuardian();
+        assertEq(vault.shareToken(), first);
+    }
+
     function test_configure_xsauceWhenPoolIsSet() external {
         (address proxy,) = deployer.run();
         MercVault vault = MercVault(payable(proxy));
@@ -200,5 +224,8 @@ contract MercVaultDeployTest is Test {
         vm.setEnv("INFINITY_POOL_CONTRACT", vm.toString(address(infinity)));
         vm.setEnv("SAUCERSWAP_V2_POOL_HBARX_WHBAR", vm.toString(address(hbarxPool)));
         vm.setEnv("SAUCERSWAP_V2_POOL_XSAUCE_SAUCE", "0x");
+        vm.setEnv("SAUCERSWAP_V2_POOL_SAUCE_WHBAR", vm.toString(address(saucePool)));
+        vm.setEnv("GUARDIAN_KYC_PUBLIC_KEY", vm.toString(KYC_KEY));
+        vm.setEnv("MHBAR_CREATE_FEE", "1000000000");
     }
 }
