@@ -58,7 +58,7 @@ Every tool call returns a receipt and stores it in `receipts`.
 
 - `id` is short (`t1`, `t2`, ...) and unique in the session. Models cite it.
 - Canonical JSON sorts object keys by byte order and has no whitespace. `snapshot` is a UUID string or `null`.
-- Money values (`u128` prices and amounts, `i128` P&L) are decimal strings in inputs and outputs (ADR 0025). Inputs also accept JSON integers up to 18446744073709551615. Ppm, bps and counts stay JSON integers.
+- Money values (`u128` prices and amounts, `i128` P&L) are decimal strings in inputs and outputs (ADR 0025). Inputs also accept JSON integers up to 18446744073709551615. This holds for plan citations and `query_history` amount filters too (ADR 0034). Ppm, bps and counts stay JSON integers.
 - Read and simulate tools bind to the Observe `snapshot` id, so a re-run uses the same data.
 - The tool fills snapshot and history inputs into `input` before it runs: pool reserves and fee (`simulate_swap`), position value and slippage (`exit_loss_bound`), κ (`calibrate`). A model that sends these fields gets an error.
 - Guard re-runs every compute and simulate receipt and compares hashes. Read receipts are checked against the stored snapshot: `get_rates`, `get_pool` and `recent_swaps` are re-run on it, simulate inputs are filled from it again, and every other read must name one of its observation ids.

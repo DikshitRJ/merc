@@ -40,7 +40,7 @@ pub struct SwapResult {
 /// side rounds up, so the output is never overstated.
 ///
 /// # Errors
-/// Returns [`MathError::DivisionByZero`] for an empty pool or zero output on a buy, and
+/// Returns [`MathError::DivisionByZero`] for a pool with an empty side or zero output on a buy, and
 /// [`MathError::Overflow`] if x·y does not fit in `u128`.
 pub fn simulate_swap(
     pool: Reserves,
@@ -58,6 +58,9 @@ pub fn simulate_swap(
         Side::Sell => (pool.token.get(), pool.underlying.get()),
         Side::Buy => (pool.underlying.get(), pool.token.get()),
     };
+    if reserve_in == 0 || reserve_out == 0 {
+        return Err(MathError::DivisionByZero);
+    }
     let k = mul(reserve_in, reserve_out)?;
     let new_in = reserve_in
         .checked_add(input_after_fee)
@@ -150,6 +153,24 @@ mod tests {
         Reserves {
             token: Amount::new(100_000_000_000_000),
             underlying: Amount::new(130_000_000_000_000),
+        }
+    }
+
+    // Review #50: a pool with one empty side is empty, in both directions.
+    #[test]
+    fn half_empty_pool_is_rejected() {
+        for (token, underlying) in [(0, 1_000_000_000), (1_000_000_000, 0), (0, 0)] {
+            let pool = Reserves {
+                token: Amount::new(token),
+                underlying: Amount::new(underlying),
+            };
+            for side in [Side::Sell, Side::Buy] {
+                assert_eq!(
+                    simulate_swap(pool, side, Amount::new(1), Bps::ZERO),
+                    Err(MathError::DivisionByZero),
+                    "{token} {underlying} {side:?}"
+                );
+            }
         }
     }
 

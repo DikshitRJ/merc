@@ -24,6 +24,8 @@ Pure fixed-point math for Merc. Every number a plan uses comes from a function h
 
 ## Rules
 - No I/O, no async, no floats, no other merc crate. Dependencies: `thiserror` and `serde` only.
+- `Price`, `Amount` and `Pnl` serialize as a JSON integer up to 64 bits and as a decimal string above, and read both (ADR 0034). Never add a bare `u128` to a JSON type.
+- `simulate_swap` rejects a pool with one empty side. `fill_profit` never understates a loss, even on less than 1 base unit.
 - Checked arithmetic only. Overflow returns `MathError::Overflow`. No `unwrap` or `panic!` outside tests.
 - Every division and square root names its direction. Rounding goes against Merc (TOOLS.md §1).
 - A new formula needs a golden test, a property test and a TOOLS.md row in the same change.
