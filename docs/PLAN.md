@@ -25,7 +25,7 @@ Each milestone is one OpenSpec change in `openspec/changes/` and one GitHub mile
 | M4 | Models | `m4-models-and-x402` | 4.1 models and x402 (rust) | Jev triage and judge, LLM investigate and plan, x402 payments on Base |
 | M5 | RFQ + hedge | `m5-rfq-and-hedge` | 5.1 fillQuote and hedge (contracts); 5.2 RFQ desk (rust) | MCP RFQ desk, `fillQuote`, Stader redeem with scheduled completion |
 | M6 | Pooling + identity | `m6-pooling-and-identity` | 6.1 pooling (contracts); 6.2 read API, UCP, identity (rust) | mHBAR deposit and withdraw via UCP, merc.eth records, ERC-8004 registration |
-| M7 | Demo | `m7-demo` | 7.1 scripts and testnet tests (orchestrator) | end-to-end testnet run recorded, release PR open |
+| M7 | Demo | `m7-demo` | 7.1 scripts and testnet tests (orchestrator), 7.2 testnet stand-ins (issue 69) | end-to-end testnet run recorded, release PR open |
 
 Agents:
 

@@ -70,6 +70,7 @@ merc/
 │   │   ├── MercVault.sol, MercVaultStorage.sol
 │   │   ├── interfaces/          IMercVault (ABI source of truth), protocol and Hedera interfaces
 │   │   ├── adapters/            Stader, Infinity Pool, SaucerSwap V2 (external libraries)
+│   │   ├── testnet/             TestnetStader: Stader stand-in on HTS, testnet only (ADR 0037)
 │   │   └── libraries/           FixedPoint, RangeMath, HederaTokens, HederaSchedule, Nav
 │   ├── script/                  Deploy.s.sol, Upgrade.s.sol, Configure.s.sol
 │   ├── test/
@@ -92,7 +93,7 @@ merc/
 │   ├── postgres/init.sql        enables pgvector
 │   └── .env.example             every runtime setting
 │
-├── scripts/                     operator scripts: ops.sh (deploy, configure, upgrade, run, status); planned: create topics, measure flow, fund Base
+├── scripts/                     operator scripts: ops.sh (deploy, configure, upgrade, run, status, testnet-setup, sim-sell, topics)
 │
 └── docs/                        this documentation
     ├── README.md                index
@@ -136,6 +137,7 @@ merc/
 | `forge script script/Deploy.s.sol` | deploy MercVault and adapters |
 | `docker compose -f deploy/docker-compose.yml up` | full local stack |
 | `scripts/ops.sh <deploy\|configure\|upgrade\|run\|status>` | operator wrapper for the two lines above and the `merc` binary; dry run unless `--execute` |
+| `scripts/ops.sh testnet-setup --step stader\|liquidity\|env`, `sim-sell --amount N`, `topics` | testnet stand-ins, demo seller and HCS topics (testnet only, [scripts/README.md](../scripts/README.md)) |
 
 ---
 

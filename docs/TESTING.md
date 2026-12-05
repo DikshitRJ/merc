@@ -32,7 +32,8 @@ flowchart TB
 | Deploy files | `scripts/tests/deploy_test.sh` (agent image layout, compose config, `.env.example`) | CI phase 1, `scripts/verify.sh` | `docker compose` (config only, no daemon) |
 | Prompts and config | `scripts/tests/prompts_test.sh` (skill shape, data rule, locked tools, schema refs) | CI phase 1, `scripts/verify.sh` | nothing |
 | Proof gate | `scripts/tests/check_proofs_test.sh` (cheats in a copy of `proofs/`) | CI phase 1, `scripts/verify.sh` | Lean toolchain |
-| Testnet end to end | `agent/crates/merc/tests/testnet_*.rs` (`#[ignore]` by default) | not written yet (task 7.1 follow-up, needs a funded wallet) | testnet account, deployed vault |
+| Testnet stand-ins | `contracts/test/unit/TestnetStader*.t.sol`, `TestnetScripts.t.sol`, `scripts/tests/ops_test.sh`, `topics_*` in `agent/crates/merc/tests/cli.rs` | CI phase 1 (the topics tests run in phase 2 with the other `cli.rs` tests) | nothing (mock HTS, call recorders, stub tools) |
+| Testnet end to end | `agent/crates/merc/tests/testnet_*.rs` (`#[ignore]` by default), and the live steps of [§5](#5-testnet-checks-before-every-release-pr) | not written yet (task 7.1 follow-up, needs a funded wallet) | testnet account, deployed vault |
 
 ---
 
@@ -84,7 +85,7 @@ Graph tests (`merc-graph/tests/tick.rs`, M3 task 3.2). They need Postgres (`DATA
 
 Both M4 tests are written: `budget_survival_skips_llm` is in `merc-graph/tests/budget.rs` and `prompt_reload_keeps_old_on_error` is in `merc-models/tests/prompts.rs`. The RFQ tests are in `agent/crates/merc-graph/tests/rfq.rs`. The replay, expired-quote and early-completion contract scenarios are in `MercVault.Rfq.t.sol` (issue #12).
 
-Binary tests (`agent/crates/merc/tests/cli.rs`): `check_config_names_every_missing_variable`, `check_config_accepts_a_full_environment_and_hides_keys`, `check_config_rejects_a_bad_address`, `live_tick_needs_the_model_settings_without_the_fake_models_flag`, `demo_tick_runs_end_to_end` (one whole tick through the binary), `identity_print_shows_every_record_and_sends_nothing`, `identity_publish_is_a_dry_run_without_confirm`, `identity_publish_names_the_missing_ens_settings`.
+Binary tests (`agent/crates/merc/tests/cli.rs`): `check_config_names_every_missing_variable`, `check_config_accepts_a_full_environment_and_hides_keys`, `check_config_rejects_a_bad_address`, `live_tick_needs_the_model_settings_without_the_fake_models_flag`, `demo_tick_runs_end_to_end` (one whole tick through the binary), `identity_print_shows_every_record_and_sends_nothing`, `identity_publish_is_a_dry_run_without_confirm`, `identity_publish_names_the_missing_ens_settings`, `topics_create_is_a_dry_run_without_confirm`, `topics_create_confirm_names_every_missing_operator_setting`, `topics_create_confirm_refuses_a_bad_network_and_a_bad_key_without_echoing_the_key`.
 
 OpenSpec scenarios of `m6-pooling-and-identity`, task 6.2 (`agent/crates/merc-api/tests/read_ucp.rs`):
 
@@ -128,8 +129,13 @@ cargo test -p merc --test testnet_tick -- --ignored   # testnet, needs deploy/.e
 | Unit | `test/unit/MercVault.<Area>.t.sol` | one area per file: Quoting, Rfq, Hedging, Safety, Pooling, Books, Upgrade |
 | Fuzz | inside unit files, `testFuzz_*` | band edges, quote prices, deposit sizes |
 | Invariant | `test/invariant/MercVault.invariant.t.sol` + `Handler.sol` | the list below |
-| Fork | `test/fork/*.fork.t.sol` | real Stader mint and unstake, real Infinity Pool, real SaucerSwap V2 positions |
+| Fork | `test/fork/*.fork.t.sol` | reads of Hedera mainnet state (list below) |
+| Testnet stand-ins | `test/unit/TestnetStader.t.sol`, `TestnetStader.Vault.t.sol`, `TestnetScripts.t.sol` | the Stader stand-in on the mock HTS, one vault redeem through it, and the testnet scripts on call recorders ([ADR 0037](adr/0037-testnet-stand-ins.md)) |
 | Golden | `test/unit/Golden.t.sol` | `FixedPoint` and `RangeMath` match TOOLS.md values |
+
+What the fork tests prove. They read Hashio mainnet. A Foundry fork cannot run 0x16b, so system contract answers come from `eth_call` through the relay:
+- Read and simulated through `eth_call`: the real Stader rate, a stake from a contract, the HBARX/WHBAR pool identity (tokens, fee, spacing), tick math against the live pool, the position NFT association, and `scheduleCall`.
+- Selector checks only: Stader `unStake` and `withdraw`, position `mint`, `collect` and `burn`, and Infinity Pool `enter` and `leave`. They show that the selector exists, not what the call does.
 
 Invariants (`test/invariant/MercVault.invariant.t.sol`, driven by `Handler.sol`):
 
@@ -147,7 +153,7 @@ Invariants (`test/invariant/MercVault.invariant.t.sol`, driven by `Handler.sol`)
 - `test_handlerExploresRealPaths` runs 600 fixed calls and fails if `setBands`, `recenter` or `resume` never succeed, so the invariants never run on a vault that only reverts.
 - The buy band invariant uses the `minMargin` from when the band was placed. `setLimits` does not move live bands ([MercVault.md §10](contracts/MercVault.md#10-known-limits-hackathon-scope)).
 
-Mocks for unit tests: `test/mocks/` has `MockStader`, `MockInfinityPool`, `MockSaucerPool`, `MockHTS` (etched at 0x167) and `MockHSS` (etched at 0x16b). Fork tests use `hedera-forking`, which emulates HTS on a fork.
+Mocks for unit tests: `test/mocks/` has `MockStader`, `MockInfinityPool`, `MockSaucerPool`, `MockHTS` (etched at 0x167), `MockHSS` (etched at 0x16b) and `MockCallRecorder` (etched at the SaucerSwap testnet addresses, it records the calls of the testnet scripts). Fork tests use `hedera-forking`, which emulates HTS on a fork.
 
 Commands:
 
@@ -193,11 +199,29 @@ Use `scripts/ops.sh` for the steps below ([scripts/README.md](../scripts/README.
 - [ ] Deploy the vault from `development` to testnet: `scripts/ops.sh deploy --execute --account deployer`, then `configure --role guardian --execute --account guardian` and `configure --role agent --execute --account agent`.
 - [ ] `scripts/ops.sh status` shows `config ok`, the agent balance and the vault id (`merc check-config`).
 - [ ] Run for one hour: heartbeat, watchdog and switch schedules appear on HashScan.
-- [ ] Simulated seller (scripts/sim_seller) sells into the band; HCS shows card before fill.
+- [ ] Simulated seller (`ops.sh sim-sell`) sells into the band; HCS shows card before fill.
 - [ ] RFQ round trip with the test client agent; `fillQuote` succeeds; replayed nonce fails.
 - [ ] Stop the agent; dead man's switch pulls the buy side after `deadManDelay`.
 - [ ] Deposit and withdraw mHBAR through UCP checkout.
 - [ ] Record transaction ids in the release PR as evidence.
+
+### 5.1 Testnet stand-ins (issue 69)
+
+Stader has no testnet deployment and the testnet HBARX/WHBAR pool is empty, so the run uses the stand-ins of [ADR 0037](adr/0037-testnet-stand-ins.md). Steps and settings: [scripts/README.md](../scripts/README.md#testnet-stand-ins). Run each command without `--execute` first.
+
+| Step | Command | Proven now (no key) | Waits for a funded keystore |
+|---|---|---|---|
+| 1 | `ops.sh testnet-setup --step stader` | stand-in and token on the mock HTS; a dry run against the testnet RPC lists three transactions | the token id on HashScan |
+| 2 | `ops.sh testnet-setup --step liquidity` | the calls and amounts, on call recorders | pool creation fee, WHBAR wrap and position mint accepted by SaucerSwap |
+| 3 | `ops.sh testnet-setup --step env` | the env lines | the pool address read from the factory |
+| 4 | `ops.sh topics --execute` | dry run, settings and key checks | five topic ids |
+| 5 | `ops.sh sim-sell --amount N` | the `exactInputSingle` call data | the swap moves the pool price |
+| 6 | vault `redeem`, then `completeWithdrawal` after the delay | one vault redeem through the stand-in on mocks | the same on the live HTS |
+
+- [ ] Steps 1 to 3 give a pool with liquidity, and `deploy/.env` holds its lines.
+- [ ] After `sim-sell`, the pool price is inside the buy band and the HCS card comes before the fill.
+- [ ] A hedge redeems HBARX at the stand-in, and the HBAR arrives after `TESTNET_STADER_DELAY_SECS`.
+- [ ] Record the transaction ids in the release PR.
 
 ---
 
@@ -216,4 +240,9 @@ Use `scripts/ops.sh` for the steps below ([scripts/README.md](../scripts/README.
 | Depositor joins and leaves | `MercVault.Pooling.t.sol` (first deposit, cap, KYC), `MercVault.Books.t.sol` (profit fee, queue, wind-down), testnet check |
 | Prompt injection in a feed | `merc-models/tests/injection.rs` (data stays fenced; no locked tool reachable) |
 | Bad prompt file on SIGHUP | `merc-models/tests/prompts.rs::prompt_reload_keeps_old_on_error` |
+| Stader stand-in mints and redeems on HTS (`testnet-demo`) | `TestnetStader.t.sol` (`test_stake_*`, `test_unStake_*`, `test_withdraw_*`) |
+| Vault redeems through the stand-in | `TestnetStader.Vault.t.sol::test_vaultStakesRedeemsAndCollectsThroughTestnetStader` |
+| Setup refuses other chains | `TestnetScripts.t.sol::test_everyStepRefusesAChainThatIsNotTestnet` |
+| Operator commands are dry runs | `scripts/tests/ops_test.sh` (testnet-setup, sim-sell, topics cases) |
+| Topics print env lines | `topics_*` in `agent/crates/merc/tests/cli.rs`, `topics_cmd::tests` |
 | Budget modes and the paid-call cap | `merc-models/tests/budget.rs`, `merc-models/tests/x402.rs`, `merc-models/tests/clients.rs::survival_makes_no_model_call` |
