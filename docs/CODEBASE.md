@@ -766,11 +766,17 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 **`scripts/`**
 
 - `scripts/README.md`
+- `scripts/check_proofs.sh` - Gate for the Lean library: no sorry, no axiom, no compiler shortcut.
 - `scripts/ops.sh` - Operator entry point: deploy, configure and upgrade the vault, run the agent, and show status.
 - `scripts/verify.sh` - Local quality gate for the areas a branch changed, compared with origin/development.
 
+**`scripts/lean/`**
+
+- `scripts/lean/CheckAxioms.lean`
+
 **`scripts/tests/`**
 
+- `scripts/tests/check_proofs_test.sh` - Test for scripts/check_proofs.sh against real Lean: the shipped library passes, and a copy with
 - `scripts/tests/deploy_test.sh` - Checks for deploy/: the agent image layout, the compose file and .env.example.
 - `scripts/tests/ops_test.sh` - Integration test for scripts/ops.sh.
 - `scripts/tests/prompts_test.sh` - Checks the prompt, skill and config files against the code and docs they must agree with.

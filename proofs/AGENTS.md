@@ -16,7 +16,7 @@ Lean 4 theorems that every Merc plan must pass, and the lean-checker service tha
 - `checker/Dockerfile`: build context is `proofs/` (`.dockerignore` drops `.lake` and `target`).
 
 ## Rules
-- Core Lean only. No Mathlib. No `sorry`, `admit`, `axiom`, `native_decide` in `Merc/`.
+- Core Lean only. No Mathlib. No `sorry`, `admit`, `axiom`, `native_decide`, `decide +native` in `Merc/`. `scripts/check_proofs.sh` enforces it.
 - Never weaken a statement to make it compile. Statement changes need a new `_v<n>` statement and an ADR.
 - Hypothesis names match the docs and the checker error mapping.
 - A template side condition is one line: `theorem <name> : <prop> := by decide`. The checker reads the failed condition from that line.
