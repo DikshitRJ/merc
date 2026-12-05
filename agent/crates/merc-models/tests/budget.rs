@@ -3,7 +3,8 @@
 //! Imports: `merc-models` (budget types).
 //! Functions: `daily_budget_follows_the_formula`, `modes_follow_the_budget_left`,
 //! `budget_survival_blocks_models`, `parse_usd_is_exact`,
-//! `parallel_reserves_cannot_overspend_into_survival`, `a_refused_reserve_books_nothing`.
+//! `parallel_reserves_cannot_overspend_into_survival`, `a_refused_reserve_books_nothing`,
+//! `nav_below_the_floor_starts_wind_down`.
 #![allow(clippy::unwrap_used)]
 
 use merc_models::{
@@ -51,6 +52,22 @@ fn modes_follow_the_budget_left() {
     );
     assert!(worth_a_strong_call(30_000, 10_000));
     assert!(!worth_a_strong_call(10_000, 10_000));
+}
+
+/// Scenario: Wind-down. WHEN NAV is below the vault's wind-down floor THEN no model may be called.
+#[test]
+fn nav_below_the_floor_starts_wind_down() {
+    let tracker = BudgetTracker::new(config());
+    tracker.apply_nav(1_000, 2_000);
+    assert_eq!(tracker.state().mode, BudgetMode::WindDown);
+    assert!(!tracker.try_reserve(1));
+    // NAV recovers: the mode follows the budget again.
+    tracker.apply_nav(2_000, 2_000);
+    assert_ne!(tracker.state().mode, BudgetMode::WindDown);
+    assert!(tracker.state().mode.models_allowed());
+    // A floor of zero never starts Wind-down.
+    tracker.apply_nav(0, 0);
+    assert_ne!(tracker.state().mode, BudgetMode::WindDown);
 }
 
 /// Scenario: Survival. WHEN the budget left is below `MODE_SURVIVAL_BELOW_USD` THEN no model

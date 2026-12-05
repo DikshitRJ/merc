@@ -69,6 +69,14 @@ pub struct ProposeLessonIn {
 /// Markout horizons the tool accepts, in seconds.
 const HORIZONS: [u32; 3] = [300, 3_600, 86_400];
 
+/// How long after the horizon the observation may be, in seconds. A later one is another time.
+const MARKOUT_GRACE_S: i64 = 900;
+
+/// True when `observed_at` is close enough after the horizon time `at` to stand for it.
+fn observed_in_time(at: DateTime<Utc>, observed_at: DateTime<Utc>) -> bool {
+    observed_at.signed_duration_since(at).num_seconds() <= MARKOUT_GRACE_S
+}
+
 /// Signed markout `(m − p) / p` in bps, rounded down (toward negative infinity).
 fn markout_bps(fill_price: u128, later: u128) -> Option<i32> {
     let p = i128::try_from(fill_price).ok()?;
@@ -79,6 +87,7 @@ fn markout_bps(fill_price: u128, later: u128) -> Option<i32> {
 
 impl<M: MirrorReader, E: Embedder> ToolBox<M, E> {
     /// Runs a learn tool and returns its output.
+    #[allow(clippy::too_many_lines, reason = "one flat dispatch arm per tool")]
     pub(crate) async fn learn(&self, tool: &str, input: &Value) -> Result<Value, ToolError> {
         let store = self.store()?;
         match tool {
@@ -98,6 +107,11 @@ impl<M: MirrorReader, E: Embedder> ToolBox<M, E> {
                     .ok_or_else(|| {
                         ToolError::MissingContext("no observation after the horizon yet".into())
                     })?;
+                if !observed_in_time(at, observed_at) {
+                    return Err(ToolError::MissingContext(
+                        "no observation near the horizon".into(),
+                    ));
+                }
                 let bps = markout_bps(fill.avg_price.get(), price.get())
                     .ok_or_else(|| ToolError::bad(tool, "markout out of range"))?;
                 store
@@ -170,6 +184,21 @@ impl<M: MirrorReader, E: Embedder> ToolBox<M, E> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_observation_long_after_the_horizon_is_not_used() {
+        let at = DateTime::<Utc>::UNIX_EPOCH;
+        assert!(observed_in_time(at, at));
+        assert!(observed_in_time(
+            at,
+            at + Duration::seconds(MARKOUT_GRACE_S)
+        ));
+        assert!(!observed_in_time(
+            at,
+            at + Duration::seconds(MARKOUT_GRACE_S + 1)
+        ));
+        assert!(!observed_in_time(at, at + Duration::days(2)));
+    }
 
     #[test]
     fn markout_rounds_down() {

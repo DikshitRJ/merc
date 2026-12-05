@@ -73,6 +73,14 @@ tokio::task_local! {
     static CALL: CallContext;
 }
 
+/// The tick id of the enclosing [`paid`] scope, if there is one.
+///
+/// A client that has no tick of its own (the decision model and the embedder) books its payment
+/// with the tick of the step that called it.
+pub(crate) fn scope_tick() -> Option<Uuid> {
+    CALL.try_with(|c| c.tick_id).ok().flatten()
+}
+
 /// Runs `fut` so that every payment made inside it is booked for `ctx`.
 pub async fn paid<F: Future>(ctx: CallContext, fut: F) -> F::Output {
     CALL.scope(ctx, fut).await

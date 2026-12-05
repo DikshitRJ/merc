@@ -161,7 +161,7 @@ Feeds return headlines first. The LLM calls `read_feed_item` to read more. This 
 | `simulate_swap(pool, side, q)` | pool snapshot, trade size | average price, price after, ticks crossed. V2 math walks liquidity tick by tick; V1 uses x·y = k |
 | `exit_loss_bound(q, pool, dt)` | position, pool snapshot, watchdog interval | worst-case loss L = value·s + c (up) and its parts: slippage s(D) at depth D, fees c. Input to Theorem 2 |
 | `backtest(plan, days)` | plan, mirror-node swap history | fills, P&L, idle time. Returns "not available" until M4 |
-| `markout(fill, h)` | fill id, horizon (5 min, 1 h, 24 h) | (m_{t+h} − p_fill) / p_fill in bps |
+| `markout(fill, h)` | fill id, horizon (5 min, 1 h, 24 h) | (m_{t+h} − p_fill) / p_fill in bps. m is the first observation at or after t+h, at most 15 minutes late. A later one gives an error, so a stale price never fills a horizon |
 
 ---
 

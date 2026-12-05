@@ -256,4 +256,11 @@ impl BudgetTracker {
             .unwrap_or_else(PoisonError::into_inner)
             .wind_down = on;
     }
+
+    /// Sets Wind-down from the vault's NAV: on when `nav` is below `wind_down_floor`, off
+    /// otherwise. Both are tinybars. The graph calls this on every tick. A floor of zero never
+    /// starts Wind-down.
+    pub fn apply_nav(&self, nav: u128, wind_down_floor: u128) {
+        self.set_wind_down(nav < wind_down_floor);
+    }
 }

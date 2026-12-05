@@ -208,6 +208,7 @@ sequenceDiagram
   - the budget has room and the mode is Healthy or Frugal.
 - A refused payment fails the call. Nothing is signed.
 - Each payment is stored when it is signed, so the budget counts it even if the retry fails. This errs on the safe side.
+- The engine runs each tick inside `paid(...)` with the tick id. A call without a tick id of its own (Jev, embeddings) books its payment with the tick of that scope.
 - Every payment is stored in `payments` and posted in batches to the HCS ledger topic.
 - Funding: the operator tops up the Base wallet with USDC by hand. Each top-up is logged on HCS. Read-API fees from other agents also arrive on Base.
 
@@ -231,6 +232,7 @@ All amounts are integer micro-USD (1e-6 USD). There are no floats.
 | Survival | budget left < `MODE_SURVIVAL_BELOW_USD` | none. Safety jobs and the heartbeat still run |
 | Wind-down | NAV is below the vault's wind-down floor | none. Sell side only |
 
+- Observe reads NAV and the vault's `windDownFloor` on every tick and calls `BudgetTracker::apply_nav`, so Wind-down starts when NAV is below the floor. The 7-day profit share is not fed yet: the agent has no HBAR/USD price, so the daily budget is the floor.
 - `BudgetTracker` is shared by the x402 payer, which books each payment, and the graph, which reads the mode.
 - Every model client checks the mode itself and returns `ModelError::Budget` in Survival and Wind-down. Every graph step that calls a model checks the mode first, so a tick that enters Survival after Triage ends with no trade. An RFQ in Survival is declined, not failed. The x402 payer checks the budget and books the spend in one step (`BudgetTracker::try_reserve`), so parallel calls cannot all pay from the same balance. Payments are stored when a tick or an RFQ ends, also when it fails.
 - Every payment is a row in `payments`. `ledger_batches` groups rows into `merc.payments.v1` messages for the HCS ledger topic.
