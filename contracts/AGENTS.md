@@ -13,6 +13,7 @@ MercVault: the Hedera smart contract that holds Merc's funds and enforces its li
 - `test/unit`: goldens from TOOLS.md, library tests, and vault suites on `test/utils/VaultTestBase.sol`. `MercVault.Rfq.t.sol` covers `fillQuote` and the EIP-712 vector. `MercVault.Hedging.t.sol` covers `mintAtValue`, `redeem` and `completeWithdrawal`. `MercVault.Pooling.t.sol` covers the share token, `deposit`, `requestWithdraw` and NAV. `MercVault.Books.t.sol` covers `settle`, `snapshot`, `windDown` and the NAV limits. `Nav.t.sol` covers the pure math.
 - `test/mocks`: HTS (with a share token and KYC table) and HSS mocks (etched at 0x167 and 0x16b), Stader and Infinity Pool (they mint, burn and pay), V2 pool and position manager.
 - `test/fork`: few, deterministic checks against Hedera mainnet. System contract and Stader answers come from `eth_call` through the relay, because a Foundry fork cannot run 0x16b and reads native balances in weibars.
+- Pool rules from the PR 31 review ([ADR 0032](../docs/adr/0032-dead-shares-and-entry-shares.md)): the first deposit leaves `DEAD_SHARES` in the vault, the entry price covers `entryShares` only, and a request that cannot pay or return shares goes to the end of the queue.
 - `test/invariant`: `Handler.sol` and `MercVault.invariant.t.sol` (roles, limits, band sides, value stays in the vault). `PoolingHandler.sol` and `MercVault.Pooling.invariant.t.sol` cover NAV: no HBAR appears or vanishes, shares never claim more than NAV, the price falls only after a loss.
 
 ## Rules

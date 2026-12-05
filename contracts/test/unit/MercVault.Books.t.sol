@@ -6,6 +6,8 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {MercVault} from "src/MercVault.sol";
 import {IMercVault} from "src/interfaces/IMercVault.sol";
+import {Nav} from "src/libraries/Nav.sol";
+import {Pooling} from "src/libraries/Pooling.sol";
 import {MockHSS} from "test/mocks/MockHSS.sol";
 import {MockHTS} from "test/mocks/MockHTS.sol";
 import {VaultTestBase} from "test/utils/VaultTestBase.sol";
@@ -43,6 +45,8 @@ contract MercVaultBooksTest is VaultTestBase {
     address internal bob = makeAddr("bob");
     address internal token;
     MercVault internal baseVault;
+    /// Shares of the first deposit that stay in the vault for good.
+    uint256 internal constant DEAD = Pooling.DEAD_SHARES;
 
     function setUp() public override {
         super.setUp();
@@ -70,18 +74,23 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.deal(address(vault), address(vault).balance + 2000e8); // price 1.10
         _requestAll(alice);
 
+        // Alice holds 20000 - DEAD shares. gross = shares * 1.10; gain = shares * 0.10; fee 20%.
+        uint256 shares = 20_000e8 - DEAD;
+        uint256 fee = (shares / 10) / 5;
+        uint256 out = shares * 11 / 10 - fee;
+        uint256 navAfter = 22_000e8 - out;
         vm.expectEmit(address(vault));
-        emit IMercVault.WithdrawPaid(alice, 1, 21_600e8, 400e8);
+        emit IMercVault.WithdrawPaid(alice, 1, out, fee);
         vm.expectEmit(address(vault));
-        emit IMercVault.Settled(1, 400e8, 1e8, 0);
+        emit IMercVault.Settled(1, navAfter, navAfter * 1e8 / DEAD, 0);
         vm.prank(agent);
         vault.settle();
 
-        // gross 20000 * 1.10 = 22000; gain 2000; fee 20% = 400
-        assertEq(alice.balance, 1_000_000e8 - 20_000e8 + 21_600e8);
-        assertEq(address(vault).balance, 400e8, "the fee stays in the vault");
-        assertEq(IERC20(token).totalSupply(), 0, "paid shares are burned");
-        assertEq(IERC20(token).balanceOf(address(vault)), 0);
+        assertEq(alice.balance, 1_000_000e8 - 20_000e8 + out);
+        assertApproxEqAbs(fee, 400e8, 1e5);
+        assertEq(address(vault).balance, navAfter, "the fee stays in the vault");
+        assertEq(IERC20(token).totalSupply(), DEAD, "paid shares are burned");
+        assertEq(IERC20(token).balanceOf(address(vault)), DEAD, "only the dead shares remain");
     }
 
     function test_settle_feeUsesTheWeightedEntryPrice() external {
@@ -91,8 +100,12 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.deal(address(vault), address(vault).balance + 2000e8); // NAV 26000 for 20000 shares
         assertEq(vault.sharePrice(), 1.3e8);
         _requestAll(alice);
+        // 10000 - DEAD shares at 1.00 and 10000 shares at 1.20, price now 1.30.
+        uint256 entry = Nav.blendEntry(10_000e8 - DEAD, 1e8, 10_000e8, 1.2e8);
+        (uint256 gross, uint256 fee) = Nav.payout(20_000e8 - DEAD, 1.3e8, entry, 2000);
+        assertApproxEqAbs(fee, 800e8, 1e6, "20% of 0.20 * 20000");
         vm.expectEmit(address(vault));
-        emit IMercVault.WithdrawPaid(alice, 1, 26_000e8 - 800e8, 800e8); // 20% of 0.20 * 20000
+        emit IMercVault.WithdrawPaid(alice, 1, gross - fee, fee);
         vm.prank(agent);
         vault.settle();
     }
@@ -102,7 +115,7 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.deal(address(vault), 9000e8); // price 0.90
         _requestAll(alice);
         vm.expectEmit(address(vault));
-        emit IMercVault.WithdrawPaid(alice, 1, 9000e8, 0);
+        emit IMercVault.WithdrawPaid(alice, 1, (10_000e8 - DEAD) * 9 / 10, 0);
         vm.prank(agent);
         vault.settle();
     }
@@ -141,8 +154,8 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.warp(block.timestamp + 1 days);
         vm.prank(agent);
         vault.settle();
-        assertEq(alice.balance, balance + 20_000e8);
-        assertEq(IERC20(token).totalSupply(), 0);
+        assertEq(alice.balance, balance + 20_000e8 - DEAD);
+        assertEq(IERC20(token).totalSupply(), DEAD);
     }
 
     function test_settle_paysInOrderAndInBatches() external {
@@ -157,14 +170,14 @@ contract MercVaultBooksTest is VaultTestBase {
         }
         vm.prank(agent);
         vault.settle();
-        assertEq(IERC20(token).totalSupply(), 5 * 100e8, "20 paid, 5 wait");
-        assertEq(makeAddr("holder0").balance, 100e8, "first in, first paid");
+        assertEq(IERC20(token).totalSupply(), 5 * 100e8 + DEAD, "20 paid, 5 wait");
+        assertEq(makeAddr("holder0").balance, 100e8 - DEAD, "first in, first paid");
         assertEq(makeAddr("holder19").balance, 100e8);
         assertEq(makeAddr("holder20").balance, 0);
         vm.warp(block.timestamp + 1 days);
         vm.prank(agent);
         vault.settle();
-        assertEq(IERC20(token).totalSupply(), 0);
+        assertEq(IERC20(token).totalSupply(), DEAD);
         assertEq(makeAddr("holder24").balance, 100e8);
     }
 
@@ -174,12 +187,12 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.deal(address(r), 1000e8);
         vm.prank(address(r));
         r.deposit{value: 1000e8}(vault);
-        r.request(vault, IERC20(token), 1000e8);
+        r.request(vault, IERC20(token), 1000e8 - DEAD);
         _deposit(alice, 1000e8);
         _requestAll(alice);
         vm.prank(agent);
         vault.settle();
-        assertEq(IERC20(token).balanceOf(address(r)), 1000e8, "shares returned");
+        assertEq(IERC20(token).balanceOf(address(r)), 1000e8 - DEAD, "shares returned");
         assertEq(alice.balance, 1_000_000e8, "the next request is still paid");
         assertEq(IERC20(token).totalSupply(), 1000e8);
     }
@@ -191,7 +204,7 @@ contract MercVaultBooksTest is VaultTestBase {
         vault.emergencyStop();
         vm.prank(guardian);
         vault.settle();
-        assertEq(IERC20(token).totalSupply(), 0);
+        assertEq(IERC20(token).totalSupply(), DEAD);
     }
 
     function test_settle_isRestricted() external {
@@ -233,7 +246,7 @@ contract MercVaultBooksTest is VaultTestBase {
         uint256 count = MockHSS(HSS).count();
         _requestAll(alice);
         _runSchedule(first); // the vault calls settle() at its second
-        assertEq(IERC20(token).totalSupply(), 0, "the scheduled run paid the request");
+        assertEq(IERC20(token).totalSupply(), DEAD, "the scheduled run paid the request");
         assertEq(MockHSS(HSS).count(), count + 1, "and scheduled the next day");
         MockHSS.Scheduled memory next = MockHSS(HSS).get(MockHSS(HSS).last());
         assertEq(next.second, block.timestamp + 1 days);
@@ -447,7 +460,7 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.prank(agent);
         vault.settle();
         assertGt(alice.balance, before, "paid");
-        assertEq(IERC20(token).totalSupply(), 0);
+        assertEq(IERC20(token).totalSupply(), DEAD);
     }
 
     function test_windDown_startsWhenNavFallsBelowTheFloor() external {
@@ -494,6 +507,124 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.expectRevert(IMercVault.VaultStopped.selector);
         vm.prank(alice);
         vault.deposit{value: 1e8}();
+    }
+
+    // ---------------------------------------------------------------- post-merge review of PR 31
+
+    /// Review blocker 1: after every holder left, the retained fees back the dead shares. The next
+    /// depositor does not get them.
+    function test_settle_retainedFeesCannotBeCapturedByTheNextDepositor() external {
+        _deposit(alice, 20_000e8);
+        vm.deal(address(vault), address(vault).balance + 2000e8); // price 1.10
+        _requestAll(alice);
+        vm.prank(agent);
+        vault.settle();
+        assertGt(address(vault).balance, 399e8, "the fee stays in the vault");
+        uint256 shares = _deposit(bob, 1e8);
+        assertGt(shares, 1000, "the new depositor gets shares at the fair price");
+        uint256 claim = shares * vault.nav() / IERC20(token).totalSupply();
+        assertLe(claim, 1e8, "and owns no part of the retained fees");
+        assertApproxEqRel(claim, 1e8, 1e15);
+    }
+
+    /// Review major 1: a recipient with a higher entry price cannot lower the fee on shares that
+    /// came by HTS transfer. Those shares pay the fee from 1.00.
+    function test_settle_transferredSharesPayTheFeeDespiteTheRecipientEntryPrice() external {
+        _deposit(alice, 20_000e8);
+        vm.deal(address(vault), address(vault).balance + 10_000e8); // price 1.50
+        assertEq(_deposit(bob, 2), 1, "bob buys one share at 1.50: entry 1.50");
+        uint256 aliceShares = IERC20(token).balanceOf(alice);
+        vm.prank(alice);
+        IERC20(token).transfer(bob, aliceShares);
+        _requestAll(bob);
+        uint256 before = bob.balance;
+        vm.prank(agent);
+        vault.settle();
+        // gross 1.5 * 20000 = 30000; fee 20% of the 0.50 gain on alice's shares = 2000
+        assertApproxEqAbs(bob.balance - before, 28_000e8, 2e6, "the fee was paid");
+    }
+
+    /// Review major 2: a holder that refuses HBAR and cannot take the shares back keeps the
+    /// request. The shares stay locked and come back at a later settle.
+    function test_settle_sharesOfAHolderWhoLostKycAreNotTrapped() external {
+        _deposit(alice, 1000e8);
+        Rejecter r = new Rejecter();
+        _allow(address(r));
+        vm.deal(address(r), 1000e8);
+        vm.prank(address(r));
+        r.deposit{value: 1000e8}(vault);
+        uint256 shares = IERC20(token).balanceOf(address(r));
+        r.request(vault, IERC20(token), shares);
+        MockHTS(HTS).setKyc(token, address(r), false); // the guardian revokes KYC
+
+        vm.prank(agent);
+        vault.settle();
+        assertEq(IERC20(token).balanceOf(address(r)), 0, "the transfer back failed");
+        assertEq(IERC20(token).balanceOf(address(vault)), shares + DEAD, "the shares stay locked");
+        assertEq(IERC20(token).totalSupply(), 2000e8, "nothing was burned");
+
+        MockHTS(HTS).setKyc(token, address(r), true);
+        vm.warp(block.timestamp + 1 days);
+        vm.prank(agent);
+        vault.settle();
+        assertEq(IERC20(token).balanceOf(address(r)), shares, "the request was kept and retried");
+    }
+
+    /// Review minor 1: the snapshot of a settle that starts the wind-down shows the vault after it.
+    function test_settle_snapshotShowsTheVaultAfterAFloorWindDown() external {
+        vm.deal(address(stader), 1_000_000e8);
+        hbarx.mint(address(vault), 1000e8);
+        _deposit(alice, 5000e8);
+        IMercVault.Limits memory l = vault.limits();
+        l.windDownFloor = 100_000e8;
+        vm.prank(guardian);
+        vault.setLimits(l);
+        vm.recordLogs();
+        vm.prank(agent);
+        vault.settle();
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool found;
+        for (uint256 i = 0; i < logs.length; ++i) {
+            if (logs[i].topics[0] != IMercVault.Snapshot.selector) continue;
+            (, uint256 hbarxHeld, uint256 pending,,,) =
+                abi.decode(logs[i].data, (uint256, uint256, uint256, uint256, uint256, uint256));
+            assertEq(hbarxHeld, 0, "HBARX is unstaked");
+            assertGt(pending, 0, "and counted as pending");
+            found = true;
+        }
+        assertTrue(found, "snapshot emitted");
+    }
+
+    /// Review minor 2: the wind-down reports the SAUCE that xSAUCE redeemed, and a failed schedule.
+    function test_windDown_reportsRedeemedSauceAndAFailedSchedule() external {
+        vm.deal(address(stader), 1_000_000e8);
+        hbarx.mint(address(vault), 1000e8);
+        vm.prank(address(baseVault));
+        xsauce.transfer(address(vault), 50_000e6);
+        MockHSS(HSS).setScheduleCode(-1);
+        uint256 sauceBefore = sauce.balanceOf(address(vault));
+        vm.recordLogs();
+        vm.prank(guardian);
+        vault.windDown();
+        uint256 gained = sauce.balanceOf(address(vault)) - sauceBefore;
+        assertGt(gained, 0, "SAUCE arrived");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool redeemed;
+        bool failed;
+        for (uint256 i = 0; i < logs.length; ++i) {
+            bytes32 sig = logs[i].topics[0];
+            if (
+                sig == IMercVault.Redeemed.selector
+                    && logs[i].topics[1] == bytes32(uint256(uint160(address(xsauce))))
+            ) {
+                (, uint256 out) = abi.decode(logs[i].data, (uint256, uint256));
+                assertEq(out, gained, "underlyingOut is the SAUCE that came back");
+                redeemed = true;
+            }
+            if (sig == IMercVault.SystemCallFailed.selector) failed = true;
+        }
+        assertTrue(redeemed, "xSAUCE redemption reported");
+        assertTrue(failed, "the failed schedule is reported");
     }
 
     // ---------------------------------------------------------------- helpers

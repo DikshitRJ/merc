@@ -381,8 +381,8 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-graph/tests/`**
 
-- `agent/crates/merc-graph/tests/rfq.rs`
 - `agent/crates/merc-graph/tests/budget.rs`
+- `agent/crates/merc-graph/tests/rfq.rs`
 - `agent/crates/merc-graph/tests/tick.rs`
 
 **`agent/crates/merc-math/`**

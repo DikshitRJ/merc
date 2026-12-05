@@ -128,6 +128,7 @@ One ERC-7201 struct at `keccak256(abi.encode(uint256(keccak256("merc.storage.Mer
 | `lockedShares` | `mapping(address => uint256)` | mHBAR each holder has locked in the queue (appended in M6) |
 | `pendingTokens` | `mapping(address => uint256)` | token amount unstaked and not yet collected, valued in NAV (appended in M6) |
 | `saucePool`, `sauceToken` | `address` | SAUCE/WHBAR V2 pool and the SAUCE token it prices (appended in M6) |
+| `entryShares` | `mapping(address => uint256)` | shares each holder bought by deposit and still holds; `entryPrice` covers only these (appended after the PR 31 review) |
 | `settleDeadline` | `uint64` | second of the pending scheduled settle (appended in M6) |
 | `queueHead` | `uint256` | index of the first unpaid request in `withdrawQueue` (appended in M6) |
 
@@ -190,9 +191,9 @@ stateDiagram-v2
 | `resume` | watchdog passes now, else `InvariantsBroken(reasons)`; agent if buy size ≤ `guardianAbove`, else guardian |
 | `createShareToken` | guardian; no share token yet; HBAR sent for the HTS fee |
 | `setSauceOracle` | guardian; the 30 minute tick average of the pool is readable |
-| `deposit` | not stopped or winding down; amount > 0; share token exists; depositor has KYC on mHBAR (HTS `isKyc`); NAV readable; shares > 0; `supply × price + deposit ≤ depositCap` (a cap of 0 blocks deposits); mints `d × N / NAV` rounded down (1:1 for the first deposit); records the weighted entry price; starts the loss basis at the first deposit and adds the deposit to it later; schedules the first settle |
+| `deposit` | not stopped or winding down; amount > 0; share token exists; depositor has KYC on mHBAR (HTS `isKyc`); NAV readable; shares > 0; `supply × price + deposit ≤ depositCap` (a cap of 0 blocks deposits); mints `d × N / NAV` rounded down (1:1 for the first deposit, which must be at least 1 HBAR and leaves 1,000,000 share units, `DEAD_SHARES`, in the vault for good, so the supply never returns to zero; error `DepositTooSmall`); records the weighted entry price over the shares the depositor bought; starts the loss basis at the first deposit and adds the deposit to it later; schedules the first settle |
 | `requestWithdraw` | amount > 0; share token exists; the holder approved the vault; moves the shares into the vault and queues the request. Allowed after a stop and in wind-down. The shares stay in the supply, so they stay in the share price until settle burns them |
-| `settle` | agent, guardian or the vault. Collects the fees of the band positions into the vault (the positions stay open). Takes the share price once, from NAV. Pays up to 20 requests in order from `queueHead` at `shares × price` minus `performanceFeeBps` of `shares × (price − entry)` when the price is above the holder's entry price. Stops at the first request that the vault's HBAR cannot pay. A holder that refuses HBAR gets the shares back. Burns the paid shares once. Sets the loss basis to the new NAV, increments the day, emits `Settled` and `Snapshot`, starts the wind-down if NAV < `windDownFloor`, and schedules the next settle unless one is pending or the wind-down is done. If NAV cannot be read, it only emits the snapshot and schedules |
+| `settle` | agent, guardian or the vault. Collects the fees of the band positions into the vault (the positions stay open). Takes the share price once, from NAV. Pays up to 20 requests in order from `queueHead` at `shares × price` minus `performanceFeeBps` of `shares × (price − entry)` when the price is above the holder's entry price. Stops at the first request that the vault's HBAR cannot pay. A holder that refuses HBAR gets the shares back. If the share transfer fails too (for example the holder lost KYC), the request moves to the end of the queue and the shares stay locked until a later settle succeeds. Burns the paid shares once. Sets the loss basis to the new NAV, increments the day, emits `Settled` and `Snapshot`, starts the wind-down if NAV < `windDownFloor`, and schedules the next settle unless one is pending or the wind-down is done. If NAV cannot be read, it only emits the snapshot and schedules |
 | `snapshot` | agent, guardian or the vault. Emits `Snapshot` |
 | `windDown` | guardian or the vault. Once. Removes every band, pauses buying, unstakes or redeems all HBARX and xSAUCE (best effort), blocks deposits and quoting. `settle` and `requestWithdraw` still work |
 
@@ -223,7 +224,7 @@ stateDiagram-v2
 - Inventory is the value of HBARX and xSAUCE, held and inside bands. Pending Stader claims are not inventory.
 - Every value rounds down. Share price = NAV × 1e8 / supply, rounded down, and 1.00 while no share exists.
 - `NavUnavailable`: a rate, a position or the SAUCE price cannot be read. With no SAUCE or xSAUCE held, the SAUCE oracle is not needed.
-- Fee at settle = `performanceFeeBps` × shares × (price − entry) / 1e8 / 1e4, for price above entry. Entry price is the weighted average of the prices paid. Entry 0 counts as 1.00.
+- Fee at settle = `performanceFeeBps` × shares × (price − entry) / 1e8 / 1e4, for price above entry. Entry price is the weighted average of the prices paid. It applies to the holder's `entryShares` only. Other shares in a request pay the fee from 1.00. Entry 0 counts as 1.00.
 
 ---
 
@@ -284,9 +285,9 @@ Steps (testnet; mainnet needs the human's go-ahead):
 8. Verify the source on HashScan (Sourcify).
 
 Library linking:
-- Forge deploys the three adapter libraries in the same run and links their addresses into the implementation.
+- Forge deploys the four external libraries (the three adapters and `Pooling`) in the same run and links their addresses into the implementation.
 - When the chain has the deterministic CREATE2 deployer (`0x4e59…956C`), forge deploys the libraries through it. Otherwise it deploys them with CREATE from the sender. Both paths were checked by hand on a local anvil chain while building PR #25; no automated test covers them.
-- To reuse libraries that already exist, pass `--libraries src/adapters/StaderAdapter.sol:StaderAdapter:<address>` for each one.
+- To reuse libraries that already exist, pass `--libraries src/adapters/StaderAdapter.sol:StaderAdapter:<address>` for each one. Do not forget `src/libraries/Pooling.sol:Pooling:<address>`.
 
 Environment names:
 
@@ -335,10 +336,11 @@ xSAUCE quoting:
 - NAV uses on-chain rates and a SAUCE TWAP. It is not audited.
 - Pooling runs on testnet only, with KYC allowlist and deposit caps.
 - Holders cannot be listed on chain. After a wind-down each holder must call `requestWithdraw`.
-- HBAR in the vault before the first deposit goes to the first depositors, because the first deposit mints 1:1. Fund the gas reserve after it.
+- HBAR in the vault before the first deposit goes to the first depositor, because the first deposit mints 1:1. Fund the gas reserve after it. Later, HBAR that the vault holds with no holder (retained fees after all holders left) backs the dead shares and stays in the vault.
 - Pending Stader claims count at the current rate, not at the rate of the unstake. NAV can read high by one day of staking yield.
 - A deposit moves no price, but NAV moves when a band is filled: the position is valued at the pool's spot split with the token at its redemption value. A trade against a band can only raise NAV.
-- Shares moved between holders by HTS transfer carry no entry price. The fee counts from 1.00 for them.
+- Shares moved between holders by HTS transfer carry no entry price. The fee counts from 1.00 for them, also when the recipient has a higher entry price from a deposit.
+- A request that a holder refuses and that cannot return the shares stays in the queue. While one stays, a wind-down settle is scheduled every day.
 - `settle` pays 20 requests at most. Run it again for the rest.
 - Stader withdrawals depend on Stader staying solvent; Theorem 2 caps the loss only while exits work.
 - The size check counts underlying base units, which undercounts xSAUCE bands in SAUCE. The NAV checks (inventory, daily loss) use the right units.

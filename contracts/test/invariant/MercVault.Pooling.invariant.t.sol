@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {StdInvariant} from "forge-std/StdInvariant.sol";
 import {IMercVault} from "src/interfaces/IMercVault.sol";
+import {Pooling} from "src/libraries/Pooling.sol";
 import {PoolingHandler} from "test/invariant/PoolingHandler.sol";
 import {MockHTS} from "test/mocks/MockHTS.sol";
 import {VaultTestBase} from "test/utils/VaultTestBase.sol";
@@ -62,6 +63,7 @@ contract MercVaultPoolingInvariantTest is StdInvariant, VaultTestBase {
         this.invariant_noHbarAppearsOrVanishes();
         this.invariant_sharesNeverClaimMoreThanNav();
         this.invariant_lockedSharesAreHeldByTheVault();
+        this.invariant_supplyNeverReturnsToZero();
         this.invariant_priceOnlyFallsAfterALoss();
         this.invariant_holdersGainOnlyFromGifts();
     }
@@ -82,9 +84,18 @@ contract MercVaultPoolingInvariantTest is StdInvariant, VaultTestBase {
         assertEq(vault.nav(), address(vault).balance, "only native HBAR is held");
     }
 
-    /// Every locked share sits in the vault until settle burns it.
+    /// Every locked share sits in the vault until settle burns it. The dead shares of the first
+    /// deposit sit there too.
     function invariant_lockedSharesAreHeldByTheVault() public view {
-        assertEq(IERC20(token).balanceOf(address(vault)), handler.lockedShares());
+        uint256 dead = IERC20(token).totalSupply() == 0 ? 0 : Pooling.DEAD_SHARES;
+        assertEq(IERC20(token).balanceOf(address(vault)), handler.lockedShares() + dead);
+    }
+
+    /// Once the first deposit is in, the supply never falls below the dead shares, so the pool is
+    /// never empty again.
+    function invariant_supplyNeverReturnsToZero() public view {
+        if (handler.calls("deposit.ok") == 0) return;
+        assertGe(IERC20(token).totalSupply(), Pooling.DEAD_SHARES);
     }
 
     /// Deposits and payouts round in the vault's favour, so the price never falls by itself.

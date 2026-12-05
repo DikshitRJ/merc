@@ -6,6 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {MercVault} from "src/MercVault.sol";
 import {IMercVault} from "src/interfaces/IMercVault.sol";
 import {FixedPoint} from "src/libraries/FixedPoint.sol";
+import {Pooling} from "src/libraries/Pooling.sol";
 import {RangeMath} from "src/libraries/RangeMath.sol";
 import {MockHSS} from "test/mocks/MockHSS.sol";
 import {MockHTS} from "test/mocks/MockHTS.sol";
@@ -23,6 +24,8 @@ contract MercVaultPoolingTest is VaultTestBase {
     address internal bob = makeAddr("bob");
     address internal token;
     MercVault internal baseVault;
+    /// Shares of the first deposit that stay in the vault for good.
+    uint256 internal constant DEAD = Pooling.DEAD_SHARES;
 
     function setUp() public override {
         super.setUp();
@@ -100,17 +103,47 @@ contract MercVaultPoolingTest is VaultTestBase {
 
     // ---------------------------------------------------------------- deposit
 
-    /// Scenario: First deposit. The first depositor sends 20000 HBAR and gets 20000 mHBAR.
+    /// Scenario: First deposit. The first depositor sends 20000 HBAR and 20000 mHBAR are minted:
+    /// 1:1, and the vault keeps `DEAD` of them for good.
     function test_deposit_firstDepositMintsOneToOne() external {
         vm.expectEmit(address(vault));
-        emit IMercVault.Deposited(alice, 20_000e8, 20_000e8, 1e8);
+        emit IMercVault.Deposited(alice, 20_000e8, 20_000e8 - DEAD, 1e8);
         uint256 shares = _deposit(alice, 20_000e8);
-        assertEq(shares, 20_000e8);
-        assertEq(IERC20(token).balanceOf(alice), 20_000e8, "20000 mHBAR");
+        assertEq(shares, 20_000e8 - DEAD);
+        assertEq(IERC20(token).balanceOf(alice), 20_000e8 - DEAD);
+        assertEq(IERC20(token).balanceOf(address(vault)), DEAD, "the vault keeps the dead shares");
         assertEq(IERC20(token).totalSupply(), 20_000e8);
         assertEq(address(vault).balance, 20_000e8);
         assertEq(vault.nav(), 20_000e8);
         assertEq(vault.sharePrice(), 1e8);
+    }
+
+    /// Review blocker 1: a tiny first deposit plus a donation cannot make a later deposit round to
+    /// nothing. A first deposit below the minimum reverts.
+    function test_deposit_firstDepositBelowTheMinimumReverts() external {
+        vm.expectRevert(
+            abi.encodeWithSelector(IMercVault.DepositTooSmall.selector, Pooling.MIN_FIRST_DEPOSIT)
+        );
+        vm.prank(alice);
+        vault.deposit{value: 1}();
+        vm.expectRevert(
+            abi.encodeWithSelector(IMercVault.DepositTooSmall.selector, Pooling.MIN_FIRST_DEPOSIT)
+        );
+        vm.prank(alice);
+        vault.deposit{value: Pooling.MIN_FIRST_DEPOSIT - 1}();
+        _deposit(alice, Pooling.MIN_FIRST_DEPOSIT); // the minimum itself works
+    }
+
+    /// Review blocker 1: the attacker deposits the minimum and donates 10000 HBAR. A victim who
+    /// deposits 19999 HBAR still owns about 19999 HBAR of the pool.
+    function test_deposit_donationCannotInflateThePriceAgainstALaterDepositor() external {
+        _deposit(alice, Pooling.MIN_FIRST_DEPOSIT);
+        vm.deal(address(vault), address(vault).balance + 10_000e8); // the donation
+        uint256 shares = _deposit(bob, 19_999e8);
+        assertGt(shares, 1e8, "the victim gets a fair number of shares, not 1");
+        uint256 claim = shares * vault.nav() / IERC20(token).totalSupply();
+        assertApproxEqAbs(claim, 19_999e8, 1e5, "rounding loss is below one share unit");
+        assertLe(claim, 19_999e8, "and never in the depositor's favour");
     }
 
     function test_deposit_laterDepositMintsAtNav() external {
@@ -225,8 +258,8 @@ contract MercVaultPoolingTest is VaultTestBase {
         uint256 id = vault.requestWithdraw(5000e8);
         vm.stopPrank();
         assertEq(id, 1);
-        assertEq(IERC20(token).balanceOf(alice), 15_000e8);
-        assertEq(IERC20(token).balanceOf(address(vault)), 5000e8);
+        assertEq(IERC20(token).balanceOf(alice), 15_000e8 - DEAD);
+        assertEq(IERC20(token).balanceOf(address(vault)), 5000e8 + DEAD);
         assertEq(IERC20(token).totalSupply(), 20_000e8, "locked shares stay in the supply");
         assertEq(vault.sharePrice(), 1e8, "and in the price");
     }
@@ -250,8 +283,8 @@ contract MercVaultPoolingTest is VaultTestBase {
         vm.prank(guardian);
         vault.emergencyStop();
         vm.startPrank(alice);
-        IERC20(token).approve(address(vault), 1000e8);
-        assertEq(vault.requestWithdraw(1000e8), 1);
+        IERC20(token).approve(address(vault), 1000e8 - DEAD);
+        assertEq(vault.requestWithdraw(1000e8 - DEAD), 1);
         vm.stopPrank();
     }
 
