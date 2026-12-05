@@ -182,7 +182,7 @@ cd proofs && lake build && cd checker && cargo test
 
 Use `scripts/ops.sh` for the steps below ([scripts/README.md](../scripts/README.md)). Run each command without `--execute` first.
 
-- [ ] Deploy the vault from `development` to testnet: `scripts/ops.sh deploy --execute --account deployer`, then `configure --role guardian` and `configure --role agent`.
+- [ ] Deploy the vault from `development` to testnet: `scripts/ops.sh deploy --execute --account deployer`, then `configure --role guardian --execute --account guardian` and `configure --role agent --execute --account agent`.
 - [ ] `scripts/ops.sh status` shows `config ok`, the agent balance and the vault id (`merc check-config`).
 - [ ] Run for one hour: heartbeat, watchdog and switch schedules appear on HashScan.
 - [ ] Simulated seller (scripts/sim_seller) sells into the band; HCS shows card before fill.
