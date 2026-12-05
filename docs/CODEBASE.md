@@ -214,7 +214,6 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/.sqlx/query-0f5b61131348a7fd9fc5994cd14704d7baec0a00e2d669be8800abdadba48157.json`
 - `agent/.sqlx/query-13679966d936ee081fdfb6332e232f570bfc9930e49283a5446096535704d320.json`
 - `agent/.sqlx/query-18b052f5d8975c6245b7e80cf675383ec54fe5ae5a0e25840ee31179767eaf1a.json`
-- `agent/.sqlx/query-19e3555d899bdd59b754c41cdba85b6381e85dbf11549ffff3edd5af3b636627.json`
 - `agent/.sqlx/query-1c0f0ab4b4e66e5224b9ea54dc17680e16ea6e3a9b3c33c2d52baafc3ff2fac7.json`
 - `agent/.sqlx/query-1c195b11a469c66f77b9ec2d9bf0913227e8b5de5a64c1f5fea8d804b016b185.json`
 - `agent/.sqlx/query-2ecbdaa6971446f53adf2922432bce1c903910189cef251ea4874d5b18a11a79.json`
@@ -226,7 +225,6 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/.sqlx/query-49304ae516cf2e7212aba8ff535910084009e9e50fe671e76bcb6ca0e1e12902.json`
 - `agent/.sqlx/query-4aa00e94e781fd9cc891f854fe17d4634195889fe8f43ac54d861c89795e388c.json`
 - `agent/.sqlx/query-4dc1b782bb60fc3a910efa1d5ae6b0659441dd97ce2a30db73f9e82f5fd87e7a.json`
-- `agent/.sqlx/query-52b735229ffcbaf3e4aaf799d92ce460485e4289d7a42345a9365e6e6fa3aad4.json`
 - `agent/.sqlx/query-567dfb79c8656006c15a9703052a801aee3aa65f83acf4587653d978ca936618.json`
 - `agent/.sqlx/query-5b63c2941c925965eb256b769d5830c12ce8489cf0a77776ac7467ddab8db4c9.json`
 - `agent/.sqlx/query-5e4ca4d7172e192c9044dd977d4a5c2437101bd6a33c44801e9b2785b9458b99.json`
@@ -257,6 +255,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/.sqlx/query-ca9c77727e99b7e6ab5ca7f7bdcde5423930229570e13cbc34153fa234a03d5e.json`
 - `agent/.sqlx/query-ccf5931fc518485f26e0adb42219d198e74dbf7e37f7d3e40c8f83128e46290b.json`
 - `agent/.sqlx/query-d31efe7f067ec5b1f8b450ab4fed714b9d71daef0f66829e6def662f38351db4.json`
+- `agent/.sqlx/query-d52221a8fe3b23d61e877472f738e29ce9ae652ddda4b907b5ce2e9fe407159f.json`
 - `agent/.sqlx/query-d60e18988dcffdc8871b4be7285c2150becd5c07e19723a13c15461ad458d126.json`
 - `agent/.sqlx/query-d72610aacf3037d39e523f59129d6a7355f6b3430b86460419d62941689acc9a.json`
 - `agent/.sqlx/query-dc739226c6b57b61159bdaa71b738dee715836ca1df66ae08477bef2e2f7c4ab.json`
@@ -270,6 +269,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/.sqlx/query-f0df0518b80181c1fa9898593562bb1ecb8b7ff205df2156c6f91fa6ec88c4fb.json`
 - `agent/.sqlx/query-f1bcacd55e79b917885c48e233349330e17938f71afbd663caedea2b58f4859e.json`
 - `agent/.sqlx/query-f3b2c02ad5cc4de85780bff8efd0861b8f6070aa833d6fb3b582c24cd8d06526.json`
+- `agent/.sqlx/query-f761ab031947211d13a3c43df37a6cd628a329304c1803636d829ec49e1831dc.json`
 - `agent/.sqlx/query-f83debb7abad47af4e8822f51c5e7942cf9dca4fadcea3c19607e85302197db4.json`
 
 **`agent/crates/merc/`**
@@ -343,6 +343,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/crates/merc-domain/src/hash.rs`
 - `agent/crates/merc-domain/src/history.rs`
 - `agent/crates/merc-domain/src/lib.rs`
+- `agent/crates/merc-domain/src/money_tests.rs`
 - `agent/crates/merc-domain/src/observation.rs`
 - `agent/crates/merc-domain/src/plan.rs`
 - `agent/crates/merc-domain/src/receipt.rs`
@@ -538,6 +539,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/migrations/0018_feeds.sql`
 - `agent/migrations/0019_feed_items.sql`
 - `agent/migrations/0020_hcs_messages.sql`
+- `agent/migrations/0021_quotes_indexes.sql`
 
 **`config/`**
 

@@ -70,8 +70,7 @@ expression: schema_for!(Plan)
           "$ref": "#/$defs/ReceiptId"
         },
         "value": {
-          "type": "integer",
-          "minimum": 0
+          "$ref": "#/$defs/Money"
         }
       },
       "additionalProperties": false,
@@ -97,6 +96,19 @@ expression: schema_for!(Plan)
           "description": "Hold the position.",
           "type": "string",
           "const": "hold"
+        }
+      ]
+    },
+    "Money": {
+      "description": "Non-negative integer. Use a decimal string above 18446744073709551615.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9]+$"
         }
       ]
     },

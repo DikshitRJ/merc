@@ -22,6 +22,8 @@ One file per table group in `src/`. `src/codec.rs` converts numeric text, ppm, h
 ## Rules
 - SQL lives only here, as `sqlx::query!` macros. Never build SQL from model text.
 - Money columns are `numeric(39, 0)`. Read them as `::text` and parse; write them as `$n::text::numeric`. No floats.
+- Days are UTC days: `pnl_summary` uses `date_trunc('day', at, 'UTC')`, so the session time zone never matters.
+- `spent_since` is AI spend. It leaves out `topup` payments, which move money into the wallet.
 - `query_history` rejects a filter that does not apply to the kind.
 - After any SQL change, run `cargo sqlx prepare --workspace` with `DATABASE_URL` set and commit `agent/.sqlx`. CI builds with `SQLX_OFFLINE=true`.
 - New table: a new migration file. Never edit an applied migration.

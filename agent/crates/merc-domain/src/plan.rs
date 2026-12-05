@@ -1,6 +1,6 @@
 //! The plan the Plan step returns (docs/TOOLS.md §9).
 //!
-//! Every number is `{ "value": <int>, "receipt": "<id>" }`. Guard rejects a plan whose numbers
+//! Every number is `{ "value": <int or decimal string>, "receipt": "<id>" }`. Guard rejects a plan whose numbers
 //! do not match a receipt.
 //!
 //! Imports: `merc-math` units, `serde`, `schemars`.
@@ -16,7 +16,7 @@ use crate::{DomainError, ReceiptId};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cited<T> {
-    /// The integer value (a 1e8 price or base units).
+    /// The integer value (a 1e8 price or base units). A decimal string is accepted too.
     pub value: T,
     /// Id of the receipt that holds this value.
     pub receipt: ReceiptId,
@@ -32,7 +32,7 @@ impl<T> JsonSchema for Cited<T> {
         schemars::json_schema!({
             "type": "object",
             "properties": {
-                "value": { "type": "integer", "minimum": 0 },
+                "value": generator.subschema_for::<crate::schema_types::MoneySchema>(),
                 "receipt": receipt
             },
             "required": ["value", "receipt"],
@@ -155,8 +155,8 @@ impl Plan {
         self.bands.iter().find(|b| b.side == side)
     }
 
-    /// Checks the structure: one or two bands, at most one per side, `lower < upper`, a
-    /// non-zero amount, and a quoted token (HBARX or xSAUCE).
+    /// Checks the structure: one or two bands, at most one per side, `0 < lower < upper`, a
+    /// non-zero lower edge and amount, and a quoted token (HBARX or xSAUCE).
     ///
     /// # Errors
     /// Returns [`DomainError::InvalidPlan`] naming the broken rule.
@@ -172,6 +172,11 @@ impl Plan {
             return Err(DomainError::InvalidPlan("at most one band per side"));
         }
         for band in &self.bands {
+            if band.lower.value.get() == 0 {
+                return Err(DomainError::InvalidPlan(
+                    "band lower edge must be above zero",
+                ));
+            }
             if band.lower.value >= band.upper.value {
                 return Err(DomainError::InvalidPlan(
                     "band lower edge must be below upper edge",
@@ -227,6 +232,16 @@ pub(crate) mod tests {
         assert!(serde_json::from_str::<Plan>(&extra).is_err());
         let bad_id = TOOLS_EXAMPLE.replacen("\"t8\"", "\"receipt-8\"", 1);
         assert!(serde_json::from_str::<Plan>(&bad_id).is_err());
+    }
+
+    // Review #50: a zero lower edge fails `avg_fill` later, so validate must reject it.
+    #[test]
+    fn validate_rejects_a_zero_lower_edge() {
+        let mut plan: Plan = serde_json::from_str(TOOLS_EXAMPLE).unwrap();
+        plan.bands[0].lower.value = Price::new(0);
+        assert!(plan.validate().is_err());
+        plan.bands[0].lower.value = Price::new(1);
+        plan.validate().unwrap();
     }
 
     #[test]

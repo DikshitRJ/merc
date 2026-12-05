@@ -27,7 +27,7 @@ pub struct LessonHit {
 /// Realised and open P&L for one day, token, side and label.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PnlRow {
-    /// Day (UTC midnight).
+    /// Day (UTC midnight, whatever the session time zone is).
     pub day: DateTime<Utc>,
     /// Token name.
     pub token: String,
@@ -193,7 +193,7 @@ impl Store {
     ) -> Result<Vec<PnlRow>, StoreError> {
         let token = token.map(|t| serde_name(&t)).transpose()?;
         let rows = sqlx::query!(
-            r#"select date_trunc('day', at) as "day!", token, side, label,
+            r#"select date_trunc('day', at, 'UTC') as "day!", token, side, label,
                       coalesce(sum(pnl) filter (where closed_at is not null), 0)::text as "realized!",
                       count(*) filter (where closed_at is null) as "open!"
                from fills
@@ -241,13 +241,14 @@ impl Store {
         Ok(())
     }
 
-    /// Total micro-USD paid since `since` (budget input).
+    /// Total micro-USD of AI spend since `since` (budget input). Wallet top-ups are not spend.
     ///
     /// # Errors
     /// Returns [`StoreError::Db`] or [`StoreError::Corrupt`].
     pub async fn spent_since(&self, since: DateTime<Utc>) -> Result<u64, StoreError> {
         let total = sqlx::query_scalar!(
-            r#"select coalesce(sum(usd_micros), 0)::bigint as "total!" from payments where at >= $1"#,
+            r#"select coalesce(sum(usd_micros), 0)::bigint as "total!" from payments
+               where at >= $1 and kind <> 'topup'"#,
             since
         )
         .fetch_one(&self.pool)

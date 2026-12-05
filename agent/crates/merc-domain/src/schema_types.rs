@@ -3,8 +3,11 @@
 //! `merc-math` must not depend on `schemars`, so these types copy the serde names of
 //! [`merc_math::Token`] and [`merc_math::Side`]. A test keeps them in sync.
 //!
+//! Money fields also use [`MoneySchema`] and [`SignedMoneySchema`]: an integer or a decimal
+//! string, because money above `u64::MAX` travels as a string (ADR 0025).
+//!
 //! Imports: `schemars`, `serde`.
-//! Exports (crate only): `TokenSchema`, `SideSchema`.
+//! Exports (crate only): `TokenSchema`, `SideSchema`, `MoneySchema`, `SignedMoneySchema`.
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -34,6 +37,44 @@ pub(crate) enum TokenSchema {
     /// USD Coin.
     #[serde(rename = "USDC")]
     Usdc,
+}
+
+/// A `u128` price or amount: a JSON integer, or a decimal string above `u64::MAX`.
+pub(crate) struct MoneySchema;
+
+impl JsonSchema for MoneySchema {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Money".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "Non-negative integer. Use a decimal string above 18446744073709551615.",
+            "anyOf": [
+                { "type": "integer", "minimum": 0 },
+                { "type": "string", "pattern": "^[0-9]+$" }
+            ]
+        })
+    }
+}
+
+/// An `i128` profit or loss: a JSON integer, or a decimal string outside the 64-bit range.
+pub(crate) struct SignedMoneySchema;
+
+impl JsonSchema for SignedMoneySchema {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "SignedMoney".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "Integer. Use a decimal string outside the 64-bit range.",
+            "anyOf": [
+                { "type": "integer" },
+                { "type": "string", "pattern": "^-?[0-9]+$" }
+            ]
+        })
+    }
 }
 
 /// Side names as they appear in JSON.

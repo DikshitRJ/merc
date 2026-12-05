@@ -19,14 +19,15 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use merc_domain::{
     ActionCall, ActionStatus, Amount, Bps, Card, ExecutedAction, Fill, FillSource, Hash32,
     HcsEnvelope, HcsMessage, HcsTopic, HistoryKind, HistoryOutcome, HistoryQuery, HistorySort,
-    Judgment, Label, Lesson, Markout, Observation, Plan, Pnl, PoolState, Price, Prob, Receipt,
-    ReceiptId, RfqStatus, Side, TickKind, TickOutcome, Token, TokenKeys,
+    Judgment, Label, Lesson, Markout, Observation, Payment, Plan, Pnl, PoolState, Price, Prob,
+    Receipt, ReceiptId, RfqStatus, Side, TickKind, TickOutcome, Token, TokenKeys,
 };
 use merc_store::{
     EMBEDDING_DIM, FEED_PAGE_CHARS, NewFeedItem, NewPlan, NewQuote, NewRfq, ProofStatus, Store,
     StoreError,
 };
 use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 
 fn t0() -> DateTime<Utc> {
@@ -102,6 +103,13 @@ async fn observations_and_receipts_round_trip(pool: PgPool) {
     let obs = observation(tick, t0(), 123_500_000);
     store.insert_observation(&obs).await.unwrap();
     assert_eq!(store.observation(obs.id).await.unwrap(), obs);
+
+    // Review #51: the snapshot JSON must hold u128 above 64 bits.
+    let mut huge = observation(tick, t0() - Duration::hours(1), 123_500_000);
+    huge.rate = Price::new(u128::MAX);
+    huge.pool.reserve_underlying = Amount::new(u128::from(u64::MAX) + 1);
+    store.insert_observation(&huge).await.unwrap();
+    assert_eq!(store.observation(huge.id).await.unwrap(), huge);
     assert_eq!(
         store.latest_observation(Token::Hbarx).await.unwrap(),
         Some(obs.clone())
@@ -224,7 +232,7 @@ async fn cards_plans_and_judgments_round_trip(pool: PgPool) {
         "token": "HBARX", "pool": "0x00000000000000000000000000000000004a3b2c",
         "bands": [{ "side": "buy", "lower": {"value": 127000000, "receipt": "t8"},
                     "upper": {"value": 128500000, "receipt": "t8"},
-                    "amount": {"value": 1277500000000_u64, "receipt": "t11"} }],
+                    "amount": {"value": "20000000000000000000", "receipt": "t11"} }],
         "expected_profit": {"value": 22522010000_u64, "receipt": "t8"},
         "loss_bound": {"value": 63875000000_u64, "receipt": "t9"},
         "exit_route": "redeem"
@@ -424,6 +432,109 @@ async fn query_history_filters_sorts_and_pages(pool: PgPool) {
         .unwrap();
     assert_eq!(summary.len(), 1);
     assert_eq!(summary[0].realized, Pnl::new(1_150));
+}
+
+fn payment(kind: &str, usd_micros: u64, at: DateTime<Utc>) -> Payment {
+    Payment {
+        id: Uuid::now_v7(),
+        tick_id: None,
+        kind: kind.into(),
+        model: "test".into(),
+        usd_micros,
+        base_tx: None,
+        at,
+    }
+}
+
+// Review #51: a wallet top-up is not AI spend.
+#[sqlx::test(migrations = "../../migrations")]
+async fn spent_since_ignores_wallet_top_ups(pool: PgPool) {
+    let store = Store::from_pool(pool);
+    let midnight = t0() - Duration::hours(14);
+    store
+        .insert_payment(&payment("llm", 1_500, t0()))
+        .await
+        .unwrap();
+    store
+        .insert_payment(&payment("data", 500, t0()))
+        .await
+        .unwrap();
+    store
+        .insert_payment(&payment("topup", 50_000_000, t0()))
+        .await
+        .unwrap();
+    store
+        .insert_payment(&payment("llm", 9_000, midnight - Duration::hours(1)))
+        .await
+        .unwrap();
+    assert_eq!(store.spent_since(midnight).await.unwrap(), 2_000);
+}
+
+// Review #51: days are UTC days whatever the session time zone is.
+#[sqlx::test(migrations = "../../migrations")]
+async fn pnl_summary_buckets_by_utc_day_in_any_session_time_zone(pool: PgPool) {
+    let options = pool.connect_options().as_ref().clone();
+    let zoned = PgPoolOptions::new()
+        .max_connections(1)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query("set time zone 'Asia/Kolkata'")
+                    .execute(conn)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect_with(options)
+        .await
+        .unwrap();
+    let store = Store::from_pool(zoned);
+    // 02:00 UTC on 8 December is still 7 December in New York and 07:30 on 8 December in
+    // Kolkata. 20:00 UTC on 7 December is 01:30 on 8 December in Kolkata.
+    let early = Utc.with_ymd_and_hms(2026, 12, 8, 2, 0, 0).unwrap();
+    let late = Utc.with_ymd_and_hms(2026, 12, 7, 20, 0, 0).unwrap();
+    for at in [early, late] {
+        store
+            .insert_fill(&fill(Token::Hbarx, Side::Buy, 5, at))
+            .await
+            .unwrap();
+    }
+    let rows = store.pnl_summary(None, None, None).await.unwrap();
+    let days: Vec<_> = rows.iter().map(|r| r.day).collect();
+    assert_eq!(
+        days,
+        vec![
+            Utc.with_ymd_and_hms(2026, 12, 8, 0, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 12, 7, 0, 0, 0).unwrap()
+        ]
+    );
+}
+
+// Review #51: a P&L row must serialize even when the sum leaves the 64-bit range.
+#[sqlx::test(migrations = "../../migrations")]
+async fn pnl_rows_serialize_beyond_64_bits(pool: PgPool) {
+    let store = Store::from_pool(pool);
+    let mut f = fill(Token::Hbarx, Side::Buy, 5, t0());
+    f.pnl = Some(Pnl::new(-10_000_000_000_000_000_000));
+    f.closed_at = Some(t0());
+    store.insert_fill(&f).await.unwrap();
+    let rows = store.pnl_summary(None, None, None).await.unwrap();
+    let json = serde_json::to_value(&rows).unwrap();
+    assert_eq!(json[0]["realized"], "-10000000000000000000");
+}
+
+// Review #51: the quote lookups need indexes on the RFQ and on time.
+#[sqlx::test(migrations = "../../migrations")]
+async fn quotes_have_lookup_indexes(pool: PgPool) {
+    let names: Vec<String> =
+        sqlx::query_scalar("select indexname::text from pg_indexes where tablename = 'quotes'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert!(names.contains(&"quotes_rfq_idx".to_owned()), "{names:?}");
+    assert!(
+        names.contains(&"quotes_created_idx".to_owned()),
+        "{names:?}"
+    );
 }
 
 #[sqlx::test(migrations = "../../migrations")]

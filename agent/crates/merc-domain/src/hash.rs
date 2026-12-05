@@ -30,7 +30,8 @@ impl Hash32 {
     pub fn parse(text: &str) -> Result<Self, DomainError> {
         let hex = text.strip_prefix("0x").unwrap_or(text);
         let bad = || DomainError::InvalidHex(text.to_owned());
-        if hex.len() != 64 {
+        // `from_str_radix` accepts a leading sign, so check every character first.
+        if hex.len() != 64 || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
             return Err(bad());
         }
         let mut out = [0_u8; 32];
@@ -165,6 +166,14 @@ mod tests {
     fn hash_rejects_bad_input() {
         assert!(Hash32::parse("0x12").is_err());
         assert!(Hash32::parse(&format!("0x{}", "zz".repeat(32))).is_err());
+    }
+
+    // Review #50: `u8::from_str_radix` accepts a leading plus sign.
+    #[test]
+    fn hash_rejects_signed_byte_pairs() {
+        assert!(Hash32::parse(&format!("0x+a{}", "00".repeat(31))).is_err());
+        assert!(Hash32::parse(&format!("0x-a{}", "00".repeat(31))).is_err());
+        assert!(Hash32::parse(&format!("0x{}", "+a".repeat(32))).is_err());
     }
 
     #[test]

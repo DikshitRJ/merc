@@ -104,7 +104,7 @@ pub struct Card {
     #[schemars(with = "crate::schema_types::TokenSchema")]
     pub token: Token,
     /// Lowest redemption value assumed over the horizon, 1e8.
-    #[schemars(with = "u128")]
+    #[schemars(with = "crate::schema_types::MoneySchema")]
     pub r_min: Price,
     /// Horizon in hours.
     pub horizon_h: u32,

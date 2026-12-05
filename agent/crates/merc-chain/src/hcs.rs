@@ -1,7 +1,8 @@
 //! HCS topic submits through hiero-sdk.
 //!
-//! Messages above 1,024 bytes go out in chunks. The receipt holds the sequence number and
-//! consensus time of the last chunk, which is when the whole message is on the topic.
+//! Messages above 1,024 bytes go out in chunks. Every chunk must reach consensus. The receipt
+//! holds the sequence number and consensus time of the last chunk, which is when the whole
+//! message is on the topic.
 //!
 //! Imports: `hiero-sdk` (client, operator key, `TopicMessageSubmitTransaction`), `chrono`.
 //! Exports: [`HieroHcs`].
@@ -59,6 +60,27 @@ impl HieroHcs {
     }
 }
 
+/// Waits for the receipt of every chunk, in order, and returns them.
+///
+/// Stops at the first chunk that fails, so an early chunk that missed consensus is never
+/// hidden behind a good last chunk.
+///
+/// # Errors
+/// Returns the error of the first chunk whose receipt fails.
+async fn receipts_of_all<'a, R, T, Fut>(
+    chunks: &'a [R],
+    mut receipt: impl FnMut(&'a R) -> Fut,
+) -> Result<Vec<T>, ChainError>
+where
+    Fut: Future<Output = Result<T, ChainError>>,
+{
+    let mut out = Vec::with_capacity(chunks.len());
+    for chunk in chunks {
+        out.push(receipt(chunk).await?);
+    }
+    Ok(out)
+}
+
 impl HcsPublisher for HieroHcs {
     async fn submit(&self, topic: &str, message: Vec<u8>) -> Result<HcsReceipt, ChainError> {
         let topic_id =
@@ -79,12 +101,20 @@ impl HcsPublisher for HieroHcs {
         let last = responses
             .last()
             .ok_or_else(|| ChainError::Hedera("no transaction sent".into()))?;
-        let receipt = within(self.timeouts.confirm, async {
-            last.get_receipt(&self.client)
-                .await
-                .map_err(|e| ChainError::Hedera(e.to_string()))
+        // `execute_all` does not wait for consensus on a topic submit. Every chunk needs its
+        // receipt, because the whole message is on the topic only when all chunks are.
+        let receipts = receipts_of_all(&responses, |chunk| {
+            within(self.timeouts.confirm, async {
+                chunk
+                    .get_receipt(&self.client)
+                    .await
+                    .map_err(|e| ChainError::Hedera(e.to_string()))
+            })
         })
         .await?;
+        let receipt = receipts
+            .last()
+            .ok_or_else(|| ChainError::Hedera("no receipt".into()))?;
         let record = within(self.timeouts.confirm, async {
             last.get_record(&self.client)
                 .await
@@ -109,7 +139,44 @@ impl HcsPublisher for HieroHcs {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
     use super::*;
+
+    // Review #52: a failed early chunk must fail the submit, whatever the last chunk did.
+    #[tokio::test]
+    async fn an_early_chunk_failure_fails_the_submit() {
+        let calls = AtomicU32::new(0);
+        let r = receipts_of_all(&[1_u32, 2, 3], |n| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            let n = *n;
+            async move {
+                if n == 1 {
+                    Err(ChainError::Hedera("TRANSACTION_EXPIRED".into()))
+                } else {
+                    Ok(n)
+                }
+            }
+        })
+        .await;
+        assert!(matches!(r, Err(ChainError::Hedera(_))));
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "stops at the first failure"
+        );
+    }
+
+    #[tokio::test]
+    async fn every_chunk_receipt_is_awaited_in_order() {
+        let r = receipts_of_all(&[1_u32, 2, 3], |n| {
+            let n = *n;
+            async move { Ok(n * 10) }
+        })
+        .await
+        .unwrap();
+        assert_eq!(r, vec![10, 20, 30]);
+    }
 
     #[tokio::test]
     async fn bad_config_is_rejected_without_leaking_the_key() {

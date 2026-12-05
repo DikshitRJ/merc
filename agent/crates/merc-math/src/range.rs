@@ -132,8 +132,9 @@ pub fn fill_profit(
     let gross = idiv_floor(imul(filled_s, edge)?, signed(PRICE_SCALE)?)?;
     let profit = isub(gross, signed(fees.get())?)?;
 
-    // A gain divides by the notional rounded up and a loss by the notional rounded down (at
-    // least 1 base unit), so the percentage always rounds against Merc.
+    // A gain divides by the notional rounded up and a loss by the notional rounded down, so
+    // the percentage always rounds against Merc. A notional below 1 base unit uses its exact
+    // value.
     let exact_notional = mul(filled.get(), avg.get())?;
     let pct = if exact_notional == 0 {
         0
@@ -141,9 +142,16 @@ pub fn fill_profit(
         let notional = if profit >= 0 {
             div_up(exact_notional, PRICE_SCALE)?
         } else {
-            div_down(exact_notional, PRICE_SCALE)?.max(1)
+            div_down(exact_notional, PRICE_SCALE)?
         };
-        idiv_floor(imul(profit, i128::from(BPS))?, signed(notional)?)?
+        if notional == 0 {
+            // A loss on less than 1 base unit: use the exact notional so the size of the loss
+            // is not understated. Rounding up to 1 base unit would halve it.
+            let scaled = imul(imul(profit, i128::from(BPS))?, signed(PRICE_SCALE)?)?;
+            idiv_floor(scaled, signed(exact_notional)?)?
+        } else {
+            idiv_floor(imul(profit, i128::from(BPS))?, signed(notional)?)?
+        }
     };
     let pct_bps = i64::try_from(pct).map_err(|_| MathError::Overflow)?;
     Ok(FillProfit {
@@ -219,6 +227,23 @@ mod tests {
             implied >= avg && implied - avg <= 2,
             "implied {implied}, avg {avg}"
         );
+    }
+
+    // Review #50: a loss on a notional below 1 base unit must not be understated.
+    #[test]
+    fn loss_on_a_sub_unit_notional_is_not_understated() {
+        let out = fill_profit(
+            Side::Buy,
+            p(50_000_000),
+            p(50_000_000),
+            p(1),
+            Amount::new(1),
+            Amount::ZERO,
+        )
+        .unwrap();
+        assert_eq!(out.profit, Pnl::new(-1));
+        // Exact notional is 0.5 base units, so -1 / 0.5 = -200% = -20,000 bps.
+        assert_eq!(out.pct_bps, -20_000);
     }
 
     #[test]

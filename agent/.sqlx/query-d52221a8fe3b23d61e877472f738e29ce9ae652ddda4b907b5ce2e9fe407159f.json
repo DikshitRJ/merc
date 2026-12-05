@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select date_trunc('day', at) as \"day!\", token, side, label,\n                      coalesce(sum(pnl) filter (where closed_at is not null), 0)::text as \"realized!\",\n                      count(*) filter (where closed_at is null) as \"open!\"\n               from fills\n               where ($1::timestamptz is null or at >= $1) and ($2::timestamptz is null or at < $2)\n                 and ($3::text is null or token = $3)\n               group by 1, 2, 3, 4 order by 1 desc, 2, 3, 4",
+  "query": "select date_trunc('day', at, 'UTC') as \"day!\", token, side, label,\n                      coalesce(sum(pnl) filter (where closed_at is not null), 0)::text as \"realized!\",\n                      count(*) filter (where closed_at is null) as \"open!\"\n               from fills\n               where ($1::timestamptz is null or at >= $1) and ($2::timestamptz is null or at < $2)\n                 and ($3::text is null or token = $3)\n               group by 1, 2, 3, 4 order by 1 desc, 2, 3, 4",
   "describe": {
     "columns": [
       {
@@ -71,5 +71,5 @@
       null
     ]
   },
-  "hash": "52b735229ffcbaf3e4aaf799d92ce460485e4289d7a42345a9365e6e6fa3aad4"
+  "hash": "d52221a8fe3b23d61e877472f738e29ce9ae652ddda4b907b5ce2e9fe407159f"
 }
