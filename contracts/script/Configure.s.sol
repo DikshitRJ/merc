@@ -8,17 +8,32 @@ import {IMercVault} from "src/interfaces/IMercVault.sol";
 
 /// @title Configure
 /// @author Merc
-/// @notice Configures a freshly deployed MercVault: the guardian adds HBARX and xSAUCE, then
-/// the agent sends the first heartbeat and the first watchdog run.
-/// @dev Two signers, so run it in two steps:
-/// `forge script script/Configure.s.sol --sig "runGuardian()" --account guardian --broadcast`
-/// then `forge script script/Configure.s.sol --sig "runAgent()" --account agent --broadcast`.
+/// @notice Plans the calls that configure a freshly deployed MercVault: the guardian adds HBARX
+/// and xSAUCE, then the agent sends the first heartbeat and the first watchdog run.
+/// @dev Forge only plans. `setTokenConfig` associates tokens through HTS (0x167),
+/// `createShareToken` creates mHBAR through HTS, and `watchdog` and `heartbeat` use the schedule
+/// service (0x16b).
+/// Forge runs every call of a script on a local EVM first, where those addresses have no code, so
+/// a broadcast would stop at the first such call (issue 73). The script prints one
+/// `CALL <to> <valueInWei> <data>` line for each call, and `scripts/ops.sh configure` sends each
+/// line with `cast send`, which estimates gas on the Hedera relay.
+/// Run it through `ops.sh configure --role guardian|agent`.
 /// xSAUCE is skipped while SAUCERSWAP_V2_POOL_XSAUCE_SAUCE is not set: no xSAUCE/SAUCE V2 pool
 /// exists on mainnet. Two M6 steps are optional: the SAUCE price oracle runs when
 /// SAUCERSWAP_V2_POOL_SAUCE_WHBAR is set, and `createShareToken` (mHBAR) runs when
 /// GUARDIAN_KYC_PUBLIC_KEY is set and the vault has no share token yet. MHBAR_CREATE_FEE is the
 /// value sent with the creation call, in the unit of the RPC (weibars on the Hedera relay).
 contract Configure is MercScript {
+    /// @notice One planned transaction.
+    /// @param to The target, the vault proxy.
+    /// @param value Value in the unit of the RPC (weibars on the Hedera relay).
+    /// @param data Call data.
+    struct Call {
+        address to;
+        uint256 value;
+        bytes data;
+    }
+
     /// @notice Env name of the xSAUCE/SAUCE V2 pool. Empty skips xSAUCE.
     string internal constant XSAUCE_POOL = "SAUCERSWAP_V2_POOL_XSAUCE_SAUCE";
     /// @notice Env name of the SAUCE/WHBAR V2 pool for the SAUCE price. Empty skips the oracle.
@@ -28,52 +43,94 @@ contract Configure is MercScript {
     /// @notice Env name of the value sent with `createShareToken`.
     string internal constant MHBAR_FEE = "MHBAR_CREATE_FEE";
 
-    /// @notice Runs both steps. Needs the guardian and the agent keys in one forge run.
-    function run() external {
-        runGuardian();
-        runAgent();
+    /// @notice Prints the guardian calls. Sends nothing.
+    function printGuardianCalls() external view {
+        _print(planGuardian());
     }
 
-    /// @notice Guardian step: `setTokenConfig` for HBARX, and for xSAUCE when its pool is set.
+    /// @notice Prints the agent calls. Sends nothing.
+    function printAgentCalls() external view {
+        _print(planAgent());
+    }
+
+    /// @notice Guardian calls: `setTokenConfig` for HBARX, and for xSAUCE when its pool is set.
     /// Then the SAUCE price oracle and the mHBAR share token, each when its env name is set.
-    function runGuardian() public {
+    /// @dev Reads `shareToken` from the vault, a plain storage read. No call reaches HTS or HSS.
+    /// @return calls The calls, in the order to send them.
+    function planGuardian() public view returns (Call[] memory calls) {
         MercVault vault = MercVault(payable(_envHederaAddress("VAULT_ADDRESS")));
-        address guardian = _envHederaAddress("GUARDIAN_EVM_ADDRESS");
         // The xSAUCE names are read only when its pool is set.
         bool withXsauce = _envOptionalHederaAddress(XSAUCE_POOL) != address(0);
-        IMercVault.TokenConfig memory hbarx = hbarxConfig();
-        address hbarxAddr = hbarxToken();
-        IMercVault.TokenConfig memory xsauce;
-        address xsauceAddr;
-        if (withXsauce) (xsauce, xsauceAddr) = (xsauceConfig(), xsauceToken());
-        vm.startBroadcast(guardian);
-        vault.setTokenConfig(hbarxAddr, hbarx);
-        if (withXsauce) vault.setTokenConfig(xsauceAddr, xsauce);
-        address saucePool = _envOptionalHederaAddress(SAUCE_POOL);
-        if (saucePool != address(0)) {
-            vault.setSauceOracle(_envHederaAddress("SAUCE_TOKEN_ID"), saucePool);
-        }
-        bytes memory kycKey = vm.envOr(KYC_KEY, bytes(""));
-        bool createToken = kycKey.length != 0 && vault.shareToken() == address(0);
-        if (createToken) vault.createShareToken{value: vm.envUint(MHBAR_FEE)}(kycKey);
-        vm.stopBroadcast();
-        if (!withXsauce) {
+        calls = new Call[](4);
+        uint256 n;
+        calls[n++] = Call(
+            address(vault),
+            0,
+            abi.encodeCall(MercVault.setTokenConfig, (hbarxToken(), hbarxConfig()))
+        );
+        if (withXsauce) {
+            calls[n++] = Call(
+                address(vault),
+                0,
+                abi.encodeCall(MercVault.setTokenConfig, (xsauceToken(), xsauceConfig()))
+            );
+        } else {
             console.log("xSAUCE skipped: SAUCERSWAP_V2_POOL_XSAUCE_SAUCE is not set");
         }
-        if (saucePool == address(0)) console.log("SAUCE oracle skipped: pool is not set");
-        console.log("mHBAR share token:", vault.shareToken());
+        address saucePool = _envOptionalHederaAddress(SAUCE_POOL);
+        if (saucePool != address(0)) {
+            calls[n++] = Call(
+                address(vault),
+                0,
+                abi.encodeCall(
+                    MercVault.setSauceOracle, (_envHederaAddress("SAUCE_TOKEN_ID"), saucePool)
+                )
+            );
+        } else {
+            console.log("SAUCE oracle skipped: pool is not set");
+        }
+        bytes memory kycKey = vm.envOr(KYC_KEY, bytes(""));
+        if (kycKey.length != 0 && vault.shareToken() == address(0)) {
+            calls[n++] = Call(
+                address(vault),
+                vm.envUint(MHBAR_FEE),
+                abi.encodeCall(MercVault.createShareToken, (kycKey))
+            );
+        }
+        // Cut the array to the calls that were planned.
+        // solhint-disable-next-line no-inline-assembly
+        assembly {
+            mstore(calls, n)
+        }
     }
 
-    /// @notice Agent step: the first `heartbeat` starts the dead man's switch, then
-    /// `watchdog` records the baselines and schedules its next run.
-    function runAgent() public {
-        MercVault vault = MercVault(payable(_envHederaAddress("VAULT_ADDRESS")));
-        address agent = _envHederaAddress("AGENT_EVM_ADDRESS");
-        vm.startBroadcast(agent);
-        vault.heartbeat();
-        uint256 reasons = vault.watchdog();
-        vm.stopBroadcast();
-        console.log("watchdog reasons (0 = all invariants hold):", reasons);
+    /// @notice Agent calls: the first `heartbeat` starts the dead man's switch, then `watchdog`
+    /// records the baselines and schedules its next run.
+    /// @return calls The calls, in the order to send them.
+    function planAgent() public view returns (Call[] memory calls) {
+        address vault = _envHederaAddress("VAULT_ADDRESS");
+        calls = new Call[](2);
+        calls[0] = Call(vault, 0, abi.encodeCall(MercVault.heartbeat, ()));
+        calls[1] = Call(vault, 0, abi.encodeCall(MercVault.watchdog, ()));
+    }
+
+    /// @notice Logs one `CALL <to> <value> <data>` line for each call.
+    /// @param calls The calls.
+    function _print(
+        Call[] memory calls
+    ) private pure {
+        for (uint256 i = 0; i < calls.length; ++i) {
+            console.log(
+                string.concat(
+                    "CALL ",
+                    vm.toString(calls[i].to),
+                    " ",
+                    vm.toString(calls[i].value),
+                    " ",
+                    vm.toString(calls[i].data)
+                )
+            );
+        }
     }
 
     /// @notice The HBARX token address (HBARX_TOKEN_ID).

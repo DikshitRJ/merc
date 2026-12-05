@@ -32,10 +32,40 @@ for tool in forge merc docker curl cast; do
 #!/usr/bin/env bash
 echo "$(basename "$0") $*" >>"$STUB_LOG"
 if [[ "$(basename "$0")" == docker ]]; then echo "env MERC_ENV_FILE=${MERC_ENV_FILE:-}" >>"$STUB_LOG"; fi
-if [[ "$(basename "$0")" == forge ]]; then echo "env SELL_HBARX=${SELL_HBARX:-} SELL_MIN_WHBAR_OUT=${SELL_MIN_WHBAR_OUT:-}" >>"$STUB_LOG"; fi
+if [[ "$(basename "$0")" == forge ]]; then
+  echo "env SELL_HBARX=${SELL_HBARX:-} SELL_MIN_WHBAR_OUT=${SELL_MIN_WHBAR_OUT:-}" >>"$STUB_LOG"
+  # The plan functions print what the real scripts print: one line each, with the log indent.
+  case "$*" in
+    *"printProxyCreationCode(address)"*) echo "  PROXY_CREATION_CODE 0xc0de01c0de02" ;;
+    *"printGuardianCalls()"*)
+      echo "  xSAUCE skipped: pool is not set"
+      echo "  CALL 0x00000000000000000000000000000000004a3b2d 0 0xaaaa0001"
+      echo "  CALL 0x00000000000000000000000000000000004a3b2d 1000000000 0xaaaa0002"
+      ;;
+    *"printAgentCalls()"*)
+      echo "  CALL 0x00000000000000000000000000000000004a3b2d 0 0xbbbb0001"
+      echo "  CALL 0x00000000000000000000000000000000004a3b2d 0 0xbbbb0002"
+      ;;
+  esac
+  # A broadcast of Deploy writes the file forge writes: a local guess and the chain receipt differ.
+  if [[ "$*" == *"script/Deploy.s.sol"* && "$*" == *"--broadcast"* ]]; then
+    f="$MERC_BROADCAST_DIR/Deploy.s.sol/${STUB_CHAIN_ID:-296}/run-latest.json"
+    mkdir -p "$(dirname "$f")"
+    cat >"$f" <<JSON
+{"transactions":[{"hash":"0xaa","transactionType":"CREATE","contractName":"MercVault","contractAddress":"0x00000000000000000000000000000000000010ca"}],
+ "receipts":[{"transactionHash":"0xaa","status":"${STUB_IMPL_STATUS:-0x1}","contractAddress":"0x0000000000000000000000000000000000c0ffee"}]}
+JSON
+  fi
+fi
 if [[ "$(basename "$0")" == docker && "$*" == *"ps --status running --services"* ]]; then printf '%s' "${STUB_RUNNING:-}"; fi
 if [[ "$(basename "$0")" == curl ]]; then echo '{"balance":{"balance":42},"contract_id":"0.0.7"}'; fi
-if [[ "$(basename "$0")" == cast ]]; then echo "${STUB_CHAIN_ID:-296}"; fi
+if [[ "$(basename "$0")" == cast ]]; then
+  case "$*" in
+    "send "*"--create "*) echo "{\"status\":\"${STUB_SEND_STATUS:-0x1}\",\"contractAddress\":\"0x0000000000000000000000000000000000facade\",\"transactionHash\":\"0xbb\"}" ;;
+    "send "*) echo "{\"status\":\"${STUB_SEND_STATUS:-0x1}\",\"transactionHash\":\"0xcc\"}" ;;
+    *) echo "${STUB_CHAIN_ID:-296}" ;;
+  esac
+fi
 exit "${STUB_EXIT:-0}"
 STUB
   chmod +x "$tmp/bin/$tool"
@@ -57,7 +87,8 @@ sed 's/testnet$/mainnet/' "$tmp/testnet.env" >"$tmp/mainnet.env"
 # Runs ops.sh with the stubs. Sets $out (stdout and stderr) and $code. Clears the call log.
 ops_run() {
   : >"$log"
-  out="$(env PATH="$tmp/bin:$PATH" STUB_LOG="$log" MERC_BIN="$tmp/bin/merc" "$ops" "$@" 2>&1)"
+  rm -rf "$tmp/broadcast"
+  out="$(env PATH="$tmp/bin:$PATH" STUB_LOG="$log" MERC_BIN="$tmp/bin/merc" MERC_BROADCAST_DIR="$tmp/broadcast" "$ops" "$@" 2>&1)"
   code=$?
 }
 
@@ -106,18 +137,68 @@ ops_run deploy --env-file "$E" --execute --account deployer
 check "deploy --execute --account broadcasts" called "--broadcast"
 check "deploy --execute passes the keystore name" called "--account deployer"
 
+# Issue 73: forge deploys only the implementation. The proxy goes out with cast, because
+# initialize reaches HTS (0x167), which has no code on forge's local EVM.
+ops_run deploy --env-file "$E"
+check "deploy dry run sends nothing with cast" not_called "cast send"
+check "deploy dry run still plans the proxy creation code" called "--sig printProxyCreationCode(address) 0x0000000000000000000000000000000000000001"
+check "deploy dry run says the implementation is a placeholder" said "placeholder"
+check "deploy dry run prints the cast command" said "dry run (nothing is sent): cast send"
+check "deploy dry run hides the RPC url" not_said "testnet.example"
+
+ops_run deploy --env-file "$E" --execute --account deployer
+check "deploy --execute succeeds" succeeded
+check "deploy --execute plans the creation code from the receipt address, not the local one" called "printProxyCreationCode(address) 0x0000000000000000000000000000000000c0ffee"
+check "deploy --execute never uses the local contract address" not_called "00000000000000000000000000000000000010ca"
+check "deploy --execute sends the proxy with cast send --create" called "cast send --rpc-url https://testnet.example/api --json --account deployer --create 0xc0de01c0de02"
+check "deploy --execute prints the proxy address from the cast receipt" said "VAULT_ADDRESS, from the receipt): 0x0000000000000000000000000000000000facade"
+check "deploy --execute never passes a private key" not_called "private-key"
+check "deploy runs forge before cast" bash -c "[[ \$(grep -n 'script/Deploy.s.sol.*--broadcast' '$log' | head -1 | cut -d: -f1) -lt \$(grep -n 'cast send' '$log' | head -1 | cut -d: -f1) ]]"
+check "deploy --execute does not hand the broadcast flag to the plan" bash -c "! grep 'printProxyCreationCode' '$log' | grep -q -- '--broadcast'"
+STUB_IMPL_STATUS=0x0 ops_run deploy --env-file "$E" --execute --account deployer
+check "deploy stops when the implementation receipt failed" failed
+check "deploy sends no proxy after a failed implementation" not_called "cast send"
+STUB_SEND_STATUS=0x0 ops_run deploy --env-file "$E" --execute --account deployer
+check "deploy fails when the proxy creation failed" failed
+check "a failed proxy creation prints no VAULT_ADDRESS" not_said "VAULT_ADDRESS, from"
+
 ops_run deploy --env-file "$E" --private-key 0xabc
 check "a private key flag is refused" failed
 check "a private key flag reaches no tool" not_called "forge"
 check "a refused key is not echoed" not_said 0xabc
 
 ops_run configure --env-file "$E" --role guardian
-check "configure guardian runs runGuardian" called "--sig runGuardian()"
-check "configure guardian sends as the guardian" called "--sender 0x00000000000000000000000000000000000000a1"
+check "configure guardian plans with printGuardianCalls" called "--sig printGuardianCalls()"
+check "configure dry run succeeds" succeeded
+check "configure dry run sends nothing with cast" not_called "cast send"
+check "configure dry run never broadcasts" not_called "--broadcast"
+check "configure dry run prints each call" bash -c "[[ \$(grep -c 'dry run (nothing is sent): cast send' <<<'$out') -eq 2 ]]"
+check "configure passes the forge log on" said "xSAUCE skipped"
+ops_run configure --env-file "$E" --role guardian --execute --account guardian
+check "configure --execute succeeds" succeeded
+check "configure --execute never lets forge broadcast" not_called "--broadcast"
+check "configure --execute never gives forge the keystore" not_called "forge script script/Configure.s.sol.*--account"
+check "configure --execute sends the first call with the keystore and no value" called "cast send --rpc-url https://testnet.example/api --json --account guardian 0x00000000000000000000000000000000004a3b2d --data 0xaaaa0001"
+check "configure --execute sends the fee call with its value" called "--account guardian --value 1000000000 0x00000000000000000000000000000000004a3b2d --data 0xaaaa0002"
+check "configure --execute sends the calls in the planned order" bash -c "[[ \$(grep -n 0xaaaa0001 '$log' | cut -d: -f1) -lt \$(grep -n 0xaaaa0002 '$log' | cut -d: -f1) ]]"
+check "configure --execute never passes a private key" not_called "private-key"
+check "configure --execute hides the RPC url in the log" not_said "testnet.example"
+STUB_SEND_STATUS=0x0 ops_run configure --env-file "$E" --role guardian --execute --account guardian
+check "configure stops when a call failed" failed
+check "configure does not send the next call after a failure" not_called "0xaaaa0002"
 ops_run configure --env-file "$E" --role agent --execute --account agent
-check "configure agent runs runAgent" called "--sig runAgent()"
+check "configure agent plans with printAgentCalls" called "--sig printAgentCalls()"
+check "configure agent sends heartbeat then watchdog" bash -c "[[ \$(grep -n 0xbbbb0001 '$log' | cut -d: -f1) -lt \$(grep -n 0xbbbb0002 '$log' | cut -d: -f1) ]]"
+ops_run configure --env-file "$E" --role agent
+check "configure agent dry run sends nothing" not_called "cast send"
+ops_run configure --env-file "$E" --execute --role guardian
+check "configure --execute without an account fails" failed
+check "configure --execute without an account sends nothing" not_called "cast send"
 ops_run configure --env-file "$E"
 check "configure without a role fails" failed
+STUB_CHAIN_ID=295 ops_run configure --env-file "$E" --role guardian --execute --account guardian
+check "configure refuses a chain id that does not match the network" failed
+check "configure chain id refusal sends nothing" not_called "cast send"
 
 ops_run upgrade --env-file "$E"
 check "upgrade runs Upgrade.s.sol as the guardian" called "script/Upgrade.s.sol"

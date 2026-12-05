@@ -10,10 +10,19 @@ import {IMercVault} from "src/interfaces/IMercVault.sol";
 
 /// @title Deploy
 /// @author Merc
-/// @notice Deploys the adapter libraries, the linked MercVault implementation and the ERC1967
-/// proxy, and calls `initialize` in the same transaction as the proxy.
-/// @dev Usage (testnet, guardian or deployer key):
-/// `forge script script/Deploy.s.sol --rpc-url hedera_testnet --account deployer --broadcast`.
+/// @notice The forge phase of the vault deploy: it deploys the adapter libraries and the linked
+/// MercVault implementation. It also builds the creation code of the ERC1967 proxy, which
+/// `scripts/ops.sh deploy` sends with `cast send --create`.
+/// @dev Why the proxy is not created here. `initialize` associates the vault with the position
+/// NFT through HTS (0x167). Forge runs every call of a script on a local EVM first, where 0x167
+/// has no code, so the proxy constructor would revert and stop the script (issue 73). Cast
+/// estimates gas on the Hedera relay, where HTS is real.
+/// Usage (testnet, guardian or deployer key), all through `scripts/ops.sh deploy`:
+/// 1. `forge script script/Deploy.s.sol --rpc-url hedera_testnet --account deployer --broadcast`
+/// deploys the libraries and the implementation.
+/// 2. `forge script script/Deploy.s.sol --sig "printProxyCreationCode(address)" <impl>` prints
+/// the proxy creation code. It sends nothing.
+/// 3. `cast send --create <code> --account deployer` creates the proxy.
 /// Forge deploys the four external libraries (StaderAdapter, InfinityPoolAdapter,
 /// SaucerV2Adapter, Pooling) first and links them into the implementation. Settings come from the
 /// deploy/.env names listed in docs/contracts/MercVault.md section 9.
@@ -39,11 +48,20 @@ contract Deploy is MercScript {
     /// @param name The parameter.
     error DeployBadParam(string name);
 
-    /// @notice Reads the parameters from the environment and deploys.
-    /// @return proxy The MercVault proxy (record it as VAULT_ADDRESS).
-    /// @return impl The implementation.
-    function run() external returns (address proxy, address impl) {
-        return deploy(paramsFromEnv());
+    /// @notice Reads the parameters from the environment, checks them and deploys the
+    /// implementation. It sends no HTS call, so it runs on forge's local EVM.
+    /// @return impl The implementation. Forge records its real address in the broadcast file.
+    function run() external returns (address impl) {
+        return deployImplementation(paramsFromEnv());
+    }
+
+    /// @notice Prints `PROXY_CREATION_CODE <hex>` for the implementation at `impl`. Sends nothing.
+    /// @dev `ops.sh` reads this line and sends it with `cast send --create`.
+    /// @param impl The implementation, read from the broadcast file receipt.
+    function printProxyCreationCode(
+        address impl
+    ) external view {
+        console.log(string.concat("PROXY_CREATION_CODE ", vm.toString(proxyCreationCode(impl))));
     }
 
     /// @notice Builds the parameters from deploy/.env names.
@@ -73,24 +91,42 @@ contract Deploy is MercScript {
         l.watchdogInterval = SafeCast.toUint32(vm.envUint("WATCHDOG_INTERVAL_SECS"));
     }
 
-    /// @notice Deploys the implementation and the initialized proxy.
+    /// @notice Deploys the implementation.
     /// @dev Reverts with `DeployBadParam` before any transaction if a parameter is unsafe.
     /// @param p The parameters.
-    /// @return proxy The MercVault proxy.
     /// @return impl The implementation.
-    function deploy(
+    function deployImplementation(
         Params memory p
-    ) public returns (address proxy, address impl) {
+    ) public returns (address impl) {
         _check(p);
-        bytes memory init = abi.encodeCall(
-            MercVault.initialize, (p.agent, p.guardian, p.limits, p.positionManager, p.positionNft)
-        );
         vm.startBroadcast();
         impl = address(new MercVault());
-        proxy = address(new ERC1967Proxy(impl, init));
         vm.stopBroadcast();
         console.log("MercVault implementation:", impl);
-        console.log("MercVault proxy (VAULT_ADDRESS):", proxy);
+    }
+
+    /// @notice The `initialize` call data of the proxy.
+    /// @param p The parameters.
+    /// @return The ABI-encoded call.
+    function initData(
+        Params memory p
+    ) public pure returns (bytes memory) {
+        return abi.encodeCall(
+            MercVault.initialize, (p.agent, p.guardian, p.limits, p.positionManager, p.positionNft)
+        );
+    }
+
+    /// @notice The creation code of the ERC1967 proxy: its bytecode, then `(impl, initData)`.
+    /// @dev Reads and checks the parameters from the environment, like `run`.
+    /// @param impl The implementation address from the chain, never a local result.
+    /// @return The creation code, ready for `cast send --create`.
+    function proxyCreationCode(
+        address impl
+    ) public view returns (bytes memory) {
+        if (impl == address(0)) revert DeployBadParam("implementation");
+        Params memory p = paramsFromEnv();
+        _check(p);
+        return bytes.concat(type(ERC1967Proxy).creationCode, abi.encode(impl, initData(p)));
     }
 
     /// @notice Rejects zero addresses, an agent that equals the guardian, a share above 100%

@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {Test} from "forge-std/Test.sol";
 import {Vm} from "forge-std/Vm.sol";
@@ -22,6 +23,8 @@ import {MockStader} from "test/mocks/MockStader.sol";
 /// @title MercVaultDeployTest
 /// @notice Runs Deploy.s.sol and Configure.s.sol from deploy/.env names against a local chain with
 /// the HTS and HSS mocks etched at 0x167 and 0x16b (spec vault-deployment: scripted deployment).
+/// Forge runs only the implementation deploy. The proxy creation and the configure calls go out
+/// with cast, so the tests replay the planned calls the way cast sends them (issue 73).
 contract MercVaultDeployTest is Test {
     address internal constant HTS = address(0x167);
     address internal constant HSS = address(0x16b);
@@ -68,9 +71,33 @@ contract MercVaultDeployTest is Test {
         _setEnv();
     }
 
+    /// Creates the proxy the way `ops.sh deploy` does: the forge phase deploys the
+    /// implementation, then the planned creation code is sent as a plain contract creation.
+    function _deployProxy() internal returns (address proxy, address impl) {
+        impl = deployer.run();
+        bytes memory code = deployer.proxyCreationCode(impl);
+        assembly {
+            proxy := create(0, add(code, 0x20), mload(code))
+        }
+        require(proxy != address(0), "proxy creation failed");
+    }
+
+    /// Replays planned calls from `from`, the way `cast send` sends them.
+    function _send(
+        address from,
+        Configure.Call[] memory calls
+    ) internal {
+        for (uint256 i = 0; i < calls.length; ++i) {
+            vm.deal(from, from.balance + calls[i].value);
+            vm.prank(from);
+            (bool ok,) = calls[i].to.call{value: calls[i].value}(calls[i].data);
+            assertTrue(ok, "planned call failed");
+        }
+    }
+
     /// Scenario: local deploy. The proxy reports the agent and guardian roles and the limits.
     function test_deploy_fromEnvSetsRolesAndLimits() external {
-        (address proxy, address impl) = deployer.run();
+        (address proxy, address impl) = _deployProxy();
         MercVault vault = MercVault(payable(proxy));
 
         assertTrue(vault.hasRole(vault.AGENT_ROLE(), agent));
@@ -106,35 +133,36 @@ contract MercVaultDeployTest is Test {
         Deploy.Params memory p = deployer.paramsFromEnv();
         p.agent = p.guardian;
         vm.expectRevert(abi.encodeWithSelector(Deploy.DeployBadParam.selector, "agent"));
-        deployer.deploy(p);
+        deployer.deployImplementation(p);
     }
 
     function test_deploy_rejectsZeroAddresses() external {
         Deploy.Params memory p = deployer.paramsFromEnv();
         p.positionNft = address(0);
         vm.expectRevert(abi.encodeWithSelector(Deploy.DeployBadParam.selector, "positionNft"));
-        deployer.deploy(p);
+        deployer.deployImplementation(p);
     }
 
     function test_deploy_rejectsBadLimits() external {
         Deploy.Params memory p = deployer.paramsFromEnv();
         p.limits.inventoryNavBps = 10_001;
         vm.expectRevert(abi.encodeWithSelector(Deploy.DeployBadParam.selector, "inventoryNavBps"));
-        deployer.deploy(p);
+        deployer.deployImplementation(p);
         p = deployer.paramsFromEnv();
         p.limits.heartbeatTimeout = 0;
         vm.expectRevert(abi.encodeWithSelector(Deploy.DeployBadParam.selector, "heartbeatTimeout"));
-        deployer.deploy(p);
+        deployer.deployImplementation(p);
     }
 
     /// Configure: HBARX is configured, xSAUCE is skipped without a pool, the switch and the
     /// watchdog schedule start.
     function test_configure_configuresTokensAndStartsSafety() external {
-        (address proxy,) = deployer.run();
+        (address proxy,) = _deployProxy();
         MercVault vault = MercVault(payable(proxy));
         vm.setEnv("VAULT_ADDRESS", vm.toString(proxy));
 
-        configure.run();
+        _send(guardian, configure.planGuardian());
+        _send(agent, configure.planAgent());
 
         assertEq(vault.rateOf(address(hbarx)), RATE);
         vm.expectRevert(
@@ -152,13 +180,13 @@ contract MercVaultDeployTest is Test {
 
     /// Configure: the SAUCE oracle and the share token are created when their env names are set.
     function test_configure_createsTheShareTokenAndSetsTheSauceOracle() external {
-        (address proxy,) = deployer.run();
+        (address proxy,) = _deployProxy();
         MercVault vault = MercVault(payable(proxy));
         vm.setEnv("VAULT_ADDRESS", vm.toString(proxy));
         bytes memory key = KYC_KEY;
 
         vm.recordLogs();
-        configure.runGuardian();
+        _send(guardian, configure.planGuardian());
         // Review finding (ops review): the oracle step must run, not only the token step.
         Vm.Log[] memory logs = vm.getRecordedLogs();
         uint256 oracleEvents;
@@ -176,12 +204,12 @@ contract MercVaultDeployTest is Test {
         assertEq(MockHTS(HTS).lastValue(), 10e8);
         // A second run does not create another token.
         address first = vault.shareToken();
-        configure.runGuardian();
+        assertEq(configure.planGuardian().length, 2, "no second createShareToken is planned");
         assertEq(vault.shareToken(), first);
     }
 
     function test_configure_xsauceWhenPoolIsSet() external {
-        (address proxy,) = deployer.run();
+        (address proxy,) = _deployProxy();
         MercVault vault = MercVault(payable(proxy));
         MockSaucerPool xsaucePool = new MockSaucerPool(address(sauce), address(xsauce), 1500, 30);
         sauce.mint(address(infinity), 1_120_000e6);
@@ -194,6 +222,83 @@ contract MercVaultDeployTest is Test {
         vault.setTokenConfig(token, cfg);
 
         assertEq(vault.rateOf(address(xsauce)), 112_000_000);
+    }
+
+    /// Issue 73: the plan lists every call in order, with the HTS fee on createShareToken only.
+    function test_configure_plansTheGuardianCallsInOrder() external {
+        (address proxy,) = _deployProxy();
+        vm.setEnv("VAULT_ADDRESS", vm.toString(proxy));
+
+        Configure.Call[] memory calls = configure.planGuardian();
+
+        assertEq(calls.length, 3, "HBARX, SAUCE oracle, share token (xSAUCE has no pool)");
+        assertEq(
+            calls[0].data,
+            abi.encodeCall(MercVault.setTokenConfig, (address(hbarx), configure.hbarxConfig()))
+        );
+        assertEq(
+            calls[1].data,
+            abi.encodeCall(MercVault.setSauceOracle, (address(sauce), address(saucePool)))
+        );
+        assertEq(calls[2].data, abi.encodeCall(MercVault.createShareToken, (KYC_KEY)));
+        assertEq(calls[0].value, 0);
+        assertEq(calls[1].value, 0);
+        assertEq(calls[2].value, 1_000_000_000, "MHBAR_CREATE_FEE, in the unit of the RPC");
+        for (uint256 i = 0; i < calls.length; ++i) {
+            assertEq(calls[i].to, proxy);
+        }
+        Configure.Call[] memory agentCalls = configure.planAgent();
+        assertEq(agentCalls.length, 2);
+        assertEq(agentCalls[0].data, abi.encodeCall(MercVault.heartbeat, ()));
+        assertEq(agentCalls[1].data, abi.encodeCall(MercVault.watchdog, ()));
+    }
+
+    /// Issue 73: the proxy creation code is the ERC1967Proxy code with (impl, initialize data).
+    function test_deploy_proxyCreationCodeCarriesTheImplementationAndInitData() external view {
+        address impl = address(0xBEEF);
+        bytes memory code = deployer.proxyCreationCode(impl);
+        bytes memory expectedTail = abi.encode(impl, deployer.initData(deployer.paramsFromEnv()));
+        bytes memory head = type(ERC1967Proxy).creationCode;
+        assertEq(code.length, head.length + expectedTail.length);
+        assertEq(keccak256(code), keccak256(bytes.concat(head, expectedTail)));
+    }
+
+    function test_deploy_proxyCreationCodeRejectsAZeroImplementation() external {
+        vm.expectRevert(abi.encodeWithSelector(Deploy.DeployBadParam.selector, "implementation"));
+        deployer.proxyCreationCode(address(0));
+    }
+
+    /// Issue 73: forge runs the implementation deploy and the plans with nothing at 0x167 and
+    /// 0x16b, the state of its local EVM on Hedera. Only cast reaches the system contracts.
+    function test_forgePhasesRunWithNothingAtTheSystemContracts() external {
+        (address proxy,) = _deployProxy();
+        vm.setEnv("VAULT_ADDRESS", vm.toString(proxy));
+        vm.etch(HTS, "");
+        vm.etch(HSS, "");
+        assertEq(HTS.code.length, 0);
+        assertEq(HSS.code.length, 0);
+
+        address impl = deployer.run();
+        assertGt(impl.code.length, 0, "implementation constructor needs no system contract");
+        assertGt(deployer.proxyCreationCode(impl).length, 0);
+        deployer.printProxyCreationCode(impl);
+        assertEq(configure.planGuardian().length, 3);
+        assertEq(configure.planAgent().length, 2);
+        configure.printGuardianCalls();
+        configure.printAgentCalls();
+    }
+
+    /// Issue 73: the proxy creation reverts on a chain without HTS. This is why forge cannot send
+    /// it.
+    function test_proxyCreationNeedsHts() external {
+        address impl = deployer.run();
+        bytes memory code = deployer.proxyCreationCode(impl);
+        vm.etch(HTS, "");
+        address proxy;
+        assembly {
+            proxy := create(0, add(code, 0x20), mload(code))
+        }
+        assertEq(proxy, address(0), "initialize reaches HTS, so forge cannot run it locally");
     }
 
     function test_parseHederaAddress_acceptsEvmAndLongZeroForms() external view {
