@@ -119,6 +119,9 @@ async fn register(settings: &Settings) -> Result<()> {
         .live
         .as_ref()
         .context("--register needs the live settings")?;
+    if let Some(id) = settings.identity.agent_id {
+        bail!("the agent is already registered (ERC8004_AGENT_ID={id}): not registering again");
+    }
     let registry = settings
         .identity
         .registry

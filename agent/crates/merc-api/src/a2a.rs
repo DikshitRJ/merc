@@ -14,11 +14,14 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
 use merc_graph::Desk;
 use serde_json::{Value, json};
 
 use crate::wire::{self, ApiError, GetQuoteArgs, ReplyQuoteArgs, RequestQuoteArgs};
 
+/// JSON-RPC: the body is not JSON.
+const PARSE_ERROR: i64 = -32700;
 /// JSON-RPC: the method does not exist.
 const METHOD_NOT_FOUND: i64 = -32601;
 /// JSON-RPC: the parameters are not valid.
@@ -29,8 +32,15 @@ const INTERNAL_ERROR: i64 = -32603;
 /// Handles one JSON-RPC request.
 pub(crate) async fn message<D: Desk + 'static>(
     State(desk): State<Arc<D>>,
-    Json(body): Json<Value>,
+    body: Result<Json<Value>, JsonRejection>,
 ) -> Json<Value> {
+    let Ok(Json(body)) = body else {
+        return Json(json!({
+            "jsonrpc": "2.0",
+            "id": null,
+            "error": rpc_error(PARSE_ERROR, "the body is not JSON"),
+        }));
+    };
     let id = body.get("id").cloned().unwrap_or(Value::Null);
     let method = body
         .get("method")

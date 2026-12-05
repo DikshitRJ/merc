@@ -11,6 +11,7 @@
 use reqwest_middleware::ClientWithMiddleware;
 use serde_json::Value;
 
+use crate::x402::scope_tick;
 use crate::{CallContext, ModelError, paid};
 
 /// Longest provider error text kept in a [`ModelError`].
@@ -44,7 +45,7 @@ impl Gateway {
     }
 
     /// POSTs `body` as JSON to `path` and returns the JSON answer. A payment the call causes is
-    /// booked for `ctx`.
+    /// booked for `ctx`. A `ctx` without a tick id takes the tick of the enclosing [`paid`] scope.
     ///
     /// # Errors
     /// [`ModelError::Provider`] for a transport error, a refused payment or a non-success status
@@ -55,6 +56,10 @@ impl Gateway {
         body: &Value,
         ctx: CallContext,
     ) -> Result<Value, ModelError> {
+        let ctx = CallContext {
+            tick_id: ctx.tick_id.or_else(scope_tick),
+            ..ctx
+        };
         let url = format!("{}/{}", self.base_url, path.trim_start_matches('/'));
         let bytes = serde_json::to_vec(body).map_err(|e| ModelError::Decode(e.to_string()))?;
         let mut request = self

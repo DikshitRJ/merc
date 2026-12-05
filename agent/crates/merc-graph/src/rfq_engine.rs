@@ -204,14 +204,20 @@ where
             })
             .await;
         drop(intake);
-        let rfq_id = inserted?;
+        let rfq_id = match inserted {
+            Ok(id) => id,
+            Err(e) => return Err(self.end_failed(tick_id, e.into()).await),
+        };
         let pending = SellerMessage {
             price: request.ask_price,
             text: message,
         };
-        store
+        if let Err(e) = store
             .append_rfq_message(rfq_id, &seller_entry(&pending))
-            .await?;
+            .await
+        {
+            return self.abandon_rfq(rfq_id, tick_id, e.into()).await;
+        }
         let state = RfqState {
             tick: TickState::new(tick_id),
             rfq_id,
@@ -227,11 +233,9 @@ where
             proof_hash: None,
             reason: None,
         };
-        let context = Context::new();
-        context.set("state", &state)?;
-        let mut session = Session::new_from_task(tick_id.to_string(), RfqStep::Observe.id());
-        session.context = context;
-        self.storage.save(session).await?;
+        if let Err(e) = self.save_rfq_session(tick_id, &state).await {
+            return self.abandon_rfq(rfq_id, tick_id, e).await;
+        }
         self.drive_rfq(rfq_id, tick_id).await?;
         self.get_rfq(rfq_id).await
     }
@@ -257,6 +261,21 @@ where
         let row = self.rfq_row(rfq_id).await?;
         if row.status != RfqStatus::Offer {
             return Err(RfqError::Closed(row.status).into());
+        }
+        // A session past its TTL takes no more replies: its card, bound and pool route are
+        // stale, and intake no longer counts it as the seller's open RFQ.
+        let ttl = i64::try_from(self.env.config.rfq.session_ttl_secs).unwrap_or(i64::MAX);
+        let age = Utc::now().signed_duration_since(row.created_at);
+        if age > Duration::seconds(ttl) {
+            self.env
+                .store
+                .set_rfq_status(rfq_id, RfqStatus::Expired)
+                .await?;
+            self.rfq_gates
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&rfq_id);
+            return Err(RfqError::Closed(RfqStatus::Expired).into());
         }
         let tick_id = row.tick_id.ok_or(RfqError::NotFound)?;
         let session = self
@@ -325,6 +344,41 @@ where
             message,
             quote,
         })
+    }
+
+    /// Stores the first session of an RFQ, at the Observe step.
+    async fn save_rfq_session(&self, tick_id: Uuid, state: &RfqState) -> Result<(), GraphError> {
+        let context = Context::new();
+        context.set("state", state)?;
+        let mut session = Session::new_from_task(tick_id.to_string(), RfqStep::Observe.id());
+        session.context = context;
+        self.storage.save(session).await?;
+        Ok(())
+    }
+
+    /// Closes an RFQ whose session never started, so the seller is not blocked by it.
+    async fn abandon_rfq(
+        &self,
+        rfq_id: Uuid,
+        tick_id: Uuid,
+        error: GraphError,
+    ) -> Result<RfqReply, GraphError> {
+        let _ = self
+            .env
+            .store
+            .set_rfq_status(rfq_id, RfqStatus::Declined)
+            .await;
+        Err(self.end_failed(tick_id, error).await)
+    }
+
+    /// Marks the tick row failed and gives back `error`. A failure to mark it is ignored.
+    async fn end_failed(&self, tick_id: Uuid, error: GraphError) -> GraphError {
+        let _ = self
+            .env
+            .store
+            .end_tick(tick_id, merc_domain::TickOutcome::Failed)
+            .await;
+        error
     }
 
     /// Mode, tokens, rates and NAV, for `get_status`.

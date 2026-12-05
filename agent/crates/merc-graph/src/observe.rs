@@ -61,6 +61,8 @@ where
 
     /// Reads every target and decides whether the tick is worth a model call.
     pub(crate) async fn observe(&self, state: &mut TickState) -> Result<Next, GraphError> {
+        // Wind-down depends on NAV, so read it before any step asks for the budget mode.
+        self.refresh_wind_down().await;
         let mut snapshot = Vec::new();
         let mut changed = false;
         for target in &self.config.targets {

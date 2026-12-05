@@ -6,7 +6,8 @@
 //!
 //! Imports: `merc-models` (payer, log, budget), `axum`, `x402-types` (base64).
 //! Functions: `pays_within_the_cap_and_records`, `refuses_above_the_cap`,
-//! `refuses_a_foreign_asset`, `refuses_in_survival`, `ledger_batches_split_and_total`.
+//! `refuses_a_foreign_asset`, `refuses_in_survival`, `ledger_batches_split_and_total`,
+//! `a_payment_inherits_the_tick_of_the_enclosing_scope`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
@@ -17,10 +18,11 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use merc_models::{
-    BudgetConfig, BudgetMode, BudgetTracker, CallContext, PayerConfig, PaymentKind, PaymentLog,
-    X402Payer, ledger_batches, paid,
+    BudgetConfig, BudgetMode, BudgetTracker, CallContext, Gateway, PayerConfig, PaymentKind,
+    PaymentLog, X402Payer, ledger_batches, paid,
 };
 use serde_json::json;
+use uuid::Uuid;
 use x402_types::util::Base64Bytes;
 
 /// USDC on Base.
@@ -64,7 +66,14 @@ async fn serve() -> String {
         }
         challenge(&amount, "0x00000000000000000000000000000000000000ff")
     }
+    async fn priced_post(Path(amount): Path<String>, headers: HeaderMap) -> Response {
+        if headers.contains_key("payment-signature") {
+            return axum::Json(json!({"ok": true})).into_response();
+        }
+        challenge(&amount, USDC)
+    }
     let app = Router::new()
+        .route("/priced-post/{amount}", axum::routing::post(priced_post))
         .route("/priced/{amount}", get(priced))
         .route("/foreign/{amount}", get(foreign));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -127,6 +136,47 @@ async fn pays_within_the_cap_and_records() {
     assert_eq!(rows[0].model, "@cf/openai/gpt-oss-120b");
     assert_eq!(budget.state().spent_micros, 1_500);
     assert_eq!(log.drain().len(), 0);
+}
+
+/// A client without a tick of its own (Jev, the embedder) books its payment with the tick of the
+/// enclosing `paid` scope. A tick set on the call wins.
+#[tokio::test]
+async fn a_payment_inherits_the_tick_of_the_enclosing_scope() {
+    let url = serve().await;
+    let (log, budget) = (Arc::new(PaymentLog::default()), budget());
+    let payer = payer(&log, &budget);
+    let gateway = Gateway::new(payer.client().clone(), &url, None);
+    let outer = Uuid::now_v7();
+    let own = Uuid::now_v7();
+    let scope = CallContext {
+        kind: PaymentKind::Data,
+        model: "tick".to_owned(),
+        tick_id: Some(outer),
+    };
+    paid(scope.clone(), async {
+        gateway
+            .post("priced-post/100", &json!({}), ctx("jev"))
+            .await
+            .unwrap();
+        let mut explicit = ctx("llm");
+        explicit.tick_id = Some(own);
+        gateway
+            .post("priced-post/100", &json!({}), explicit)
+            .await
+            .unwrap();
+    })
+    .await;
+    // Outside any scope the tick stays empty.
+    gateway
+        .post("priced-post/100", &json!({}), ctx("jev"))
+        .await
+        .unwrap();
+    let rows = log.drain();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].tick_id, Some(outer));
+    assert_eq!(rows[0].model, "jev");
+    assert_eq!(rows[1].tick_id, Some(own));
+    assert_eq!(rows[2].tick_id, None);
 }
 
 #[test]

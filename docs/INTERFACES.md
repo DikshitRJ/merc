@@ -35,7 +35,7 @@ flowchart LR
 | `request_quote` | `token` (HBARX, xSAUCE), `amount` (base units), `seller` (EVM address), `ask_price?` (1e8), `message?` | `rfq_id`, first reply | free |
 | `reply_quote` | `rfq_id`, `price?`, `message?` | next reply, or a signed quote | free |
 | `get_quote` | `rfq_id` | status, latest offer, signed quote if any | free |
-| `get_status` | none | mode, tokens quoted, current bands, NAV, share price | free |
+| `get_status` | none | mode, tokens quoted, current bands, NAV, share price (null when deposits are off) | free |
 | `get_books` | `from`, `to` | daily ledger entries | x402 |
 | `get_decisions` | `from`, `to`, `token?` | cards, labels, proof hashes, HCS sequence numbers | x402 |
 | `deposit_offer` | none | UCP offer: `share_price` (1e8), `performance_fee_bps`, `deposit_cap` (tinybars), `share_token`, `risks` | free |
@@ -126,6 +126,8 @@ sequenceDiagram
 ```
 
 - `POST /ucp/checkout` takes the same input as the MCP tool, as JSON: `{"depositor": "0.0.1234", "amount_hbar": "20000"}`. It returns 400 for a bad account id (`0.0.0` and Merc's own operator account included), a zero or negative amount, more than 8 decimals, an amount above 2^63 - 1 tinybars, or an amount that does not fit in the room left under the deposit cap.
+- A depositor with an open schedule (10 minutes) gets 429 `rate_limited` for a new checkout. All depositors together may start 120 checkouts an hour, because Merc pays the create fee of each schedule. A body that is not JSON gets 400 `bad_input`.
+- Every route, the read API and the checkout included, runs under `max_in_flight` (503) and `request_timeout` (504).
 - The schedule value is `amount_hbar` in tinybars (1 HBAR = 1e8). The expiry is 10 minutes after the checkout.
 - `/.well-known/ucp` returns the offer and the checkout URL. The shape is Merc's own: a name, a version, the capability `merc.deposit`, the offer, the endpoints and the tool names.
 - The vault owns all funds and makes every trading decision. A depositor only holds mHBAR.

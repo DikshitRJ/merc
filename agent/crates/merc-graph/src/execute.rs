@@ -196,6 +196,7 @@ where
             .prove
             .proof_hash
             .ok_or(GraphError::State("proof hash"))?;
+        let prior = self.store.actions_for_tick(state.tick_id).await?;
         let mut needs_guardian = state
             .guard
             .as_ref()
@@ -203,12 +204,12 @@ where
             .needs_guardian;
         // Another session may have used the inventory since Guard. Check again, unless a
         // resumed session already sent something.
-        let sent = self
-            .store
-            .actions_for_tick(state.tick_id)
-            .await?
+        let sent = prior.iter().any(|a| a.step == Step::Execute.id());
+        // A resumed session keeps the path its first try chose: scheduling for the guardian
+        // must not turn into a direct setBands.
+        needs_guardian |= prior
             .iter()
-            .any(|a| a.step == Step::Execute.id());
+            .any(|a| a.step == Step::Execute.id() && a.call == ActionCall::ScheduleGuardian);
         if !sent {
             let (reason, big) = self.plan_limits(state, &plan).await?;
             if let Some(reason) = reason {

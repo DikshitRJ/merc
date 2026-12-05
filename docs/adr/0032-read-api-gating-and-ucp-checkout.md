@@ -24,4 +24,5 @@
 - The paid success path needs a real facilitator. Tests prove the 402 gate only. A testnet run must prove a paid read.
 - The UAID uses SHA-384 over canonical JSON. Check it against the HOL registry broker before listing.
 - Paid MCP reads, transaction ids in `/v1/books`, fill markouts, the signed ENS consent and the daily stats refresh are not built.
-- A second `DepositScheduler` call for the same depositor makes a second schedule. The vault cap and the depositor's signature bound the risk.
+- The checkout is free and Merc pays each create fee, so `UcpDeposits` rations it: one open schedule for each depositor (10 minutes) and 120 checkouts an hour for all depositors. Both limits live in memory and reset when the process restarts. A caller over a limit gets 429 `rate_limited`.
+- The request limits (`max_in_flight`, `request_timeout`) wrap the merged router, so the read API and the checkout run under them too.

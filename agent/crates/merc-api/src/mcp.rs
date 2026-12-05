@@ -88,7 +88,9 @@ impl<D: Desk + 'static, U: Deposits + 'static> McpDesk<D, U> {
         description = "Read the desk mode, the tokens Merc quotes, their rates and the vault NAV."
     )]
     async fn get_status(&self) -> Result<CallToolResult, ErrorData> {
-        result(wire::status(self.desk.as_ref()).await)
+        result(
+            crate::ucp::status_with_share_price(self.desk.as_ref(), self.deposits.as_ref()).await,
+        )
     }
 
     /// Reads the deposit offer.

@@ -31,6 +31,9 @@ pub enum ApiError {
     /// The feature is not configured on this server.
     #[error("{0} is not available on this server")]
     Unavailable(&'static str),
+    /// The caller asks too often. Try again later.
+    #[error("too many requests: try again later")]
+    RateLimited,
 }
 
 impl ApiError {
@@ -46,6 +49,7 @@ impl ApiError {
             Self::Rfq(_) => "bad_request",
             Self::Internal => "internal",
             Self::Unavailable(_) => "unavailable",
+            Self::RateLimited => "rate_limited",
         }
     }
 }

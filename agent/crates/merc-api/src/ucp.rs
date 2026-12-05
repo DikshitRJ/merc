@@ -13,12 +13,15 @@
 //! [`CheckoutArgs`], and the crate functions `routes`, `manifest`, `parse_hbar`.
 //! Functions: `routes`, `manifest`, `parse_hbar`, `valid_account`.
 
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration as StdDuration, Instant};
 
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use chrono::{DateTime, Duration, Utc};
@@ -36,6 +39,49 @@ const TINYBARS_PER_HBAR: u128 = 100_000_000;
 const HBAR_DECIMALS: usize = 8;
 /// How long a checkout schedule stays open, in seconds.
 pub const CHECKOUT_TTL_SECS: i64 = 600;
+/// How many checkouts Merc accepts in one hour, from all callers together. Each one costs Merc
+/// the create fee of a Hedera schedule.
+pub const CHECKOUT_HOURLY_LIMIT: usize = 120;
+/// The length of the window of [`CHECKOUT_HOURLY_LIMIT`].
+const WINDOW: StdDuration = StdDuration::from_secs(3600);
+
+/// Who may start a checkout now. The create fee is Merc's, so the checkout is rationed.
+#[derive(Debug, Default)]
+struct Throttle {
+    /// Depositors with a schedule that is still open, and when it was made.
+    open: HashMap<String, Instant>,
+    /// When the checkouts of the last hour were made.
+    window: VecDeque<Instant>,
+}
+
+impl Throttle {
+    /// Takes one slot for `depositor`. False when the depositor has an open schedule or the
+    /// hourly limit `global` is used up.
+    fn reserve(&mut self, depositor: &str, now: Instant, global: usize) -> bool {
+        let ttl = StdDuration::from_secs(CHECKOUT_TTL_SECS.unsigned_abs());
+        self.open
+            .retain(|_, at| now.saturating_duration_since(*at) < ttl);
+        while self
+            .window
+            .front()
+            .is_some_and(|at| now.saturating_duration_since(*at) >= WINDOW)
+        {
+            self.window.pop_front();
+        }
+        if self.open.contains_key(depositor) || self.window.len() >= global {
+            return false;
+        }
+        self.open.insert(depositor.to_owned(), now);
+        self.window.push_back(now);
+        true
+    }
+
+    /// Gives the slot back after a checkout that made no schedule.
+    fn release(&mut self, depositor: &str) {
+        self.open.remove(depositor);
+        self.window.pop_back();
+    }
+}
 
 /// The deposit offer: what a depositor gets and what it risks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,12 +140,29 @@ pub trait Deposits: Send + Sync {
 pub struct UcpDeposits<C> {
     chain: Arc<C>,
     vault: EvmAddress,
+    throttle: Mutex<Throttle>,
+    hourly_limit: usize,
 }
 
 impl<C> UcpDeposits<C> {
     /// Deposits into `vault` through `chain`.
-    pub const fn new(chain: Arc<C>, vault: EvmAddress) -> Self {
-        Self { chain, vault }
+    ///
+    /// A depositor may have one open schedule at a time, and all depositors together may start
+    /// `CHECKOUT_HOURLY_LIMIT` checkouts an hour. More get `rate_limited`.
+    pub fn new(chain: Arc<C>, vault: EvmAddress) -> Self {
+        Self {
+            chain,
+            vault,
+            throttle: Mutex::new(Throttle::default()),
+            hourly_limit: CHECKOUT_HOURLY_LIMIT,
+        }
+    }
+
+    /// Sets the hourly limit of checkouts from all depositors together.
+    #[must_use]
+    pub fn with_hourly_limit(mut self, limit: usize) -> Self {
+        self.hourly_limit = limit;
+        self
     }
 }
 
@@ -160,11 +223,27 @@ impl<C: VaultReader + DepositScheduler + 'static> Deposits for UcpDeposits<C> {
         let expires_at = Utc::now()
             .checked_add_signed(Duration::seconds(CHECKOUT_TTL_SECS))
             .ok_or(ApiError::Internal)?;
-        let schedule = self
+        let reserved = self
+            .throttle
+            .lock()
+            .map_err(|_| ApiError::Internal)?
+            .reserve(depositor, Instant::now(), self.hourly_limit);
+        if !reserved {
+            return Err(ApiError::RateLimited);
+        }
+        let schedule = match self
             .chain
             .schedule_deposit(&self.vault, depositor, Amount::new(tinybars), expires_at)
             .await
-            .map_err(|e| schedule_failed(&e))?;
+        {
+            Ok(schedule) => schedule,
+            Err(error) => {
+                if let Ok(mut throttle) = self.throttle.lock() {
+                    throttle.release(depositor);
+                }
+                return Err(schedule_failed(&error));
+            }
+        };
         Ok(Checkout {
             schedule_id: schedule.schedule_id,
             expires_at: schedule.expires_at,
@@ -287,6 +366,7 @@ pub(crate) fn error_response(error: &ApiError) -> Response {
         ApiError::BadInput(_) | ApiError::Rfq(_) => axum::http::StatusCode::BAD_REQUEST,
         ApiError::Internal => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
         ApiError::Unavailable(_) => axum::http::StatusCode::SERVICE_UNAVAILABLE,
+        ApiError::RateLimited => axum::http::StatusCode::TOO_MANY_REQUESTS,
     };
     let status = match error {
         ApiError::Rfq(merc_graph::RfqError::NotFound) => axum::http::StatusCode::NOT_FOUND,
@@ -297,6 +377,23 @@ pub(crate) fn error_response(error: &ApiError) -> Response {
         Json(json!({"error": error.code(), "message": error.to_string()})),
     )
         .into_response()
+}
+
+/// The desk status with the share price of the deposit offer. The share price is null when
+/// deposits are not configured.
+pub(crate) async fn status_with_share_price<D: merc_graph::Desk, U: Deposits>(
+    desk: &D,
+    deposits: &U,
+) -> Result<Value, ApiError> {
+    let mut body = crate::wire::status(desk).await?;
+    let share_price = deposits.offer().await.ok().map(|o| o.share_price);
+    if let Value::Object(map) = &mut body {
+        map.insert(
+            "share_price".to_owned(),
+            share_price.map_or(Value::Null, Value::String),
+        );
+    }
+    Ok(body)
 }
 
 /// `GET /.well-known/ucp`.
@@ -310,8 +407,13 @@ async fn well_known<U: Deposits + 'static>(State(state): State<Arc<UcpState<U>>>
 /// `POST /ucp/checkout`.
 async fn checkout<U: Deposits + 'static>(
     State(state): State<Arc<UcpState<U>>>,
-    Json(args): Json<CheckoutArgs>,
+    body: Result<Json<CheckoutArgs>, JsonRejection>,
 ) -> Response {
+    let Ok(Json(args)) = body else {
+        return error_response(&ApiError::BadInput(
+            "the body must be JSON with depositor and amount_hbar".to_owned(),
+        ));
+    };
     match state.deposits.checkout(args).await {
         Ok(done) => Json(done).into_response(),
         Err(error) => error_response(&error),

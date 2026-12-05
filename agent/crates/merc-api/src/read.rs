@@ -36,8 +36,8 @@ use x402_types::networks::USDC;
 use x402_types::proto::v2;
 
 use crate::ApiConfig;
-use crate::ucp::{Deposits, error_response};
-use crate::wire::{self, ApiError};
+use crate::ucp::{Deposits, error_response, status_with_share_price};
+use crate::wire::ApiError;
 
 /// Highest page number of a list route. A larger page would scan a huge `OFFSET`.
 const MAX_PAGE: u32 = 10_000;
@@ -221,19 +221,7 @@ fn reply(outcome: Result<Value, ApiError>) -> Response {
 async fn status<D: Desk + 'static, R: Reads + 'static, U: Deposits + 'static>(
     State(state): State<Arc<ReadState<D, R, U>>>,
 ) -> Response {
-    let mut body = match wire::status(state.desk.as_ref()).await {
-        Ok(body) => body,
-        Err(error) => return error_response(&error),
-    };
-    // The share price is absent when deposits are not configured.
-    let share_price = state.deposits.offer().await.ok().map(|o| o.share_price);
-    if let Value::Object(map) = &mut body {
-        map.insert(
-            "share_price".to_owned(),
-            share_price.map_or(Value::Null, Value::String),
-        );
-    }
-    Json(body).into_response()
+    reply(status_with_share_price(state.desk.as_ref(), state.deposits.as_ref()).await)
 }
 
 /// `GET /v1/books`.

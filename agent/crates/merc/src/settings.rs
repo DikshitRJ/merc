@@ -195,6 +195,14 @@ pub fn long_zero(id: &str) -> Result<EvmAddress> {
     EvmAddress::parse(&format!("0x{num:040x}")).map_err(|e| anyhow::anyhow!("{e}"))
 }
 
+/// The host (with the port, when the URL names one) of `url`, or `None` for text that is no URL.
+fn url_host(url: &str) -> Option<String> {
+    let rest = url.split_once("://")?.1;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let authority = authority.rsplit('@').next()?;
+    (!authority.is_empty()).then(|| authority.to_owned())
+}
+
 /// SHA-256 of every prompt file, by path under `dir`. Goes into each card.
 ///
 /// # Errors
@@ -256,15 +264,28 @@ impl Settings {
         let lean_timeout_secs = r.num("LEAN_TIMEOUT_SECS", 10_u64);
         let tick_secs = r.num("TICK_SECS", 45_u64);
         let heartbeat_secs = r.num("HEARTBEAT_SECS", 300_u64);
+        for (name, secs) in [("TICK_SECS", tick_secs), ("HEARTBEAT_SECS", heartbeat_secs)] {
+            if secs == 0 {
+                r.problems.push(format!("{name} must be at least 1"));
+            }
+        }
         let api_bind = r.opt("API_BIND", "0.0.0.0:8080");
+        let public_url = r.opt("API_PUBLIC_URL", "http://localhost:8080");
+        let mut allowed_hosts: Vec<String> = r
+            .opt("API_ALLOWED_HOSTS", "localhost,127.0.0.1,::1")
+            .split(',')
+            .map(|h| h.trim().to_owned())
+            .filter(|h| !h.is_empty())
+            .collect();
+        // The public host is always allowed, so a deployment that sets only API_PUBLIC_URL works.
+        if let Some(host) = url_host(&public_url)
+            && !allowed_hosts.contains(&host)
+        {
+            allowed_hosts.push(host);
+        }
         let api = merc_api::ApiConfig {
-            public_url: r.opt("API_PUBLIC_URL", "http://localhost:8080"),
-            allowed_hosts: r
-                .opt("API_ALLOWED_HOSTS", "localhost,127.0.0.1")
-                .split(',')
-                .map(|h| h.trim().to_owned())
-                .filter(|h| !h.is_empty())
-                .collect(),
+            public_url,
+            allowed_hosts,
             ..merc_api::ApiConfig::default()
         };
         if api.allowed_hosts.is_empty() {
@@ -305,6 +326,10 @@ impl Settings {
             (crate::demo::graph_config(), None)
         } else {
             let network = r.opt("HEDERA_NETWORK", "testnet");
+            if network != "testnet" && network != "mainnet" {
+                r.problems
+                    .push("HEDERA_NETWORK is not testnet or mainnet".to_owned());
+            }
             let chain_id = if network == "mainnet" { 295 } else { 296 };
             let live = LiveSettings {
                 network,
@@ -437,6 +462,31 @@ mod tests {
             .to_string();
         assert!(
             bad.contains("X402_NETWORK") && bad.contains("ERC8004_AGENT_ID"),
+            "{bad}"
+        );
+    }
+
+    #[test]
+    fn the_public_host_is_allowed_and_zero_intervals_are_refused() {
+        let prompts = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../prompts");
+        let lookup = |extra: &'static [(&'static str, &'static str)]| {
+            Settings::from_lookup(true, &move |name| match name {
+                "DATABASE_URL" => Some("postgres://x".to_owned()),
+                "PROMPTS_DIR" => Some(prompts.to_owned()),
+                other => extra
+                    .iter()
+                    .find(|(k, _)| *k == other)
+                    .map(|(_, v)| (*v).to_owned()),
+            })
+        };
+        let s = lookup(&[("API_PUBLIC_URL", "https://merc.example/base")]).unwrap();
+        assert!(s.api.allowed_hosts.contains(&"merc.example".to_owned()));
+        assert!(s.api.allowed_hosts.contains(&"::1".to_owned()));
+        let bad = lookup(&[("TICK_SECS", "0"), ("HEARTBEAT_SECS", "0")])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            bad.contains("TICK_SECS") && bad.contains("HEARTBEAT_SECS"),
             "{bad}"
         );
     }

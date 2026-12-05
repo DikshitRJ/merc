@@ -71,7 +71,11 @@ impl Default for ApiConfig {
 
 /// The hosts that are always safe to accept: this machine.
 fn loopback_hosts() -> Vec<String> {
-    vec!["localhost".to_owned(), "127.0.0.1".to_owned()]
+    vec![
+        "localhost".to_owned(),
+        "127.0.0.1".to_owned(),
+        "::1".to_owned(),
+    ]
 }
 
 /// Runs a request under a concurrency limit and a time limit.
@@ -93,16 +97,26 @@ async fn bounded(
     }
 }
 
+/// Puts every route of `router` under the concurrency limit and the time limit of `config`.
+fn limited(router: Router, config: &ApiConfig) -> Router {
+    let limit = Arc::new(tokio::sync::Semaphore::new(config.max_in_flight.max(1)));
+    let timeout = config.request_timeout;
+    router.layer(axum::middleware::from_fn(
+        move |req: Request, next: Next| bounded(limit.clone(), timeout, req, next),
+    ))
+}
+
 /// Builds the router of the RFQ desk: `/mcp`, `/a2a` and `/.well-known/agent-card.json`.
 ///
 /// The MCP endpoint is stateless, so a client needs no session id. Deposit tools answer
 /// `unavailable`. Use [`app`] for the full server. Every route runs under the limits of
 /// [`ApiConfig`] (`request_timeout`, `max_in_flight`).
 pub fn router<D: Desk + 'static>(desk: Arc<D>, config: &ApiConfig) -> Router {
-    desk_router(desk, Arc::new(NoDeposits), config)
+    limited(desk_router(desk, Arc::new(NoDeposits), config), config)
 }
 
-/// The RFQ desk router with the deposit tools wired to `deposits`.
+/// The RFQ desk router with the deposit tools wired to `deposits`. It has no limits yet: the
+/// caller wraps the finished router in [`limited`].
 fn desk_router<D: Desk + 'static, U: Deposits + 'static>(
     desk: Arc<D>,
     deposits: Arc<U>,
@@ -116,8 +130,6 @@ fn desk_router<D: Desk + 'static, U: Deposits + 'static>(
     } else {
         config.allowed_hosts.clone()
     };
-    let limit = Arc::new(tokio::sync::Semaphore::new(config.max_in_flight.max(1)));
-    let timeout = config.request_timeout;
     let mcp = StreamableHttpService::new(
         move || Ok(McpDesk::new(mcp_desk.clone(), deposits.clone())),
         Arc::new(NeverSessionManager::default()),
@@ -137,9 +149,6 @@ fn desk_router<D: Desk + 'static, U: Deposits + 'static>(
                 async move { axum::Json(card.as_ref().clone()) }
             }),
         )
-        .layer(axum::middleware::from_fn(
-            move |req: Request, next: Next| bounded(limit.clone(), timeout, req, next),
-        ))
 }
 
 /// What the full server needs.
@@ -176,7 +185,7 @@ where
         registration,
     } = services;
     let registration = Arc::new(registration);
-    Ok(desk_router(desk.clone(), deposits.clone(), config)
+    let all = desk_router(desk.clone(), deposits.clone(), config)
         .merge(read::routes(desk, reads, deposits.clone(), config, pay)?)
         .merge(ucp::routes(deposits, &config.public_url))
         .route(
@@ -185,5 +194,7 @@ where
                 let registration = registration.clone();
                 async move { axum::Json(registration.as_ref().clone()) }
             }),
-        ))
+        );
+    // The limits wrap the merged router, so the read API and the checkout run under them too.
+    Ok(limited(all, config))
 }

@@ -464,3 +464,199 @@ async fn the_registration_file_and_the_card_are_served() {
         .collect();
     assert_eq!(ids, ["rfq", "deposit"]);
 }
+
+/// Deposits whose checkout is slow, to hold a request open.
+struct SlowDeposits {
+    pause: std::time::Duration,
+}
+
+impl merc_api::Deposits for SlowDeposits {
+    async fn offer(&self) -> Result<merc_api::Offer, ApiError> {
+        Err(ApiError::Unavailable("deposits"))
+    }
+
+    async fn checkout(&self, _: merc_api::CheckoutArgs) -> Result<merc_api::Checkout, ApiError> {
+        tokio::time::sleep(self.pause).await;
+        Err(ApiError::Unavailable("deposits"))
+    }
+}
+
+/// Starts the full app over slow deposits and the given limits.
+async fn serve_slow(config: ApiConfig, pause: std::time::Duration) -> String {
+    let services = Services {
+        desk: Arc::new(StatusDesk),
+        reads: Arc::new(FakeReads::default()),
+        deposits: Arc::new(SlowDeposits { pause }),
+        registration: json!({"type": "registration-v1"}),
+    };
+    let pay = PayConfig {
+        facilitator_url: "http://127.0.0.1:9".to_owned(),
+        pay_to: PAY_TO.to_owned(),
+        price_usd: "0.01".to_owned(),
+        network: PayNetwork::BaseSepolia,
+    };
+    let router = app(services, &config, &pay).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    url
+}
+
+/// Review of the API and binary crates, major: the in-flight limit covered the desk routes only.
+/// The checkout and the read routes ran without it.
+#[tokio::test]
+async fn the_in_flight_limit_covers_the_checkout_and_the_read_routes() {
+    let config = ApiConfig {
+        max_in_flight: 1,
+        ..ApiConfig::default()
+    };
+    let url = serve_slow(config, std::time::Duration::from_millis(600)).await;
+    let slow = tokio::spawn({
+        let url = url.clone();
+        async move {
+            reqwest::Client::new()
+                .post(format!("{url}/ucp/checkout"))
+                .json(&json!({"depositor": "0.0.1234", "amount_hbar": "1"}))
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16()
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    for route in [
+        "/v1/status",
+        "/v1/books",
+        "/.well-known/ucp",
+        "/openapi.json",
+    ] {
+        let status = reqwest::get(format!("{url}{route}"))
+            .await
+            .unwrap()
+            .status();
+        assert_eq!(status.as_u16(), 503, "{route} ran beside a full limit");
+    }
+    assert_eq!(
+        slow.await.unwrap(),
+        503,
+        "the held request ends with unavailable"
+    );
+}
+
+/// Review, major: the time limit covered the desk routes only.
+#[tokio::test]
+async fn the_time_limit_covers_the_checkout() {
+    let config = ApiConfig {
+        request_timeout: std::time::Duration::from_millis(100),
+        ..ApiConfig::default()
+    };
+    let url = serve_slow(config, std::time::Duration::from_secs(5)).await;
+    let status = reqwest::Client::new()
+        .post(format!("{url}/ucp/checkout"))
+        .json(&json!({"depositor": "0.0.1234", "amount_hbar": "1"}))
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(status.as_u16(), 504);
+}
+
+/// Review, major: a free checkout made Merc pay a create fee for every call.
+#[tokio::test]
+async fn a_depositor_with_an_open_schedule_cannot_start_another() {
+    let stack = serve().await;
+    let case = json!({"depositor": "0.0.1234", "amount_hbar": "100"});
+    assert_eq!(checkout_status(&stack, &case).await.0, 200);
+    let (status, body) = checkout_status(&stack, &case).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (429, Some("rate_limited")),
+        "{body}"
+    );
+    let other = json!({"depositor": "0.0.1235", "amount_hbar": "100"});
+    assert_eq!(checkout_status(&stack, &other).await.0, 200);
+    assert_eq!(
+        stack.chain.calls().len(),
+        2,
+        "the refused call made no schedule"
+    );
+}
+
+/// Review, major: all callers together may start only a bounded number of checkouts an hour.
+#[tokio::test]
+async fn the_hourly_checkout_limit_stops_a_flood_from_many_accounts() {
+    let chain = Arc::new(
+        FakeChain::new()
+            .with_limits(limits())
+            .with_nav(Amount::new(1_000_000_000_000))
+            .with_share_price(Price::new(110_000_000))
+            .with_operator(OPERATOR),
+    );
+    let deposits = merc_api::Deposits::checkout(
+        &UcpDeposits::new(chain.clone(), EvmAddress::parse(VAULT).unwrap()).with_hourly_limit(2),
+        merc_api::CheckoutArgs {
+            depositor: "0.0.2001".to_owned(),
+            amount_hbar: "1".to_owned(),
+        },
+    )
+    .await;
+    assert!(deposits.is_ok());
+    let limited =
+        UcpDeposits::new(chain.clone(), EvmAddress::parse(VAULT).unwrap()).with_hourly_limit(2);
+    let args = |n: u32| merc_api::CheckoutArgs {
+        depositor: format!("0.0.{n}"),
+        amount_hbar: "1".to_owned(),
+    };
+    assert!(
+        merc_api::Deposits::checkout(&limited, args(3001))
+            .await
+            .is_ok()
+    );
+    assert!(
+        merc_api::Deposits::checkout(&limited, args(3002))
+            .await
+            .is_ok()
+    );
+    assert!(matches!(
+        merc_api::Deposits::checkout(&limited, args(3003)).await,
+        Err(ApiError::RateLimited)
+    ));
+}
+
+/// Review, minor: a body that is not JSON gets a JSON error, not axum's plain text.
+#[tokio::test]
+async fn bad_bodies_get_json_errors() {
+    let stack = serve().await;
+    let client = reqwest::Client::new();
+    let response = client
+        .post(format!("{}/ucp/checkout", stack.url))
+        .body("not json")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 400);
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["error"], "bad_input");
+    let rpc: Value = client
+        .post(format!("{}/a2a", stack.url))
+        .body("not json")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(rpc["error"]["code"], -32700);
+}
+
+/// Review, minor: the MCP `get_status` tool returns the share price like `/v1/status`.
+#[tokio::test]
+async fn mcp_get_status_has_the_share_price() {
+    let stack = serve().await;
+    let result = mcp_call(&stack.url, "get_status", json!({})).await;
+    assert_eq!(
+        result["structuredContent"]["share_price"], "110000000",
+        "{result}"
+    );
+}
