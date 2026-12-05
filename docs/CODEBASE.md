@@ -151,7 +151,7 @@ flowchart BT
     models["merc-models"] --> domain
     tools["merc-tools"] --> math & domain & chain & store & models
     mgraph["merc-graph"] --> tools & chain & store & models & domain
-    api["merc-api"] --> mgraph & store & domain
+    api["merc-api"] --> mgraph & store & domain & chain & models & math
     bin["merc"] --> api & mgraph & tools & models & store & chain & domain
 ```
 
@@ -288,11 +288,15 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/crates/merc-api/src/card.rs`
 - `agent/crates/merc-api/src/lib.rs`
 - `agent/crates/merc-api/src/mcp.rs`
+- `agent/crates/merc-api/src/read.rs`
+- `agent/crates/merc-api/src/store_reads.rs`
+- `agent/crates/merc-api/src/ucp.rs`
 - `agent/crates/merc-api/src/wire.rs`
 
 **`agent/crates/merc-api/tests/`**
 
 - `agent/crates/merc-api/tests/desk.rs`
+- `agent/crates/merc-api/tests/read_ucp.rs`
 
 **`agent/crates/merc-chain/`**
 
@@ -305,9 +309,11 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/crates/merc-chain/src/error.rs`
 - `agent/crates/merc-chain/src/fake.rs`
 - `agent/crates/merc-chain/src/hcs.rs`
+- `agent/crates/merc-chain/src/identity.rs`
 - `agent/crates/merc-chain/src/lib.rs`
 - `agent/crates/merc-chain/src/mirror.rs`
 - `agent/crates/merc-chain/src/net.rs`
+- `agent/crates/merc-chain/src/schedule.rs`
 - `agent/crates/merc-chain/src/traits.rs`
 - `agent/crates/merc-chain/src/types.rs`
 - `agent/crates/merc-chain/src/vault.rs`
@@ -381,8 +387,8 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-graph/tests/`**
 
-- `agent/crates/merc-graph/tests/rfq.rs`
 - `agent/crates/merc-graph/tests/budget.rs`
+- `agent/crates/merc-graph/tests/rfq.rs`
 - `agent/crates/merc-graph/tests/tick.rs`
 
 **`agent/crates/merc-math/`**
@@ -498,6 +504,8 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 **`agent/crates/merc/src/`**
 
 - `agent/crates/merc/src/demo.rs`
+- `agent/crates/merc/src/front.rs`
+- `agent/crates/merc/src/identity_cmd.rs`
 - `agent/crates/merc/src/live.rs`
 - `agent/crates/merc/src/main.rs`
 - `agent/crates/merc/src/models.rs`

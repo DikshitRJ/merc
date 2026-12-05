@@ -230,6 +230,16 @@ impl<P: Provider + Clone> VaultReader for AlloyVault<P> {
         .await?;
         Ok(Amount::new(small(nav, "nav")?))
     }
+
+    async fn share_price(&self) -> Result<Price, ChainError> {
+        let price = retry_read(&self.retry, || {
+            within(self.timeouts.read, async {
+                self.vault.sharePrice().call().await.map_err(|e| rpc(&e))
+            })
+        })
+        .await?;
+        Ok(Price::new(small(price, "share price")?))
+    }
 }
 
 impl<P: Provider + Clone> VaultWriter for AlloyVault<P> {

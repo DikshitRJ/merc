@@ -28,6 +28,9 @@ pub enum ApiError {
     /// The desk failed. The detail is in the log.
     #[error("the desk could not answer now")]
     Internal,
+    /// The feature is not configured on this server.
+    #[error("{0} is not available on this server")]
+    Unavailable(&'static str),
 }
 
 impl ApiError {
@@ -42,6 +45,7 @@ impl ApiError {
             Self::Rfq(RfqError::Closed(_)) => "closed",
             Self::Rfq(_) => "bad_request",
             Self::Internal => "internal",
+            Self::Unavailable(_) => "unavailable",
         }
     }
 }

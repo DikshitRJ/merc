@@ -1,8 +1,9 @@
 //! Call arguments and results shared by the chain traits.
 //!
 //! Imports: `merc-domain` (units, [`Hash32`], [`EvmAddress`], [`TokenKeys`]), `serde`, `chrono`.
-//! Exports: [`BandArgs`], [`QuoteArgs`], [`VaultLimits`], [`TxRef`], [`HcsReceipt`],
-//! [`TokenInfo`], [`AccountInfo`], [`AccountTx`], [`ContractInfo`], [`ContractLog`].
+//! Exports: [`BandArgs`], [`QuoteArgs`], [`VaultLimits`], [`TxRef`], [`ScheduleRef`],
+//! [`HcsReceipt`], [`TokenInfo`], [`AccountInfo`], [`AccountTx`], [`ContractInfo`],
+//! [`ContractLog`].
 
 use chrono::{DateTime, Utc};
 use merc_domain::{Amount, Bps, EvmAddress, Hash32, Price, TokenKeys};
@@ -81,6 +82,15 @@ pub struct VaultLimits {
 pub struct TxRef {
     /// EVM transaction hash or Hedera transaction id.
     pub tx_id: String,
+}
+
+/// A scheduled transaction that waits for signatures.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduleRef {
+    /// Schedule id (`0.0.n`).
+    pub schedule_id: String,
+    /// When the schedule expires if nobody signs it.
+    pub expires_at: DateTime<Utc>,
 }
 
 /// Proof that a message reached consensus on a topic.

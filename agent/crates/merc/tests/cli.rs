@@ -117,3 +117,62 @@ fn demo_tick_runs_end_to_end() {
         text(&out.stdout)
     );
 }
+
+/// Runs `merc --demo identity ...`. The identity commands never touch Postgres.
+fn identity(args: &[&str], extra: &[(&str, &str)]) -> Output {
+    let mut env = vec![("DATABASE_URL", "postgres://merc:merc@127.0.0.1:1/merc")];
+    env.extend_from_slice(extra);
+    let mut all = vec!["--demo", "identity"];
+    all.extend_from_slice(args);
+    merc(&all, &env)
+}
+
+#[test]
+fn identity_print_shows_every_record_and_sends_nothing() {
+    let out = identity(
+        &["print"],
+        &[
+            ("API_PUBLIC_URL", "https://merc.example"),
+            (
+                "ERC8004_IDENTITY_REGISTRY",
+                "0x3333333333333333333333333333333333333333",
+            ),
+            ("ERC8004_AGENT_ID", "7"),
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        doc["ens"]["agent-endpoint[mcp]"],
+        "https://merc.example/mcp"
+    );
+    assert_eq!(
+        doc["ens"]["agent-registration"],
+        "eip155:296:0x3333333333333333333333333333333333333333:7"
+    );
+    assert_eq!(doc["registration"]["registrations"][0]["agentId"], 7);
+    assert_eq!(doc["hcs11"]["alias"], "merc.eth");
+    assert!(doc["uaid"].as_str().unwrap().starts_with("uaid:aid:"));
+    assert_eq!(doc["hcs11"]["uaid"], doc["uaid"]);
+}
+
+#[test]
+fn identity_publish_is_a_dry_run_without_confirm() {
+    let out = identity(&["publish", "--ens", "--register"], &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(text(&out.stdout).contains("dry run"));
+    let none = identity(&["publish"], &[]);
+    assert!(!none.status.success());
+    assert!(text(&none.stderr).contains("--ens"));
+}
+
+#[test]
+fn identity_publish_names_the_missing_ens_settings() {
+    let out = identity(&["publish", "--ens", "--confirm"], &[]);
+    assert!(!out.status.success());
+    let err = text(&out.stderr);
+    assert!(
+        err.contains("SEPOLIA_RPC_URL") && err.contains("ENS_AGENT_PRIVATE_KEY"),
+        "{err}"
+    );
+}

@@ -5,7 +5,7 @@
 //! lists every missing name. Error text never contains a value, so keys stay out of logs.
 //!
 //! Imports: `merc-graph` (config types), `merc-domain` (units), `sha2` (prompt hashes).
-//! Exports: [`Settings`], [`LiveSettings`], [`long_zero`], [`parse_ppm`].
+//! Exports: [`Settings`], [`LiveSettings`], [`IdentitySettings`], [`long_zero`], [`parse_ppm`].
 //! Functions: [`Settings::from_lookup`], [`Settings::from_env`], [`hash_prompts`].
 
 use std::collections::BTreeMap;
@@ -43,6 +43,34 @@ impl std::fmt::Debug for LiveSettings {
     }
 }
 
+/// What `merc identity` needs to publish the identity records. Every field is optional until a
+/// publish step asks for it. Keys are never printed.
+#[derive(Clone, Default)]
+pub struct IdentitySettings {
+    /// The ENS name, for example `merc.eth`.
+    pub ens_name: String,
+    /// The Sepolia JSON-RPC URL for ENS writes.
+    pub ens_rpc_url: Option<String>,
+    /// The ENS public resolver address of the name.
+    pub ens_resolver: Option<String>,
+    /// The key that signs ENS writes. Never printed.
+    pub ens_key: Option<String>,
+    /// The ERC-8004 identity registry address on Hedera.
+    pub registry: Option<String>,
+    /// The ERC-8004 agent id, once registered.
+    pub agent_id: Option<u64>,
+}
+
+impl std::fmt::Debug for IdentitySettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IdentitySettings")
+            .field("ens_name", &self.ens_name)
+            .field("registry", &self.registry)
+            .field("agent_id", &self.agent_id)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Everything the binary needs to run.
 #[derive(Debug, Clone)]
 pub struct Settings {
@@ -66,6 +94,10 @@ pub struct Settings {
     pub api_bind: String,
     /// Public URL and allowed hosts of the desk.
     pub api: merc_api::ApiConfig,
+    /// How the read API charges (x402).
+    pub pay: merc_api::PayConfig,
+    /// The identity records (merc.eth, ERC-8004).
+    pub identity: IdentitySettings,
 }
 
 /// Reads variables and remembers the names that are missing or wrong.
@@ -90,6 +122,14 @@ impl Reader<'_> {
         (self.get)(name)
             .filter(|v| !v.trim().is_empty())
             .map_or_else(|| default.to_owned(), |v| v.trim().to_owned())
+    }
+
+    /// An optional variable without a default. An empty value or the `0x` placeholder of
+    /// `.env.example` counts as not set.
+    fn maybe(&mut self, name: &str) -> Option<String> {
+        (self.get)(name)
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty() && v != "0x")
     }
 
     /// A number, with a default.
@@ -227,6 +267,35 @@ impl Settings {
                 .collect(),
         };
 
+        let network_name = r.opt("X402_NETWORK", "base");
+        let pay_network = network_name.parse().unwrap_or_else(|()| {
+            r.problems
+                .push("X402_NETWORK is not base or base-sepolia".to_owned());
+            merc_api::PayNetwork::Base
+        });
+        // READ_API_PAY_TO is checked when the server starts, so `check-config` stays offline.
+        let pay = merc_api::PayConfig {
+            facilitator_url: r.opt("X402_FACILITATOR_URL", "https://x402.org/facilitator"),
+            pay_to: r.opt("READ_API_PAY_TO", ""),
+            price_usd: r.opt("READ_API_PRICE_USD", "0.01"),
+            network: pay_network,
+        };
+        let agent_id = r.maybe("ERC8004_AGENT_ID").and_then(|v| {
+            v.parse::<u64>().ok().or_else(|| {
+                r.problems
+                    .push("ERC8004_AGENT_ID is not a number".to_owned());
+                None
+            })
+        });
+        let identity = IdentitySettings {
+            ens_name: r.opt("ENS_NAME", "merc.eth"),
+            ens_rpc_url: r.maybe("SEPOLIA_RPC_URL"),
+            ens_resolver: r.maybe("ENS_RESOLVER"),
+            ens_key: r.maybe("ENS_AGENT_PRIVATE_KEY"),
+            registry: r.maybe("ERC8004_IDENTITY_REGISTRY"),
+            agent_id,
+        };
+
         let (graph, live) = if demo {
             (crate::demo::graph_config(), None)
         } else {
@@ -321,6 +390,8 @@ impl Settings {
             live,
             api_bind,
             api,
+            pay,
+            identity,
         })
     }
 }
@@ -336,6 +407,33 @@ mod tests {
         assert_eq!(parse_ppm("1"), Some(1_000_000));
         assert_eq!(parse_ppm("0.0000001"), None);
         assert_eq!(parse_ppm("x"), None);
+    }
+
+    #[test]
+    fn pay_and_identity_have_defaults_and_report_bad_values() {
+        let prompts = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../prompts");
+        let lookup = |extra: &'static [(&'static str, &'static str)]| {
+            Settings::from_lookup(true, &move |name| match name {
+                "DATABASE_URL" => Some("postgres://x".to_owned()),
+                "PROMPTS_DIR" => Some(prompts.to_owned()),
+                other => extra
+                    .iter()
+                    .find(|(k, _)| *k == other)
+                    .map(|(_, v)| (*v).to_owned()),
+            })
+        };
+        let s = lookup(&[]).unwrap();
+        assert_eq!(s.pay.price_usd, "0.01");
+        assert_eq!(s.pay.network, merc_api::PayNetwork::Base);
+        assert_eq!(s.identity.ens_name, "merc.eth");
+        assert_eq!(s.identity.agent_id, None);
+        let bad = lookup(&[("X402_NETWORK", "ethereum"), ("ERC8004_AGENT_ID", "seven")])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            bad.contains("X402_NETWORK") && bad.contains("ERC8004_AGENT_ID"),
+            "{bad}"
+        );
     }
 
     #[test]
