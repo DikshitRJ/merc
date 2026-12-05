@@ -5,7 +5,18 @@ name: merc
 
 services:
   postgres:
-    image: pgvector/pgvector:0.8.7-pg18
+    # Pinned by digest. Bump the tag and the digest together.
+    image: pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    # Hardened. The entrypoint starts as root, fixes the data folder owner and drops to postgres,
+    # so it keeps only the capabilities for that.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /run/postgresql
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
     environment:
       POSTGRES_USER: merc
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
@@ -18,17 +29,23 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U merc -d merc"]
       interval: 5s
+      timeout: 3s
       retries: 20
 
   lean-checker:
     build:
       context: ../proofs
       dockerfile: checker/Dockerfile
-    # Locked: no network, read-only filesystem, hard resource limits.
+      args:
+        VCS_REF: ${VCS_REF:-unknown}
+    image: ${MERC_LEAN_CHECKER_IMAGE:-merc-lean-checker:local}
+    # Locked: no network, read-only filesystem, no capabilities, hard resource limits.
     networks: [lean]
     read_only: true
     tmpfs:
       - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     cpus: "2"
     mem_limit: 1g
     pids_limit: 128
@@ -37,11 +54,33 @@ services:
       # Wall-clock limit of one Lean run. The agent's own LEAN_TIMEOUT_SECS is its HTTP wait and
       # must be longer (queue wait plus this limit), so it sees the `timeout` status.
       LEAN_TIMEOUT_SECS: ${LEAN_RUN_TIMEOUT_SECS:-10}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8090 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
 
   agent:
+    # Set MERC_AGENT_IMAGE to a published image (ghcr.io/<owner>/merc-agent@sha256:...) to skip the build.
+    image: ${MERC_AGENT_IMAGE:-merc-agent:local}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.agent
+      args:
+        VCS_REF: ${VCS_REF:-unknown}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /.well-known/agent-card.json HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 5
     # The file that ops.sh checked. MERC_ENV_FILE is set by ops.sh; a plain compose run uses deploy/.env.
     env_file: ${MERC_ENV_FILE:-.env}
     environment:

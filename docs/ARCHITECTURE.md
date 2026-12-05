@@ -637,6 +637,30 @@ stateDiagram-v2
 - x402 payments use Base mainnet USDC for production and Base Sepolia for staging.
 - Each environment has its own agent key, guardian key, HCS topics and Base wallet.
 
+### 10.1 Images
+
+`.github/workflows/images.yml` builds, scans, publishes and signs the two images. See ADR [0035](adr/0035-hardened-images-on-ghcr.md).
+
+```mermaid
+flowchart LR
+    E["push or pull request"] --> B["build both images"]
+    B --> T["Trivy: fixable HIGH and CRITICAL,&lt;br/&gt;any secret"]
+    T -->|"pull request"| D["stop: nothing is pushed"]
+    T -->|"push to development or main"| P["push to GHCR&lt;br/&gt;SBOM + provenance"]
+    P --> C["cosign sign the digest"]
+```
+
+| Image | Dockerfile | Context | Runs |
+|---|---|---|---|
+| `ghcr.io/<owner>/merc-agent` | `deploy/Dockerfile.agent` | repository root | `merc run` as uid 10001 |
+| `ghcr.io/<owner>/merc-lean-checker` | `proofs/checker/Dockerfile` | `proofs/` | `lean-checker` as uid 10001 |
+
+- Tags: commit sha, branch name, and `latest` on `main`.
+- Verify a signature: `cosign verify ghcr.io/<owner>/merc-agent@<digest> --certificate-identity-regexp 'https://github.com/<owner>/merc/.github/workflows/images.yml@.*' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
+- Base images and actions are pinned by digest or commit SHA. Bump them by hand.
+- No secret enters an image. `.dockerignore` keeps `.env*`, keys and keystores out of the build context. Trivy and a `docker history` check fail the build if a secret appears.
+- Compose runs every service with a read-only root, `tmpfs`, no capabilities (Postgres keeps five), `no-new-privileges` and a health check. To run a published image, set `MERC_AGENT_IMAGE` or `MERC_LEAN_CHECKER_IMAGE`.
+
 ---
 
 ## 11. Decisions
