@@ -9,6 +9,7 @@ import {IMercVault} from "./interfaces/IMercVault.sol";
 import {FixedPoint} from "./libraries/FixedPoint.sol";
 import {HederaSchedule} from "./libraries/HederaSchedule.sol";
 import {HederaTokens} from "./libraries/HederaTokens.sol";
+import {Pooling} from "./libraries/Pooling.sol";
 import {
     AccessControlUpgradeable
 } from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
@@ -46,21 +47,21 @@ contract MercVault is
     bytes32 public constant GUARDIAN_ROLE = keccak256("GUARDIAN_ROLE");
 
     /// @notice Watchdog bit: Stader R is below the last recorded R.
-    uint256 public constant REASON_RATE_FELL = 1 << 0;
+    uint256 public constant REASON_RATE_FELL = Pooling.REASON_RATE_FELL;
     /// @notice Watchdog bit: Infinity Pool rho is below the last recorded rho.
-    uint256 public constant REASON_RATIO_FELL = 1 << 1;
+    uint256 public constant REASON_RATIO_FELL = Pooling.REASON_RATIO_FELL;
     /// @notice Watchdog bit: a token key of a quoted token changed.
-    uint256 public constant REASON_KEYS_CHANGED = 1 << 2;
+    uint256 public constant REASON_KEYS_CHANGED = Pooling.REASON_KEYS_CHANGED;
     /// @notice Watchdog bit: the code of a staking target or pool changed.
-    uint256 public constant REASON_CODE_CHANGED = 1 << 3;
+    uint256 public constant REASON_CODE_CHANGED = Pooling.REASON_CODE_CHANGED;
     /// @notice Watchdog bit: the pool price is more than `maxPoolDiscountBps` below the rate.
-    uint256 public constant REASON_POOL_DISCOUNT = 1 << 4;
+    uint256 public constant REASON_POOL_DISCOUNT = Pooling.REASON_POOL_DISCOUNT;
     /// @notice Watchdog bit: no heartbeat for more than `heartbeatTimeout`.
-    uint256 public constant REASON_HEARTBEAT_STALE = 1 << 5;
+    uint256 public constant REASON_HEARTBEAT_STALE = Pooling.REASON_HEARTBEAT_STALE;
     /// @notice Watchdog bit: inventory above `inventoryNavBps` of NAV (checked from M6).
-    uint256 public constant REASON_INVENTORY = 1 << 6;
+    uint256 public constant REASON_INVENTORY = Pooling.REASON_INVENTORY;
     /// @notice Watchdog bit: daily loss above `dailyLossBps` (checked from M6).
-    uint256 public constant REASON_DAILY_LOSS = 1 << 7;
+    uint256 public constant REASON_DAILY_LOSS = Pooling.REASON_DAILY_LOSS;
 
     /// @notice Gas limit of the scheduled watchdog run.
     uint256 public constant WATCHDOG_GAS = 1_000_000;
@@ -86,9 +87,6 @@ contract MercVault is
     bytes32 private constant _NAME_HASH = keccak256("MercVault");
     /// @notice EIP-712 domain version hash ("1").
     bytes32 private constant _VERSION_HASH = keccak256("1");
-
-    /// @notice The function belongs to a later milestone (M6) and is not built yet.
-    error NotImplemented();
 
     /// @notice The vault could not send native HBAR to `to`.
     /// @param to The receiver.
@@ -235,7 +233,9 @@ contract MercVault is
         if (err != ECDSA.RecoverError.NoError || !hasRole(AGENT_ROLE, signer)) {
             revert QuoteNotAuthorized();
         }
-        _checkSize(s, FixedPoint.mulDivUp(quote.amount, rate, FixedPoint.PRICE_SCALE));
+        uint256 value = FixedPoint.mulDivUp(quote.amount, rate, FixedPoint.PRICE_SCALE);
+        _checkSize(s, value);
+        Pooling.checkFill(quote.token, value);
         s.nonceUsed[quote.nonce] = true;
         paid = FixedPoint.mulDivDown(quote.amount, quote.price, FixedPoint.PRICE_SCALE);
         // The caller is the seller (checked above), so the vault only pulls from the caller.
@@ -325,6 +325,7 @@ contract MercVault is
             abi.encodeCall(IMercVault.completeWithdrawal, (withdrawalId))
         );
         s.withdrawals[withdrawalId] = Withdrawal(token, amount, readyAt, schedule, false);
+        s.pendingTokens[token] += amount;
         emit Redeemed(token, amount, withdrawalId, 0);
     }
 
@@ -342,6 +343,7 @@ contract MercVault is
             revert WithdrawalNotReady(withdrawalId, w.readyAt);
         }
         w.done = true;
+        s.pendingTokens[w.token] -= w.amount;
         // The delete is best effort: a schedule that already ran or expired is fine.
         // slither-disable-next-line unused-return
         if (msg.sender != address(this)) HederaSchedule.tryRemove(w.schedule);
@@ -362,7 +364,7 @@ contract MercVault is
     /// never undone. It emits no event for a new R, rho or schedule (see MercVault.md section 6).
     function watchdog() external nonReentrant returns (uint256 reasons) {
         S.Layout storage s = S.layout();
-        reasons = _checkInvariants(s, true);
+        reasons = Pooling.checkInvariants(true);
         if (reasons != 0) {
             uint256 n = s.tokenList.length;
             for (uint256 i = 0; i < n; ++i) {
@@ -414,7 +416,7 @@ contract MercVault is
         }
         _requireLive(s);
         _enabledConfig(s, token);
-        uint256 reasons = _checkInvariants(s, false);
+        uint256 reasons = Pooling.checkInvariants(false);
         if (reasons != 0) revert InvariantsBroken(reasons);
         s.buyPaused[token] = false;
         emit Resumed(token, proofHash, msg.sender);
@@ -442,9 +444,14 @@ contract MercVault is
     }
 
     /// @inheritdoc IMercVault
-    /// @dev Not built yet (M6).
-    function windDown() external pure {
-        revert NotImplemented();
+    /// @dev Guardian, or the vault itself. Delegates to `Pooling.windDown`.
+    function windDown() external nonReentrant {
+        if (msg.sender == address(this)) {
+            Pooling.windDown(2);
+        } else {
+            _checkRole(GUARDIAN_ROLE);
+            Pooling.windDown(1);
+        }
     }
 
     /// @inheritdoc IMercVault
@@ -487,29 +494,44 @@ contract MercVault is
     //////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IMercVault
-    /// @dev Not built yet (M6). Reverts, so no HBAR can be sent.
-    function deposit() external payable returns (uint256) {
-        revert NotImplemented();
+    function createShareToken(
+        bytes calldata kycKey
+    ) external payable nonReentrant onlyRole(GUARDIAN_ROLE) returns (address) {
+        return Pooling.createShareToken(kycKey, msg.value);
     }
 
     /// @inheritdoc IMercVault
-    /// @dev Not built yet (M6).
+    function setSauceOracle(
+        address sauce,
+        address pool
+    ) external nonReentrant onlyRole(GUARDIAN_ROLE) {
+        Pooling.setSauceOracle(sauce, pool);
+    }
+
+    /// @inheritdoc IMercVault
+    /// @dev Anyone may deposit if the depositor has KYC on mHBAR and the deposit cap allows it.
+    /// See `Pooling.deposit`.
+    function deposit() external payable nonReentrant returns (uint256) {
+        return Pooling.deposit(msg.sender, msg.value);
+    }
+
+    /// @inheritdoc IMercVault
+    /// @dev The holder approves the vault for `shares` first. Allowed after a stop or during
+    /// wind-down, so holders can always queue an exit.
     function requestWithdraw(
-        uint256
-    ) external pure returns (uint256) {
-        revert NotImplemented();
+        uint256 shares
+    ) external nonReentrant returns (uint256) {
+        return Pooling.requestWithdraw(msg.sender, shares);
     }
 
     /// @inheritdoc IMercVault
-    /// @dev Not built yet (M6).
-    function nav() external pure returns (uint256) {
-        revert NotImplemented();
+    function nav() external view returns (uint256) {
+        return Pooling.navOrRevert();
     }
 
     /// @inheritdoc IMercVault
-    /// @dev Not built yet (M6).
-    function sharePrice() external pure returns (uint256) {
-        revert NotImplemented();
+    function sharePrice() external view returns (uint256) {
+        return Pooling.sharePriceOrRevert();
     }
 
     /// @inheritdoc IMercVault
@@ -522,15 +544,17 @@ contract MercVault is
     //////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IMercVault
-    /// @dev Not built yet (M6).
-    function settle() external pure {
-        revert NotImplemented();
+    /// @dev Agent, guardian or the vault itself (the scheduled run). Works after a stop and
+    /// during wind-down, so queued exits are still paid. See `Pooling.settle`.
+    function settle() external nonReentrant {
+        _checkAgentGuardianOrSelf();
+        Pooling.settle();
     }
 
     /// @inheritdoc IMercVault
-    /// @dev Not built yet (M6).
-    function snapshot() external pure {
-        revert NotImplemented();
+    function snapshot() external {
+        _checkAgentGuardianOrSelf();
+        Pooling.snapshot();
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -709,56 +733,6 @@ contract MercVault is
         s.watchdogDeadline = SafeCast.toUint64(second);
     }
 
-    /// @notice Runs the watchdog checks for every enabled token.
-    /// @param s Storage.
-    /// @param record True to store the current rates as the new baseline.
-    /// @return reasons Bitmask of failed invariants.
-    function _checkInvariants(
-        S.Layout storage s,
-        bool record
-    ) private returns (uint256 reasons) {
-        uint256 n = s.tokenList.length;
-        for (uint256 i = 0; i < n; ++i) {
-            address token = s.tokenList[i];
-            TokenConfig memory cfg = s.tokens[token];
-            if (!cfg.enabled) continue;
-            (bool ok, uint256 rate) = _tryRate(token, cfg);
-            if (!ok || rate < s.lastRate[token]) {
-                reasons |= cfg.instantRedeem ? REASON_RATIO_FELL : REASON_RATE_FELL;
-            }
-            if (ok && record) s.lastRate[token] = rate;
-            if (HederaTokens.keysHash(token) != s.watched[token]) reasons |= REASON_KEYS_CHANGED;
-            if (
-                cfg.stakingTarget.codehash != s.watched[cfg.stakingTarget]
-                    || cfg.pool.codehash != s.watched[cfg.pool]
-            ) reasons |= REASON_CODE_CHANGED;
-            if (ok && _poolDiscounted(s, token, cfg.pool, rate)) reasons |= REASON_POOL_DISCOUNT;
-        }
-        if (block.timestamp - s.lastHeartbeat > s.limits.heartbeatTimeout) {
-            reasons |= REASON_HEARTBEAT_STALE;
-        }
-    }
-
-    /// @notice Whether the pool price is more than `maxPoolDiscountBps` below `rate`.
-    /// @dev The pool price rounds down and the floor rounds up, so the check trips early.
-    /// @param s Storage.
-    /// @param token The token.
-    /// @param pool Its pool.
-    /// @param rate The redemption value, 1e8.
-    /// @return True if discounted or unreadable.
-    function _poolDiscounted(
-        S.Layout storage s,
-        address token,
-        address pool,
-        uint256 rate
-    ) private view returns (bool) {
-        (bool ok, uint256 price) = SaucerV2Adapter.tryPoolPrice(pool, token);
-        if (!ok) return true;
-        uint256 discount = s.limits.maxPoolDiscountBps;
-        if (discount > FixedPoint.BPS) discount = FixedPoint.BPS;
-        return price < FixedPoint.mulDivUp(rate, FixedPoint.BPS - discount, FixedPoint.BPS);
-    }
-
     /// @notice Checks the band rules against `rate`.
     /// @param s Storage.
     /// @param token The token.
@@ -821,22 +795,6 @@ contract MercVault is
             return InfinityPoolAdapter.ratio(cfg.stakingTarget, cfg.underlying, token);
         }
         return StaderAdapter.rate(cfg.stakingTarget);
-    }
-
-    /// @notice Same as `_rate`, but never reverts.
-    /// @param token The token.
-    /// @param cfg Its configuration.
-    /// @return ok True if the read worked.
-    /// @return rate The value, 1e8.
-    function _tryRate(
-        address token,
-        TokenConfig memory cfg
-    ) private view returns (bool ok, uint256 rate) {
-        if (cfg.instantRedeem) {
-            (ok, rate) = InfinityPoolAdapter.tryRatio(cfg.stakingTarget, cfg.underlying, token);
-        } else {
-            (ok, rate) = StaderAdapter.tryRate(cfg.stakingTarget);
-        }
     }
 
     /// @notice Reverts unless the caller is the agent, the guardian or the vault itself.

@@ -9,6 +9,33 @@ contract MockSaucerPool {
     uint24 public fee;
     int24 public tickSpacing;
     uint160 internal _sqrtPriceX96;
+    int24 public twapTick;
+    bool public oracleFails;
+
+    function setTwapTick(
+        int24 tick
+    ) external {
+        twapTick = tick;
+    }
+
+    function setOracleFails(
+        bool f
+    ) external {
+        oracleFails = f;
+    }
+
+    /// Constant-tick oracle: the mean tick over any window is `twapTick`.
+    function observe(
+        uint32[] calldata secondsAgos
+    ) external view returns (int56[] memory cum, uint160[] memory spl) {
+        require(!oracleFails, "oracle");
+        cum = new int56[](secondsAgos.length);
+        spl = new uint160[](secondsAgos.length);
+        for (uint256 i = 0; i < secondsAgos.length; ++i) {
+            cum[i] =
+                int56(twapTick) * (int56(uint56(secondsAgos[0])) - int56(uint56(secondsAgos[i])));
+        }
+    }
 
     /// Tokens are taken in the given order so tests can pick the orientation.
     constructor(

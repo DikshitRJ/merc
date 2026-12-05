@@ -44,6 +44,12 @@ contract LayoutProbe {
         s.positionNft = address(0x50);
         s.watchdogDeadline = 51;
         s.withdrawalCount = 52;
+        s.lockedShares[holder] = 53;
+        s.pendingTokens[token] = 54;
+        s.saucePool = address(0x55);
+        s.sauceToken = address(0x56);
+        s.settleDeadline = 57;
+        s.queueHead = 58;
     }
 
     /// Sets the two packed stop flags, so a test can tell them apart.

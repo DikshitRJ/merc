@@ -106,6 +106,12 @@ contract MercVaultUpgradeTest is VaultTestBase {
         assertEq(_at(p, _slot(22)), 0x49, "22 positionManager");
         assertEq(_at(p, _slot(23)), 0x50 | (51 << 160), "23 positionNft, watchdogDeadline");
         assertEq(_at(p, _slot(24)), 52, "24 withdrawalCount");
+        // 25 to 29: pooling fields appended in M6
+        assertEq(_at(p, _map(uint256(uint160(holder)), 25)), 53, "25 lockedShares");
+        assertEq(_at(p, _map(k, 26)), 54, "26 pendingTokens");
+        assertEq(_at(p, _slot(27)), 0x55, "27 saucePool");
+        assertEq(_at(p, _slot(28)), 0x56 | (57 << 160), "28 sauceToken, settleDeadline");
+        assertEq(_at(p, _slot(29)), 58, "29 queueHead");
     }
 
     /// The guardian upgrades through the script. State and slots survive, the new code runs.

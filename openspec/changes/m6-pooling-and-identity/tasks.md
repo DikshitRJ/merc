@@ -3,7 +3,7 @@
 
 ## 6. Pooling and identity
 
-- [ ] 6.1 [feat] mHBAR pooling, NAV, settle, snapshot and wind-down (importance: 4) (depends: 5.1) <!-- gh:#15 -->
+- [x] 6.1 [feat] mHBAR pooling, NAV, settle, snapshot and wind-down (importance: 4) (depends: 5.1) <!-- gh:#15 -->
   - `Nav` library; HTS share token creation; KYC allowlist; deposit cap
   - withdraw queue paid at settle minus performance fee above entry price; scheduled settle
   - `MercVault.Pooling.t.sol`, `MercVault.Books.t.sol`, NAV invariant

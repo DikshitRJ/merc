@@ -584,6 +584,8 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/src/libraries/FixedPoint.sol`
 - `contracts/src/libraries/HederaSchedule.sol`
 - `contracts/src/libraries/HederaTokens.sol`
+- `contracts/src/libraries/Nav.sol`
+- `contracts/src/libraries/Pooling.sol`
 - `contracts/src/libraries/RangeMath.sol`
 
 **`contracts/test/fork/`**
@@ -596,7 +598,9 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 **`contracts/test/invariant/`**
 
 - `contracts/test/invariant/Handler.sol`
+- `contracts/test/invariant/MercVault.Pooling.invariant.t.sol`
 - `contracts/test/invariant/MercVault.invariant.t.sol`
+- `contracts/test/invariant/PoolingHandler.sol`
 
 **`contracts/test/mocks/`**
 
@@ -608,18 +612,22 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/test/mocks/MockInfinityPool.sol`
 - `contracts/test/mocks/MockPositionManager.sol`
 - `contracts/test/mocks/MockSaucerPool.sol`
+- `contracts/test/mocks/MockShareToken.sol`
 - `contracts/test/mocks/MockStader.sol`
 
 **`contracts/test/unit/`**
 
 - `contracts/test/unit/FixedPoint.t.sol`
 - `contracts/test/unit/Golden.t.sol`
+- `contracts/test/unit/MercVault.Books.t.sol`
 - `contracts/test/unit/MercVault.Deploy.t.sol`
 - `contracts/test/unit/MercVault.Hedging.t.sol`
+- `contracts/test/unit/MercVault.Pooling.t.sol`
 - `contracts/test/unit/MercVault.Quoting.t.sol`
 - `contracts/test/unit/MercVault.Rfq.t.sol`
 - `contracts/test/unit/MercVault.Safety.t.sol`
 - `contracts/test/unit/MercVault.Upgrade.t.sol`
+- `contracts/test/unit/Nav.t.sol`
 - `contracts/test/unit/RangeMath.t.sol`
 
 **`contracts/test/utils/`**

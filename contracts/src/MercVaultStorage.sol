@@ -29,7 +29,8 @@ library MercVaultStorage {
         uint256 centerRate;
     }
 
-    /// @notice An mHBAR redemption waiting for the next settle (pooling, M6).
+    /// @notice An mHBAR redemption waiting for the next settle (pooling, M6). Its id is its index
+    /// plus one.
     /// @param holder The holder.
     /// @param shares mHBAR locked.
     struct WithdrawRequest {
@@ -63,6 +64,12 @@ library MercVaultStorage {
     /// @param positionNft HTS token of the V2 position NFTs (SSV2-LP).
     /// @param watchdogDeadline Second at which the pending watchdog run fires.
     /// @param withdrawalCount Number of Stader unstakes started; the last id (M5, appended).
+    /// @param lockedShares mHBAR each holder has locked in the withdraw queue (M6, appended).
+    /// @param pendingTokens Token amount unstaked at the issuer and not yet collected (M6).
+    /// @param saucePool SaucerSwap V2 SAUCE/WHBAR pool for the SAUCE price (M6, appended).
+    /// @param sauceToken The SAUCE token that `saucePool` prices (M6, appended).
+    /// @param settleDeadline Second of the pending scheduled settle (M6, appended).
+    /// @param queueHead Index of the first unpaid request in `withdrawQueue` (M6, appended).
     struct Layout {
         IMercVault.Limits limits;
         mapping(address token => IMercVault.TokenConfig) tokens;
@@ -89,6 +96,12 @@ library MercVaultStorage {
         address positionNft;
         uint64 watchdogDeadline;
         uint64 withdrawalCount;
+        mapping(address holder => uint256) lockedShares;
+        mapping(address token => uint256) pendingTokens;
+        address saucePool;
+        address sauceToken;
+        uint64 settleDeadline;
+        uint256 queueHead;
     }
 
     /// @notice The storage pointer.
