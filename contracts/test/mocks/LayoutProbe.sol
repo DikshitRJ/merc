@@ -43,6 +43,7 @@ contract LayoutProbe {
         s.positionManager = address(0x49);
         s.positionNft = address(0x50);
         s.watchdogDeadline = 51;
+        s.withdrawalCount = 52;
     }
 
     /// Sets the two packed stop flags, so a test can tell them apart.

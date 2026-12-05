@@ -105,6 +105,7 @@ contract MercVaultUpgradeTest is VaultTestBase {
         assertEq(_at(p, keccak256(abi.encode(_slot(21)))), k, "21 tokenList[0]");
         assertEq(_at(p, _slot(22)), 0x49, "22 positionManager");
         assertEq(_at(p, _slot(23)), 0x50 | (51 << 160), "23 positionNft, watchdogDeadline");
+        assertEq(_at(p, _slot(24)), 52, "24 withdrawalCount");
     }
 
     /// The guardian upgrades through the script. State and slots survive, the new code runs.
@@ -115,7 +116,7 @@ contract MercVaultUpgradeTest is VaultTestBase {
 
         upgrader.upgrade(address(vault), guardian, address(next), "");
 
-        assertEq(MercVaultNext(address(vault)).version(), 2);
+        assertEq(MercVaultNext(payable(address(vault))).version(), 2);
         assertEq(_implementation(), address(next));
         (IMercVault.Band memory buy, IMercVault.Band memory sell) = vault.bandsOf(address(hbarx));
         assertEq(abi.encode(buy, sell), abi.encode(buyBefore, sellBefore));

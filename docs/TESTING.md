@@ -112,7 +112,7 @@ Invariants (`test/invariant/MercVault.invariant.t.sol`, driven by `Handler.sol`)
 | A buy band upper edge plus `minMargin` is never above the recorded rate | `invariant_buyBandBelowRecordedRate` | M3 |
 | A sell band lower edge is never at or below the rate | `invariant_sellBandAboveRecordedRate` | M3 |
 | No call path sends value to an address other than the vault, a seller under a valid quote, a protocol adapter target, or a withdrawing holder | Partial: `invariant_valueStaysInVaultOrPositions` proves only that the vault plus its positions keep the same token totals and the vault holds no native HBAR. No M3 function pays out, so this is a guard for later changes | Full check in M5 and M6, when quotes and withdrawals pay out |
-| A nonce is filled at most once | | M5 (`fillQuote`) |
+| A nonce is filled at most once | Unit: `test_fillQuote_secondFillRevertsWithNonceUsed` in `MercVault.Rfq.t.sol` (the invariant handler does not fill quotes yet) | M5 |
 | Inventory never exceeds `inventoryNavBps` of NAV after any call | | M6 (NAV) |
 | mHBAR supply × share price ≈ NAV (within rounding, always rounded against the depositor) | | M6 (pooling) |
 

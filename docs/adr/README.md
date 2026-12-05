@@ -33,3 +33,4 @@ Each record explains one decision: the context, what we chose and what follows f
 | [0027](0027-scripted-deploy-and-checked-upgrades.md) | Scripted deploy and checked upgrades for MercVault | Accepted |
 | [0028](0028-tick-graph-step-contract-and-fake-models.md) | Tick graph step contract and fake models | Accepted |
 | [0029](0029-model-clients-and-capped-x402-payer.md) | Model clients and a capped x402 payer | Accepted |
+| [0030](0030-rfq-settlement-and-hedging.md) | RFQ settlement and hedging in native HBAR | Accepted |

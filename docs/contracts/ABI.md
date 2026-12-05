@@ -66,6 +66,7 @@ Role ids (OpenZeppelin `AccessControl`):
 | Quote typehash | `0xf22461b08f1473a7bcf6c09200dd39a1db5be526bab9d8977e6c8ad59d0fd08f` |
 | Digest | `keccak256(0x1901 ‖ domainSeparator ‖ keccak256(abi.encode(QUOTE_TYPEHASH, quote…)))`; also returned by `quoteDigest(quote)` |
 | Signature | 65 bytes `r ‖ s ‖ v` by an `AGENT_ROLE` key |
+| Test vector | `openspec/changes/m5-rfq-and-hedge/agents/eip712-quote-vector.json`. The contract test and `sign_quote` must both give its digest |
 
 ---
 
@@ -73,7 +74,7 @@ Role ids (OpenZeppelin `AccessControl`):
 
 Access: A = agent, G = guardian, V = the vault itself (scheduled self-call), * = anyone.
 
-M1 status: `fillQuote`, `quoteDigest`, `mintAtValue`, `redeem`, `completeWithdrawal`, `windDown`, `deposit`, `requestWithdraw`, `nav`, `sharePrice`, `settle` and `snapshot` revert with `NotImplemented()` until M5 or M6.
+M5 status: RFQ and hedging work. `windDown`, `deposit`, `requestWithdraw`, `nav`, `sharePrice`, `settle` and `snapshot` revert with `NotImplemented()` until M5 or M6.
 
 ### Quoting
 
@@ -108,9 +109,11 @@ M1 status: `fillQuote`, `quoteDigest`, `mintAtValue`, `redeem`, `completeWithdra
 
 `fillQuote`
 - Before calling: associate the underlying token (SAUCE) if needed, and approve `quote.amount` of `quote.token` to the vault.
-- Pays `amount × price / 1e8` of the underlying (tinybars for HBARX, SAUCE base units for xSAUCE), rounded down.
-- Reverts: `QuoteNotAuthorized`, `QuoteExpired`, `QuoteNonceUsed`, `QuotePriceTooHigh`, `SizeAboveLimit`, `InventoryCapExceeded`, `DailyLossExceeded`, `TokenNotEnabled`, `VaultStopped`.
-- Emits: `QuoteFilled`, then `Redeemed` when the vault hedges in the same call.
+- Pays `amount × price / 1e8` of the underlying (native HBAR in tinybars for HBARX, SAUCE base units for xSAUCE), rounded down. The vault needs enough native HBAR for HBARX quotes.
+- Check order: vault live, caller is the seller, not expired, nonce unused, amount above zero, `price ≤ bound`, token enabled and buy side not paused, `bound + minMargin ≤ rate`, signer has `AGENT_ROLE`, size at or below `guardianAbove`.
+- Reverts: `QuoteNotAuthorized`, `QuoteExpired`, `QuoteNonceUsed`, `QuotePriceTooHigh`, `SizeAboveLimit`, `ZeroAmount`, `TokenNotEnabled`, `BuySidePaused`, `VaultStopped`, `NativeTransferFailed`.
+- `InventoryCapExceeded` and `DailyLossExceeded` need NAV, so they arrive with M6.
+- Emits: `QuoteFilled`.
 
 ### Hedging
 
@@ -120,8 +123,9 @@ M1 status: `fillQuote`, `quoteDigest`, `mintAtValue`, `redeem`, `completeWithdra
 | `redeem(address token, uint256 amount) returns (uint256 withdrawalId)` | `0x1e9a6950` | A | nonpayable |
 | `completeWithdrawal(uint256 withdrawalId)` | `0x4f0cb5f3` | *, V | nonpayable |
 
-- `mintAtValue` emits `Minted`. `redeem` emits `Redeemed`; for HBARX it also creates the scheduled `completeWithdrawal`.
-- `completeWithdrawal` reverts with `WithdrawalNotReady` before `readyAt` or when done. Emits `WithdrawalCompleted`.
+- `mintAtValue`: HBARX stakes native HBAR at Stader. xSAUCE enters the Infinity Pool with SAUCE. Reverts with `SizeAboveLimit` above `guardianAbove`. Emits `Minted`.
+- `redeem`: xSAUCE leaves the pool and SAUCE arrives at once (id 0). HBARX unstakes at Stader and schedules `completeWithdrawal(id)` at `readyAt + 1 hour`, where `readyAt = now + 1 day`. If the schedule fails, the call reverts. Emits `Redeemed`.
+- `completeWithdrawal`: reverts with `WithdrawalNotReady` for an unknown id, before `readyAt`, or when done. Collects the HBAR from Stader. A call by anyone deletes the pending schedule. Emits `WithdrawalCompleted`.
 
 ### Safety
 
@@ -244,7 +248,8 @@ Errors outside the interface, which MercVault calls can bubble up:
 
 | Error | Selector | Source | Meaning |
 |---|---|---|---|
-| `NotImplemented()` | `0xd6234725` | MercVault | function arrives in M5 or M6 |
+| `NotImplemented()` | `0xd6234725` | MercVault | function arrives in M6 |
+| `NativeTransferFailed(address to, uint256 amount)` | `0xa5b05eec` | MercVault | the vault could not send native HBAR to the seller (for example, too little HBAR) |
 | `SaucerV2AdapterWrongPool(address pool, address token)` | `0x0b923c17` | SaucerV2Adapter | the pool does not hold the token |
 | `SaucerV2AdapterRemoveFailed(uint256 positionId)` | `0xff2a249d` | SaucerV2Adapter | an old position could not be removed (`setBands`, `recenter`) |
 | `SaucerV2AdapterEmptyPosition(uint256 positionId)` | `0x86c949cc` | SaucerV2Adapter | the position manager added no liquidity |
