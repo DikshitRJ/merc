@@ -43,3 +43,4 @@ Each record explains one decision: the context, what we chose and what follows f
 | [0037](0037-testnet-stand-ins.md) | Testnet stand-ins for Stader and the HBARX pool | Accepted |
 | [0038](0038-cloudflare-tunnel-entry.md) | Cloudflare Tunnel as the only entry | Accepted |
 | [0039](0039-hts-calls-go-out-with-cast.md) | HTS and HSS calls go out with cast, not forge | Accepted |
+| [0040](0040-bands-stay-on-one-side-of-the-pool-price.md) | Bands stay on one side of the pool price | Accepted |

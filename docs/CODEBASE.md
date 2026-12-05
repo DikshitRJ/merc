@@ -615,6 +615,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 **`contracts/test/fork/`**
 
 - `contracts/test/fork/Hedging.fork.t.sol`
+- `contracts/test/fork/SaucerBand.fork.t.sol`
 - `contracts/test/fork/SaucerV2.fork.t.sol`
 - `contracts/test/fork/Schedule.fork.t.sol`
 - `contracts/test/fork/Stader.fork.t.sol`
