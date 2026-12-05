@@ -27,7 +27,8 @@ flowchart TB
 | Lean | `lake build` | CI phase 1 | Lean toolchain |
 | Solidity fork | `contracts/test/fork/` | CI phase 2 | mainnet RPC (Hashio) |
 | Rust integration | `agent/crates/*/tests/` | CI phase 2 | Postgres, lean-checker |
-| Testnet end to end | `agent/crates/merc/tests/testnet_*.rs` (`#[ignore]` by default) | CI phase 2 on `development`, by hand | testnet account, deployed vault |
+| Operator scripts | `scripts/tests/ops_test.sh` | CI phase 1, `scripts/verify.sh` | nothing (stub tools) |
+| Testnet end to end | `agent/crates/merc/tests/testnet_*.rs` (`#[ignore]` by default) | not written yet (task 7.1 follow-up, needs a funded wallet) | testnet account, deployed vault |
 
 ---
 
@@ -168,8 +169,10 @@ cd proofs && lake build && cd checker && cargo test
 
 ## 5. Testnet checks (before every release PR)
 
-- [ ] Deploy the vault from `development` to testnet (`Deploy.s.sol`).
-- [ ] `merc check-config` passes.
+Use `scripts/ops.sh` for the steps below ([scripts/README.md](../scripts/README.md)). Run each command without `--execute` first.
+
+- [ ] Deploy the vault from `development` to testnet: `scripts/ops.sh deploy --execute --account deployer`, then `configure --role guardian` and `configure --role agent`.
+- [ ] `scripts/ops.sh status` shows `config ok`, the agent balance and the vault id (`merc check-config`).
 - [ ] Run for one hour: heartbeat, watchdog and switch schedules appear on HashScan.
 - [ ] Simulated seller (scripts/sim_seller) sells into the band; HCS shows card before fill.
 - [ ] RFQ round trip with the test client agent; `fillQuote` succeeds; replayed nonce fails.
