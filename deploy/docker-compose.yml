@@ -34,13 +34,16 @@ services:
     pids_limit: 128
     environment:
       LEAN_CHECKER_ADDR: 0.0.0.0:8090
-      LEAN_TIMEOUT_SECS: ${LEAN_TIMEOUT_SECS:-10}
+      # Wall-clock limit of one Lean run. The agent's own LEAN_TIMEOUT_SECS is its HTTP wait and
+      # must be longer (queue wait plus this limit), so it sees the `timeout` status.
+      LEAN_TIMEOUT_SECS: ${LEAN_RUN_TIMEOUT_SECS:-10}
 
   agent:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.agent
-    env_file: .env
+    # The file that ops.sh checked. MERC_ENV_FILE is set by ops.sh; a plain compose run uses deploy/.env.
+    env_file: ${MERC_ENV_FILE:-.env}
     environment:
       DATABASE_URL: postgres://merc:${POSTGRES_PASSWORD}@postgres:5432/merc
       LEAN_CHECKER_URL: http://lean-checker:8090
@@ -57,7 +60,7 @@ services:
       postgres:
         condition: service_healthy
       lean-checker:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
 
 networks:

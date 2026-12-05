@@ -31,6 +31,7 @@ for tool in forge merc docker curl cast; do
   cat >"$tmp/bin/$tool" <<'STUB'
 #!/usr/bin/env bash
 echo "$(basename "$0") $*" >>"$STUB_LOG"
+if [[ "$(basename "$0")" == docker ]]; then echo "env MERC_ENV_FILE=${MERC_ENV_FILE:-}" >>"$STUB_LOG"; fi
 if [[ "$(basename "$0")" == curl ]]; then echo '{"balance":{"balance":42},"contract_id":"0.0.7"}'; fi
 if [[ "$(basename "$0")" == cast ]]; then echo "${STUB_CHAIN_ID:-296}"; fi
 exit "${STUB_EXIT:-0}"
@@ -178,6 +179,33 @@ check "status never prints the key" not_said secret-key-value
 
 ops_run status --env-file "$here/../../deploy/.env.example"
 check "the shipped .env.example loads" succeeded
+
+# The file that passed the gate is the file the container loads (review-ops.md, finding 2).
+ops_run run --env-file "$E" --execute
+check "run exports the checked env file to compose" called "env MERC_ENV_FILE=$E"
+(cd "$tmp" && ops_run run --env-file testnet.env --execute; echo "$out" >"$tmp/rel.out"; cp "$log" "$tmp/rel.log")
+check "a relative env file is exported as an absolute path" grep -q "env MERC_ENV_FILE=$tmp/testnet.env" "$tmp/rel.log"
+ops_run run --env-file "$tmp/mainnet.env" --execute
+check "run with a mainnet env file and no --mainnet is refused" failed
+check "the mainnet refusal starts no container" not_called "docker compose"
+
+# The RPC URL can hold an API key, so the log line does not show it.
+ops_run deploy --env-file "$E"
+check "the dry run line hides the rpc url" not_said "testnet.example"
+check "the dry run line names the placeholder" said "<HEDERA_JSON_RPC_URL>"
+
+# A keystore name that looks like a flag is refused and not echoed.
+ops_run deploy --env-file "$E" --execute --account --private-key=0xabc
+check "an --account value that starts with a dash is refused" failed
+check "a dash account reaches no tool" not_called "forge"
+check "a dash account is not echoed" not_said 0xabc
+ops_run deploy --env-file "$E" --execute --account "bad name"
+check "an --account value with a space is refused" failed
+
+grep -v '^HEDERA_MIRROR_REST_URL=' "$tmp/testnet.env" >"$tmp/nomirror.env"
+ops_run status --env-file "$tmp/nomirror.env"
+check "status without a mirror url says unavailable" said "unavailable"
+check "status without a mirror url has no shell error" not_said "unbound"
 
 ops_run
 check "no command prints usage and fails" failed

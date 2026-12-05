@@ -241,7 +241,7 @@ Settings (environment):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LEAN_TIMEOUT_SECS` | 10 | wall-clock limit of one Lean run |
+| `LEAN_TIMEOUT_SECS` | 10 | wall-clock limit of one Lean run. In `docker-compose.yml` it is set from `LEAN_RUN_TIMEOUT_SECS`; the agent's own `LEAN_TIMEOUT_SECS` is its HTTP wait and must be longer (30 in `.env.example`) |
 | `LEAN_MAX_JOBS` | 2 | Lean runs at the same time |
 | `LEAN_CHECKER_ADDR` | `0.0.0.0:8090` | listen address |
 | `MERC_PROOFS_DIR` | `.` | Lean project with the built `Merc` library |
