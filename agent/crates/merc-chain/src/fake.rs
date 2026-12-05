@@ -16,12 +16,12 @@ use chrono::{DateTime, Utc};
 use merc_domain::{Amount, EvmAddress, Hash32, PoolState, Price, SwapEvent};
 
 use crate::types::{
-    AccountInfo, AccountTx, BandArgs, ContractInfo, ContractLog, HcsReceipt, QuoteArgs, TokenInfo,
-    TxRef, VaultLimits,
+    AccountInfo, AccountTx, BandArgs, ContractInfo, ContractLog, HcsReceipt, QuoteArgs,
+    ScheduleRef, TokenInfo, TxRef, VaultLimits,
 };
 use crate::{
-    ChainError, GuardianScheduler, HcsPublisher, MirrorReader, PoolReader, QuoteSigner,
-    VaultReader, VaultWriter,
+    ChainError, DepositScheduler, GuardianScheduler, HcsPublisher, MirrorReader, PoolReader,
+    QuoteSigner, VaultReader, VaultWriter,
 };
 
 /// One call the fake chain received, in order.
@@ -75,6 +75,17 @@ pub enum ChainCall {
         /// Quote nonce.
         nonce: u64,
     },
+    /// A scheduled `deposit()` for a depositor to sign.
+    ScheduleDeposit {
+        /// Vault address.
+        vault: EvmAddress,
+        /// Depositor account id, the payer of the schedule.
+        depositor: String,
+        /// Value in tinybars.
+        amount: Amount,
+        /// Schedule expiry.
+        expires_at: DateTime<Utc>,
+    },
     /// A scheduled `setBands` for the guardian to sign.
     ScheduleSetBands {
         /// Token.
@@ -95,6 +106,7 @@ struct State {
     rates: HashMap<String, Price>,
     limits: Option<VaultLimits>,
     nav: Option<Amount>,
+    share_price: Option<Price>,
     pools: HashMap<String, (PoolState, Vec<SwapEvent>)>,
     hcs_seq: HashMap<String, u64>,
     tokens: HashMap<String, TokenInfo>,
@@ -142,6 +154,13 @@ impl FakeChain {
     #[must_use]
     pub fn with_nav(self, nav: Amount) -> Self {
         self.state().nav = Some(nav);
+        self
+    }
+
+    /// Sets the share price `share_price()` returns, 1e8.
+    #[must_use]
+    pub fn with_share_price(self, price: Price) -> Self {
+        self.state().share_price = Some(price);
         self
     }
 
@@ -240,6 +259,36 @@ impl VaultReader for FakeChain {
         self.state()
             .nav
             .ok_or_else(|| ChainError::Fake("no nav".to_owned()))
+    }
+
+    async fn share_price(&self) -> Result<Price, ChainError> {
+        self.state()
+            .share_price
+            .ok_or_else(|| ChainError::Fake("no share price".to_owned()))
+    }
+}
+
+impl DepositScheduler for FakeChain {
+    async fn schedule_deposit(
+        &self,
+        vault: &EvmAddress,
+        depositor: &str,
+        amount: Amount,
+        expires_at: DateTime<Utc>,
+    ) -> Result<ScheduleRef, ChainError> {
+        self.write(ChainCall::ScheduleDeposit {
+            vault: vault.clone(),
+            depositor: depositor.to_owned(),
+            amount,
+            expires_at,
+        })?;
+        Ok(ScheduleRef {
+            schedule_id: format!(
+                "0.0.{}",
+                7_000_000_usize.saturating_add(self.state().calls.len())
+            ),
+            expires_at,
+        })
     }
 }
 
@@ -480,6 +529,26 @@ mod tests {
         assert!(matches!(
             chain.calls().as_slice(),
             [ChainCall::ScheduleSetBands { proof_hash, .. }] if *proof_hash == Hash32([3; 32])
+        ));
+    }
+
+    #[tokio::test]
+    async fn deposit_schedule_and_share_price_are_scripted() {
+        let chain = FakeChain::new().with_share_price(Price::new(110_000_000));
+        assert_eq!(chain.share_price().await.unwrap(), Price::new(110_000_000));
+
+        let vault = EvmAddress::parse(&format!("0x{}", "22".repeat(20))).unwrap();
+        let expiry = DateTime::from_timestamp(1_765_000_600, 0).unwrap();
+        let schedule = chain
+            .schedule_deposit(&vault, "0.0.1234", Amount::new(2_000_000_000_000), expiry)
+            .await
+            .unwrap();
+        assert!(schedule.schedule_id.starts_with("0.0."));
+        assert_eq!(schedule.expires_at, expiry);
+        assert!(matches!(
+            chain.calls().as_slice(),
+            [ChainCall::ScheduleDeposit { depositor, amount, .. }]
+                if depositor == "0.0.1234" && amount.get() == 2_000_000_000_000
         ));
     }
 }

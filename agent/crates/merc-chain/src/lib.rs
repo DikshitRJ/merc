@@ -23,8 +23,10 @@ mod error;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 pub mod hcs;
+pub mod identity;
 pub mod mirror;
 mod net;
+pub mod schedule;
 mod traits;
 pub mod types;
 pub mod vault;
@@ -32,10 +34,10 @@ pub mod vault;
 pub use error::ChainError;
 pub use net::{RetryPolicy, Timeouts};
 pub use traits::{
-    GuardianScheduler, HcsPublisher, MirrorReader, PoolReader, QuoteSigner, VaultReader,
-    VaultWriter,
+    DepositScheduler, GuardianScheduler, HcsPublisher, MirrorReader, PoolReader, QuoteSigner,
+    VaultReader, VaultWriter,
 };
 pub use types::{
-    AccountInfo, AccountTx, BandArgs, ContractInfo, ContractLog, HcsReceipt, QuoteArgs, TokenInfo,
-    TxRef, VaultLimits,
+    AccountInfo, AccountTx, BandArgs, ContractInfo, ContractLog, HcsReceipt, QuoteArgs,
+    ScheduleRef, TokenInfo, TxRef, VaultLimits,
 };

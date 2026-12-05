@@ -4,7 +4,7 @@
 //!
 //! Imports: `merc-domain` units and pool types, [`crate::types`], [`ChainError`].
 //! Exports: [`VaultReader`], [`VaultWriter`], [`QuoteSigner`], [`HcsPublisher`],
-//! [`MirrorReader`], [`PoolReader`], [`GuardianScheduler`].
+//! [`MirrorReader`], [`PoolReader`], [`GuardianScheduler`], [`DepositScheduler`].
 
 use std::future::Future;
 
@@ -13,8 +13,8 @@ use merc_domain::{Amount, EvmAddress, Hash32, PoolState, Price, SwapEvent};
 
 use crate::ChainError;
 use crate::types::{
-    AccountInfo, AccountTx, BandArgs, ContractInfo, ContractLog, HcsReceipt, QuoteArgs, TokenInfo,
-    TxRef, VaultLimits,
+    AccountInfo, AccountTx, BandArgs, ContractInfo, ContractLog, HcsReceipt, QuoteArgs,
+    ScheduleRef, TokenInfo, TxRef, VaultLimits,
 };
 
 /// Read-only vault calls (`eth_call`).
@@ -28,6 +28,13 @@ pub trait VaultReader: Send + Sync {
 
     /// The vault's net asset value in base units of the underlying (`MercVault.nav()`).
     fn nav(&self) -> impl Future<Output = Result<Amount, ChainError>> + Send;
+
+    /// The mHBAR share price, 1e8 (`MercVault.sharePrice()`).
+    ///
+    /// The default answer is [`ChainError::Unsupported`], so existing readers keep compiling.
+    fn share_price(&self) -> impl Future<Output = Result<Price, ChainError>> + Send {
+        std::future::ready(Err(ChainError::Unsupported("share price")))
+    }
 }
 
 /// Vault calls that change state. Only the locked tools in `merc-tools` call these.
@@ -152,6 +159,35 @@ pub trait GuardianScheduler: Send + Sync {
     ) -> impl Future<Output = Result<TxRef, ChainError>> + Send;
 }
 
+/// Creates the scheduled `deposit()` that a depositor signs to join the pool (UCP checkout).
+///
+/// The depositor is the payer of the schedule, so the vault never holds an unsigned claim on
+/// their HBAR. Nothing moves until the depositor signs.
+pub trait DepositScheduler: Send + Sync {
+    /// Schedules `MercVault.deposit()` with `amount` tinybars of value.
+    ///
+    /// `depositor` is a Hedera account id (`0.0.n`). The schedule expires at `expires_at`.
+    fn schedule_deposit(
+        &self,
+        vault: &EvmAddress,
+        depositor: &str,
+        amount: Amount,
+        expires_at: DateTime<Utc>,
+    ) -> impl Future<Output = Result<ScheduleRef, ChainError>> + Send;
+}
+
+impl<T: DepositScheduler + ?Sized> DepositScheduler for &T {
+    fn schedule_deposit(
+        &self,
+        vault: &EvmAddress,
+        depositor: &str,
+        amount: Amount,
+        expires_at: DateTime<Utc>,
+    ) -> impl Future<Output = Result<ScheduleRef, ChainError>> + Send {
+        (**self).schedule_deposit(vault, depositor, amount, expires_at)
+    }
+}
+
 /// Shared references delegate, so one client can serve several roles.
 impl<T: VaultReader + ?Sized> VaultReader for &T {
     fn rate_of(
@@ -167,6 +203,10 @@ impl<T: VaultReader + ?Sized> VaultReader for &T {
 
     fn nav(&self) -> impl Future<Output = Result<Amount, ChainError>> + Send {
         (**self).nav()
+    }
+
+    fn share_price(&self) -> impl Future<Output = Result<Price, ChainError>> + Send {
+        (**self).share_price()
     }
 }
 

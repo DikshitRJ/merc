@@ -305,9 +305,11 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/crates/merc-chain/src/error.rs`
 - `agent/crates/merc-chain/src/fake.rs`
 - `agent/crates/merc-chain/src/hcs.rs`
+- `agent/crates/merc-chain/src/identity.rs`
 - `agent/crates/merc-chain/src/lib.rs`
 - `agent/crates/merc-chain/src/mirror.rs`
 - `agent/crates/merc-chain/src/net.rs`
+- `agent/crates/merc-chain/src/schedule.rs`
 - `agent/crates/merc-chain/src/traits.rs`
 - `agent/crates/merc-chain/src/types.rs`
 - `agent/crates/merc-chain/src/vault.rs`
@@ -381,8 +383,8 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-graph/tests/`**
 
-- `agent/crates/merc-graph/tests/rfq.rs`
 - `agent/crates/merc-graph/tests/budget.rs`
+- `agent/crates/merc-graph/tests/rfq.rs`
 - `agent/crates/merc-graph/tests/tick.rs`
 
 **`agent/crates/merc-math/`**
