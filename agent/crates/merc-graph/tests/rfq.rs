@@ -199,6 +199,7 @@ struct Rig {
 
 const SELLER: &str = "0x00000000000000000000000000000000000a11ce";
 const SELLER_B: &str = "0x00000000000000000000000000000000000b0b02";
+const SELLER_C: &str = "0x00000000000000000000000000000000000c0c03";
 
 /// Builds an engine. `tweak` changes the config; `decision` scripts the Judge answer.
 async fn rig(
@@ -348,6 +349,29 @@ async fn rfq_quote_matches_card(pool: PgPool) {
     let again = r.engine.get_rfq(done.rfq_id).await.unwrap();
     assert_eq!(again.status, RfqStatus::Quote);
     assert_eq!(again.quote.unwrap().signature, quote.signature);
+
+    // Review of PR 29 (major): the size check uses the live rate, rounded up, like
+    // `fillQuote`. 28,400 tokens at price 1.28 are worth 3.6352e12, under the inventory limit
+    // 3.636e12. At the rate 1.30 they are worth 3.692e12, over it: no quote may be signed.
+    let signed = |chain: &FakeChain| {
+        chain
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, ChainCall::SignQuote { .. }))
+            .count()
+    };
+    let signed_before = signed(r.chain);
+    let mut big = request(SELLER_B, None);
+    big.amount = Amount::new(2_840_000_000_000);
+    let first = r.engine.start_rfq(big).await.unwrap();
+    let done = haggle(&r, first, 128_000_000).await;
+    assert_eq!(done.status, RfqStatus::Declined, "{done:?}");
+    assert!(done.quote.is_none());
+    assert_eq!(
+        signed(r.chain),
+        signed_before,
+        "no quote for the oversized RFQ"
+    );
 }
 
 /// Counter-offers never pass the bound, and a seller who stays above it gets no deal.
@@ -520,6 +544,21 @@ async fn intake_limits(pool: PgPool) {
         r.engine.get_rfq(Uuid::now_v7()).await,
         Err(GraphError::Rfq(RfqError::NotFound))
     ));
+
+    // Review of PR 29 (major): parallel requests from one seller cannot all pass the open-RFQ
+    // check. Exactly one starts; the others see it as busy.
+    let (a, b, c) = tokio::join!(
+        r.engine.start_rfq(request(SELLER_C, None)),
+        r.engine.start_rfq(request(SELLER_C, None)),
+        r.engine.start_rfq(request(SELLER_C, None)),
+    );
+    let results = [a, b, c];
+    let started = results.iter().filter(|x| x.is_ok()).count();
+    let busy = results
+        .iter()
+        .filter(|x| matches!(x, Err(GraphError::Rfq(RfqError::SellerBusy(_)))))
+        .count();
+    assert_eq!((started, busy), (1, 2), "{results:?}");
 }
 
 /// A quote reads as expired once its expiry has passed (the seller then gets

@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use merc_domain::Receipt;
 use merc_models::{
-    BudgetTracker, DecisionModel, Embedder, Llm, ModelError, PaymentLog, ToolCaller, ToolDef,
-    ToolReply,
+    BudgetTracker, DecisionModel, Embedder, Llm, ModelError, PaymentLog, PromptStore, ToolCaller,
+    ToolDef, ToolReply,
 };
 use merc_store::Store;
 use merc_tools::{LeanClient, Scopes, Session, ToolBox, ToolScope};
@@ -71,6 +71,8 @@ pub struct Env<C, L, D, E> {
     pub budget: Option<Arc<BudgetTracker>>,
     /// Payments waiting to be stored and posted.
     pub payments: Option<Arc<PaymentLog>>,
+    /// The live prompts, if real models run. Cards record the hashes of the set in use.
+    pub prompts: Option<Arc<PromptStore>>,
 }
 
 impl<C, L, D, E> Env<C, L, D, E>
@@ -102,7 +104,15 @@ where
             config,
             budget: None,
             payments: None,
+            prompts: None,
         }
+    }
+
+    /// Adds the live prompt store, so that each card records the hashes of the prompts in use.
+    #[must_use]
+    pub fn with_prompts(mut self, prompts: Arc<PromptStore>) -> Self {
+        self.prompts = Some(prompts);
+        self
     }
 
     /// Adds the lean-checker client.

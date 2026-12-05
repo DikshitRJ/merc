@@ -106,6 +106,9 @@ pub struct Engine<C, L, D, E> {
     pub(crate) rfq_runner: FlowRunner,
     /// One turn lock for each RFQ, so replies to the same RFQ run one after the other.
     pub(crate) rfq_gates: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
+    /// Serializes RFQ intake: the open-RFQ and daily-cap checks and the insert run as one step,
+    /// so parallel requests from one seller cannot all pass the checks.
+    pub(crate) rfq_intake: tokio::sync::Mutex<()>,
 }
 
 impl<C, L, D, E> std::fmt::Debug for Engine<C, L, D, E> {
@@ -147,6 +150,7 @@ where
             runner,
             rfq_runner,
             rfq_gates: Mutex::new(HashMap::new()),
+            rfq_intake: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -209,6 +213,8 @@ where
     /// Marks the tick failed and returns `error`.
     async fn fail(&self, tick_id: Uuid, error: GraphError) -> Result<TickReport, GraphError> {
         tracing::error!(%error, tick = %tick_id, "tick failed");
+        // Payments made before the failure are still owed to the `payments` table and the ledger.
+        self.env.flush_payments().await;
         if let Err(e) = self.env.store.end_tick(tick_id, TickOutcome::Failed).await {
             tracing::error!(error = %e, "could not mark the tick failed");
         }

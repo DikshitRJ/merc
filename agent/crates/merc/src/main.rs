@@ -117,5 +117,11 @@ async fn main() -> Result<()> {
         .init();
     let cli = Cli::parse();
     let settings = settings::Settings::from_env(cli.demo)?;
-    runner::run(cli.demo, cli.fake_models, cli.command.into(), settings).await
+    Box::pin(runner::run(
+        cli.demo,
+        cli.fake_models,
+        cli.command.into(),
+        settings,
+    ))
+    .await
 }

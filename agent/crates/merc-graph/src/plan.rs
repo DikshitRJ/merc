@@ -62,6 +62,9 @@ where
 {
     /// Step 5: builds the card once, asks the LLM for a plan and stores it as a new attempt.
     pub(crate) async fn plan(&self, state: &mut TickState) -> Result<Next, GraphError> {
+        if let Some(next) = self.stop_for_budget(state) {
+            return Ok(next);
+        }
         let card = if let Some(card) = &state.card {
             card.clone()
         } else {
@@ -79,6 +82,7 @@ where
             "judgment": state.judgment,
             "gate": state.gate,
             "card": card,
+            "r_min": crate::rfq::fmt_price(card.r_min),
             "lean_error": state.prove.last_error,
             "limits": {
                 "inventory_nav_bps": self.config.limits.inventory_nav_bps,
@@ -133,7 +137,11 @@ where
             watch,
             label: judgment.label,
             p_used: judgment.p_used,
-            prompt_hashes: self.config.prompt_hashes.clone(),
+            // The set in use now: a SIGHUP reload changes it after startup.
+            prompt_hashes: self.prompts.as_ref().map_or_else(
+                || self.config.prompt_hashes.clone(),
+                |p| p.current().hashes().clone(),
+            ),
             hcs_seq: None,
         })
     }
