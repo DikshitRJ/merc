@@ -30,7 +30,8 @@ The tick graph and the RFQ graph on graph-flow: Postgres session storage, Guard,
 - `sign_quote` runs only after the quote is on HCS, with the proof hash of the Lean check at the agreed price.
 - Only `execute.rs` builds `LockedTools`. A test fails if another file does. Other steps call methods of `Env` from `execute.rs`.
 - Commit before execute: Execute posts the card, plan and proof hash and waits for consensus, then sends. A resumed session reuses the stored message.
-- Every action goes through `begin_action` and `finish_action`. The key is (session, step, call), so a resumed session never sends twice.
+- Every action goes through `begin_action` and `finish_action`. The key is (session, step, call), so a resumed session never sends twice. A resumed Execute that first chose `ScheduleGuardian` keeps that path.
+- `reply_rfq` refuses a session older than `RFQ_SESSION_TTL_SECS` and marks it `expired`. A failed `start_rfq` setup declines the RFQ, so the seller is not blocked.
 - Steps return `Next`. A failed step returns an error and the session stays at that step.
 - Prompt, tool and feed text is data. Models get tools only through `ScopedTools`.
 - No floats in money paths. Use checked integer math.

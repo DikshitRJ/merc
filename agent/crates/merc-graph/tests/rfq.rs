@@ -561,6 +561,33 @@ async fn intake_limits(pool: PgPool) {
     assert_eq!((started, busy), (1, 2), "{results:?}");
 }
 
+/// A session past its TTL takes no more replies (review of the graph, major).
+#[sqlx::test(migrations = "../../migrations")]
+async fn reply_after_the_session_ttl_is_refused(pool: PgPool) {
+    let r = rig(pool, seller_decision(), true, |c| {
+        c.rfq.session_ttl_secs = 1;
+    })
+    .await;
+    let first = r.engine.start_rfq(request(SELLER, None)).await.unwrap();
+    assert_eq!(first.status, RfqStatus::Offer);
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    let late = r
+        .engine
+        .reply_rfq(first.rfq_id, Some(Price::new(128_000_000)), None)
+        .await;
+    assert!(
+        matches!(
+            late,
+            Err(GraphError::Rfq(RfqError::Closed(RfqStatus::Expired)))
+        ),
+        "{late:?}"
+    );
+    assert_eq!(
+        r.store.rfq(first.rfq_id).await.unwrap().status,
+        RfqStatus::Expired
+    );
+}
+
 /// A quote reads as expired once its expiry has passed (the seller then gets
 /// `QuoteExpired` from the vault).
 #[sqlx::test(migrations = "../../migrations")]

@@ -2,7 +2,8 @@
 //!
 //! `budget_survival_skips_llm`: in Survival a tick makes no model call and the heartbeat still
 //! runs. `payments_are_stored_and_posted_after_a_tick`: every paid call becomes a `payments`
-//! row and a message on the HCS ledger topic. Both need Postgres (`DATABASE_URL`).
+//! row and a message on the HCS ledger topic. `wind_down_when_nav_is_below_the_floor`: NAV under
+//! the vault's floor stops model calls. All need Postgres (`DATABASE_URL`).
 //!
 //! Imports: `merc-graph`, `merc-models` (fakes, budget), `merc-store`, `merc-chain` (fake).
 
@@ -50,6 +51,11 @@ fn addr(text: &str) -> EvmAddress {
 
 /// A chain where HBARX redeems at 1.30 and the pool trades at 1.2350.
 fn chain() -> &'static FakeChain {
+    chain_with_floor(0)
+}
+
+/// The same chain with a vault wind-down floor of `floor` tinybars.
+fn chain_with_floor(floor: u128) -> &'static FakeChain {
     let token = addr(TOKEN);
     let limits = VaultLimits {
         inventory_nav_bps: Bps::new(3000).unwrap(),
@@ -59,7 +65,7 @@ fn chain() -> &'static FakeChain {
         min_margin: Price::new(1_000_000),
         guardian_above: Amount::new(5_000_000_000_000),
         deposit_cap: Amount::new(u128::MAX / 4),
-        wind_down_floor: Amount::new(0),
+        wind_down_floor: Amount::new(floor),
         heartbeat_timeout: 300,
         dead_man_delay: 900,
         watchdog_interval: 60,
@@ -121,8 +127,17 @@ async fn rig(
     budget: Arc<BudgetTracker>,
     payments: Arc<PaymentLog>,
 ) -> Rig {
+    rig_on(pool, decision, budget, payments, chain()).await
+}
+
+async fn rig_on(
+    pool: PgPool,
+    decision: FakeDecisionModel,
+    budget: Arc<BudgetTracker>,
+    payments: Arc<PaymentLog>,
+    chain: &'static FakeChain,
+) -> Rig {
     let store = Store::from_pool(pool.clone());
-    let chain = chain();
     let llm: &'static FakeLlm = Box::leak(Box::new(FakeLlm::new("summary")));
     let decision: &'static FakeDecisionModel = Box::leak(Box::new(decision));
     let env = Env::new(
@@ -193,6 +208,30 @@ async fn budget_survival_skips_llm(pool: PgPool) {
             .iter()
             .any(|c| matches!(c, ChainCall::Heartbeat))
     );
+}
+
+/// Scenario: Wind-down. WHEN NAV is below the vault's `windDownFloor` THEN a tick makes no model
+/// call and the shared tracker says Wind-down.
+#[sqlx::test(migrations = "../../migrations")]
+async fn wind_down_when_nav_is_below_the_floor(pool: PgPool) {
+    let budget = tracker();
+    assert_ne!(budget.state().mode, BudgetMode::WindDown);
+    // NAV is 12.12e12 tinybars; the floor is higher.
+    let decision = FakeDecisionModel::new(940_000).with_judge(Label::ForcedLiquidation, 970_000);
+    let r = rig_on(
+        pool,
+        decision,
+        Arc::clone(&budget),
+        Arc::new(PaymentLog::default()),
+        chain_with_floor(20_000_000_000_000),
+    )
+    .await;
+
+    let report = r.engine.run_tick().await.unwrap();
+    assert_eq!(budget.state().mode, BudgetMode::WindDown);
+    assert_eq!(report.outcome, TickOutcome::NoTrade);
+    assert_eq!(r.decision.triage_calls(), 0);
+    assert_eq!(r.llm.total_calls(), 0);
 }
 
 /// Every paid call is a `payments` row and a ledger message.

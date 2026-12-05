@@ -6,8 +6,8 @@
 //! topic in batches.
 //!
 //! Imports: `merc-models` ([`BudgetTracker`], [`PaymentLog`], `ledger_batches`), `merc-store`.
-//! Functions: [`Env::with_budget`], [`Env::models_allowed`], [`Env::stop_for_budget`],
-//! [`Env::flush_payments`].
+//! Functions: [`Env::with_budget`], [`Env::refresh_wind_down`], [`Env::models_allowed`],
+//! [`Env::stop_for_budget`], [`Env::flush_payments`].
 
 use std::sync::Arc;
 
@@ -34,6 +34,21 @@ where
         self.budget = Some(budget);
         self.payments = Some(payments);
         self
+    }
+
+    /// Sets Wind-down from the vault: on when NAV is below the vault's `windDownFloor`.
+    ///
+    /// Observe calls it on every tick, so the shared tracker is right for the model clients and
+    /// for the RFQ desk. A failed read keeps the last answer and is logged.
+    pub(crate) async fn refresh_wind_down(&self) {
+        let Some(budget) = &self.budget else {
+            return;
+        };
+        match (self.chain.nav().await, self.chain.limits().await) {
+            (Ok(nav), Ok(limits)) => budget.apply_nav(nav.get(), limits.wind_down_floor.get()),
+            (Err(error), _) => tracing::warn!(%error, "wind-down check: NAV read failed"),
+            (_, Err(error)) => tracing::warn!(%error, "wind-down check: limits read failed"),
+        }
     }
 
     /// True when the budget mode allows model calls. Without a tracker (fakes) it is true.

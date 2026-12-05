@@ -16,7 +16,7 @@ use graph_flow::{
 };
 use merc_chain::TxRef;
 use merc_domain::{TickKind, TickOutcome};
-use merc_models::{DecisionModel, Embedder, Llm};
+use merc_models::{CallContext, DecisionModel, Embedder, Llm, PaymentKind, paid};
 use tracing::Instrument;
 use uuid::Uuid;
 
@@ -195,7 +195,13 @@ where
     async fn drive(&self, tick_id: Uuid) -> Result<TickReport, GraphError> {
         let id = tick_id.to_string();
         loop {
-            match self.runner.run(&id).await {
+            // Every payment of a step (also the decision model and the embedder) books this tick.
+            let scope = CallContext {
+                kind: PaymentKind::Data,
+                model: "tick".to_owned(),
+                tick_id: Some(tick_id),
+            };
+            match paid(scope, self.runner.run(&id)).await {
                 Ok(result) => match result.status {
                     ExecutionStatus::Completed | ExecutionStatus::WaitingForInput => break,
                     ExecutionStatus::Paused { .. } => {}
