@@ -9,7 +9,7 @@ cd "$root"
 export PATH="$HOME/.config/.foundry/bin:$HOME/.foundry/bin:$HOME/.elan/bin:$HOME/.cargo/bin:$PATH"
 
 if [[ "${1:-}" == "--all" ]]; then
-  changed=$'agent/\ncontracts/\nproofs/\nprompts/\nconfig/'
+  changed=$'agent/\ncontracts/\nproofs/\nprompts/\nconfig/\nscripts/'
 else
   git fetch -q origin development || true
   changed="$(git diff --name-only origin/development...HEAD; git diff --name-only HEAD)"
@@ -45,6 +45,13 @@ if has 'proofs/'; then
   if has 'proofs/checker/'; then
     (cd proofs/checker && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test)
   fi
+fi
+
+if has 'scripts/'; then
+  echo "== scripts"
+  bash -n scripts/ops.sh scripts/verify.sh scripts/tests/ops_test.sh
+  if command -v shellcheck >/dev/null 2>&1; then shellcheck scripts/ops.sh scripts/verify.sh scripts/tests/ops_test.sh; fi
+  bash scripts/tests/ops_test.sh
 fi
 
 if has 'prompts/' || has 'config/'; then

@@ -88,6 +88,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: JSON files parse
         run: for f in $(git ls-files 'prompts/**/*.json' 'config/*.json'); do python3 -m json.tool "$f" >/dev/null || exit 1; done
+      - name: operator scripts test (stubs, no network)
+        run: bash scripts/tests/ops_test.sh
       - name: no locked tool in scopes
         run: "! grep -E '\"(set_bands|sign_quote|redeem|mint_at_value|post_hcs|heartbeat|pull_buy_side)\"' prompts/tools/scopes.json"
 

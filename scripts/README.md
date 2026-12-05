@@ -9,6 +9,22 @@ One-off operator scripts. They are not part of the agent binary.
 | `sim_seller` | sells test HBARX into the testnet band for demos and testnet checks |
 | `fund_base` | prints the Base USDC balance and logs a manual top-up to the HCS ledger topic |
 
+Operator script (task 7.1):
+
+| Script | Does |
+|---|---|
+| `ops.sh deploy` | `forge script Deploy.s.sol` |
+| `ops.sh configure --role guardian\|agent` | `forge script Configure.s.sol` (`runGuardian()` or `runAgent()`) |
+| `ops.sh upgrade` | `forge script Upgrade.s.sol` as the guardian |
+| `ops.sh run [--demo]` | `merc check-config`, then `docker compose up -d --build`; `--demo` runs one fake tick |
+| `ops.sh status` | read-only: `merc check-config`, `docker compose ps`, agent balance and vault id from the mirror node |
+
+Options: `--execute`, `--account NAME`, `--mainnet`, `--env-file PATH`, and `-- <extra forge args>`.
+- Without `--execute`, `deploy`, `configure`, `upgrade` and `run` only print and simulate. Nothing is sent.
+- `--execute` needs a forge keystore (`--account NAME`, made with `cast wallet import`). The script refuses `--private-key`.
+- `HEDERA_NETWORK=mainnet` needs `--mainnet`, and `--mainnet` needs `HEDERA_NETWORK=mainnet`. Use it only with the human's go-ahead.
+- Test: `bash scripts/tests/ops_test.sh` (stub `forge`, `merc`, `docker` and `curl`; no network).
+
 Developer script:
 
 | Script | Does |

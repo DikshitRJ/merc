@@ -91,7 +91,7 @@ merc/
 │   ├── postgres/init.sql        enables pgvector
 │   └── .env.example             every runtime setting
 │
-├── scripts/                     one-off operator scripts (create topics, measure flow, fund Base)
+├── scripts/                     operator scripts: ops.sh (deploy, configure, upgrade, run, status); planned: create topics, measure flow, fund Base
 │
 └── docs/                        this documentation
     ├── README.md                index
@@ -134,6 +134,7 @@ merc/
 | `merc reembed` | re-embed all vectors after an embedding model change |
 | `forge script script/Deploy.s.sol` | deploy MercVault and adapters |
 | `docker compose -f deploy/docker-compose.yml up` | full local stack |
+| `scripts/ops.sh <deploy\|configure\|upgrade\|run\|status>` | operator wrapper for the two lines above and the `merc` binary; dry run unless `--execute` |
 
 ---
 
@@ -726,5 +727,10 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 **`scripts/`**
 
 - `scripts/README.md`
+- `scripts/ops.sh` - Operator entry point: deploy, configure and upgrade the vault, run the agent, and show status.
 - `scripts/verify.sh` - Local quality gate for the areas a branch changed, compared with origin/development.
+
+**`scripts/tests/`**
+
+- `scripts/tests/ops_test.sh` - Integration test for scripts/ops.sh.
 <!-- AUTO-STRUCTURE:END -->
