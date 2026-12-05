@@ -42,6 +42,11 @@ where
 
     /// Step 2: below `TRIAGE_THRESHOLD` the tick ends quietly, with no LLM call.
     pub(crate) async fn triage(&self, state: &mut TickState) -> Result<Next, GraphError> {
+        if !self.models_allowed() {
+            // Survival or Wind-down: no model runs. Learn ends the tick with no trade.
+            tracing::warn!(tick = %state.tick_id, "budget: no model calls this tick");
+            return Ok(Next::To(Step::Learn));
+        }
         let answer = self.decision.triage(&Self::snapshot_json(state)?).await?;
         let go = answer.p >= self.config.triage_threshold;
         state.triage = Some(answer);

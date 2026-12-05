@@ -2,16 +2,17 @@
 //!
 //! Loads the settings from the environment, connects Postgres and runs one of the commands
 //! below. `--demo` uses a fake chain, fake models and a fake lean-checker, so it needs only
-//! Postgres. Until M4 the models are fakes: a live tick needs the explicit flag
-//! `--fake-models`, and the default refuses to run one.
+//! Postgres. A live tick uses the real models (Cloudflare AI Gateway, paid with x402) unless
+//! the test flag `--fake-models` is set.
 //!
 //! Commands: `migrate`, `check-config`, `tick`, `run`, `heartbeat`.
 //!
-//! Imports: `settings`, `live`, `demo`, `runner`.
+//! Imports: `settings`, `live`, `demo`, `models`, `runner`.
 //! Functions: `main`.
 
 mod demo;
 mod live;
+mod models;
 mod runner;
 mod settings;
 
@@ -25,7 +26,7 @@ struct Cli {
     /// Use the fake chain, fake models and fake lean-checker. Needs only Postgres.
     #[arg(long, global = true)]
     demo: bool,
-    /// Run live ticks with the fake models (test only; real models arrive with M4).
+    /// Run live ticks with the fake models (test only). The default uses the real models.
     #[arg(long, global = true)]
     fake_models: bool,
     /// What to do.

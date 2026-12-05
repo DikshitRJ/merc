@@ -2,7 +2,7 @@
 //!
 //! The tick graph has twelve steps: Observe, Triage, Investigate, Judge, Second look, Gate, Pull,
 //! Plan, Prove, Guard, Execute and Learn. Edges are fixed in code; only Triage, Investigate,
-//! Judge and Plan use models. [`Engine`] stores each session in Postgres after every step.
+//! Judge and Plan use models, and only when the budget mode allows them. [`Engine`] stores each session in Postgres after every step.
 //! Commit before execute: the Execute step posts the card to HCS and waits for consensus
 //! before it sends a transaction. This is the only crate that enables the `locked` feature of
 //! `merc-tools`, and only `execute.rs` builds `LockedTools`.
@@ -16,6 +16,7 @@
 //! [`Topics`], [`OffchainLimits`], [`RfqConfig`], [`Step`], [`TickState`], [`GraphError`], and the
 //! RFQ desk: [`Desk`], [`DeskStatus`], [`RfqRequest`], [`RfqError`].
 
+mod budget;
 mod config;
 mod engine;
 mod env;

@@ -73,9 +73,9 @@ Graph tests (`merc-graph/tests/tick.rs`, M3 task 3.2). They need Postgres (`DATA
 | `resumed_execute_does_not_send_twice` | a resumed Execute reuses the stored HCS message and confirmed action, so nothing is sent twice |
 | `locked_tools_are_built_only_in_execute` | only `execute.rs` builds `LockedTools` |
 
-Not written yet: `budget_survival_skips_llm` and `prompt_reload_keeps_old_on_error` wait for M4. The RFQ tests are in `agent/crates/merc-graph/tests/rfq.rs`. The replay, expired-quote and early-completion contract scenarios are in `MercVault.Rfq.t.sol` (issue #12).
+Both M4 tests are written: `budget_survival_skips_llm` is in `merc-graph/tests/budget.rs` and `prompt_reload_keeps_old_on_error` is in `merc-models/tests/prompts.rs`. The RFQ tests are in `agent/crates/merc-graph/tests/rfq.rs`. The replay, expired-quote and early-completion contract scenarios are in `MercVault.Rfq.t.sol` (issue #12).
 
-Binary tests (`agent/crates/merc/tests/cli.rs`): `check_config_names_every_missing_variable`, `check_config_accepts_a_full_environment_and_hides_keys`, `check_config_rejects_a_bad_address`, `live_tick_is_refused_without_the_fake_models_flag`, `demo_tick_runs_end_to_end` (one whole tick through the binary).
+Binary tests (`agent/crates/merc/tests/cli.rs`): `check_config_names_every_missing_variable`, `check_config_accepts_a_full_environment_and_hides_keys`, `check_config_rejects_a_bad_address`, `live_tick_needs_the_model_settings_without_the_fake_models_flag`, `demo_tick_runs_end_to_end` (one whole tick through the binary).
 
 OpenSpec scenarios of `m3-tick-graph`, task 3.2:
 
@@ -193,3 +193,5 @@ cd proofs && lake build && cd checker && cargo test
 | Out of budget | `budget_survival_skips_llm` |
 | Depositor joins and leaves | `MercVault.Pooling.t.sol`, testnet check |
 | Prompt injection in a feed | `merc-models/tests/injection.rs` (data stays fenced; no locked tool reachable) |
+| Bad prompt file on SIGHUP | `merc-models/tests/prompts.rs::prompt_reload_keeps_old_on_error` |
+| Budget modes and the paid-call cap | `merc-models/tests/budget.rs`, `merc-models/tests/x402.rs`, `merc-models/tests/clients.rs::survival_makes_no_model_call` |

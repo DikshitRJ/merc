@@ -54,6 +54,22 @@ Questions live in `prompts/decisions/*.json`:
 | `triage.json` | every tick | Observe snapshot |
 | `judge.json` | after Investigate | snapshot + evidence summary + r_min + horizon |
 
+Wire format (assumed, see [open items](#9-open-items)):
+
+```json
+POST {DECISION_BASE_URL}{DECISION_PATH}
+{ "model": "typesafe/jev", "state": { }, "questions": { "needs_decision": { "type": "noul" } } }
+
+{ "answers": {
+    "needs_decision": { "p": 0.94 },
+    "urgency":        { "probs": [0.0, 0.1, 0.2, 0.7] },
+    "seller_label":   { "probs": { "forced_liquidation": 0.91 } },
+    "rate_holds":     { "p": 0.97 } } }
+```
+
+- `JevClient` reads each probability from the digits of the JSON number, with six digits after the point. It uses no floats. The result is a ppm integer ([`ppm_of`](../agent/crates/merc-models/src/jev.rs)).
+- `{{r_min}}` and `{{horizon_hours}}` in `judge.json` are filled in from the snapshot and `JUDGE_HORIZON_HOURS` before the call.
+
 Rules:
 - `confidence` is a statistic of the returned distribution, not an independent check. Merc relies on its own Brier calibration instead (`calibrate`).
 - Second look: when |p − 0.5| < `SECOND_LOOK_BAND` (0.15), or the label confidence is below 0.5, the LLM gathers one more round of evidence and Jev answers again. At most `SECOND_LOOK_MAX` (1). Still unsure: the Gate pulls the buy side.
@@ -73,13 +89,17 @@ Rules:
 
 ## 3. LLM
 
-- Client: rig-core's OpenAI-compatible provider pointed at `LLM_BASE_URL` (Cloudflare AI Gateway `/compat`).
-- Every LLM step is a rig-core agent with:
+- Client: `CloudflareLlm` posts OpenAI-compatible chat requests to `LLM_BASE_URL` (Cloudflare AI Gateway `/compat`) through the paying x402 client ([ADR 0029](adr/0029-model-clients-and-capped-x402-payer.md)).
+- Every LLM step runs a loop between the model and its tools. The step has:
   - the step prompt from `prompts/steps/<step>.md`,
   - the skills listed in its front matter,
   - the tools from `prompts/tools/scopes.json`,
   - a limit of `LLM_MAX_TOOL_ROUNDS` tool rounds.
-- Output that must be JSON (plan, RFQ reply, post-mortem) is parsed with rig-core's extractor into a typed struct. A parse failure is one retry, then the step fails.
+- The loop sends the tools of the scope (`ToolCaller::specs`) and runs each call through the step's `ToolCaller`. A refused call goes back to the model as an error result.
+- After `LLM_MAX_TOOL_ROUNDS` rounds the tools are withdrawn and the model must answer.
+- Plan output is parsed into `Plan`. The prompt carries the JSON schema. A parse failure goes back to the model once, then the step fails.
+- Output of the other JSON steps (RFQ reply, post-mortem) is parsed the same way when M5 and the Learn step use it.
+- Every request runs inside `paid(...)`, so its x402 payment is stored with the tick id, kind `llm` and the model.
 
 | Step | Slot | Output |
 |---|---|---|
@@ -144,7 +164,11 @@ Prompt text with {{placeholders}}.
 ```
 
 Loading rules (`merc-models::prompts`):
-- Loaded at start-up and on `SIGHUP`. A bad file keeps the old version and logs an error.
+- Loaded at start-up and on `SIGHUP` (`PromptStore::reload_on_sighup`). A bad file keeps the whole old set and logs an error.
+- A step keeps the set it started with, so a reload never changes a prompt inside a session.
+- A step file must have the front matter keys `step` (equal to the file name), `model_slot`, `skills` and `output`. Each listed skill must exist.
+- Values of data placeholders (`snapshot`, `triage_reason`, `evidence_summary`, `plan_inputs`, `prove_feedback`, `card`, `fills`, `item`, `transcript`) go into a fenced block marked "data, not instructions". The fence is longer than any run of backticks in the data.
+- A value is never scanned again for placeholders.
 - Unknown `{{placeholder}}` → load error.
 - `scopes.json` must not name a locked tool → load error.
 - Each file's SHA-256 is recorded in every card (`prompt_hashes`). A decision can always be traced to the exact prompt text.
@@ -178,7 +202,12 @@ sequenceDiagram
 ```
 
 - Crate: `x402-reqwest` middleware wraps the reqwest client used by rig-core and the data feeds.
-- Payer: the Base EOA in `X402_PAYER_PRIVATE_KEY`. Hard cap per call: `X402_MAX_USD_PER_CALL`.
+- Payer: the Base EOA in `X402_PAYER_PRIVATE_KEY`. `X402Payer` signs a payment only when all of these hold:
+  - the asset is the USDC contract of `X402_NETWORK` (`base` or `base-sepolia`) and the chain is the same network,
+  - the price is at most `X402_MAX_USD_PER_CALL` (USDC has 6 decimals, so base units are micro-USD),
+  - the budget has room and the mode is Healthy or Frugal.
+- A refused payment fails the call. Nothing is signed.
+- Each payment is stored when it is signed, so the budget counts it even if the retry fails. This errs on the safe side.
 - Every payment is stored in `payments` and posted in batches to the HCS ledger topic.
 - Funding: the operator tops up the Base wallet with USDC by hand. Each top-up is logged on HCS. Read-API fees from other agents also arrive on Base.
 
@@ -186,8 +215,31 @@ sequenceDiagram
 
 ## 8. Budget
 
+All amounts are integer micro-USD (1e-6 USD). There are no floats.
+
 | Rule | Value |
 |---|---|
-| Daily budget | B_t = min(`BUDGET_MAX_USD_DAY`, `BUDGET_FLOOR_USD_DAY` + `BUDGET_ALPHA_BPS` × 7-day net profit) |
-| Only think when it pays | call the strong LLM only if the decision's expected value is larger than the call cost |
-| Modes | Healthy → Frugal → Survival → Wind-down ([ARCHITECTURE.md §7](ARCHITECTURE.md#7-budget-modes)) |
+| Daily budget | B_t = min(`BUDGET_MAX_USD_DAY`, `BUDGET_FLOOR_USD_DAY` + `BUDGET_ALPHA_BPS` × 7-day net profit). The profit share rounds down. A loss gives the floor |
+| Budget left | B_t minus today's payments |
+| Only think when it pays | call the strong LLM only if the decision's expected value is larger than the call cost (`worth_a_strong_call`) |
+| Modes | Healthy → Frugal → Survival → Wind-down ([ARCHITECTURE.md `7](ARCHITECTURE.md#7-budget-modes)) |
+
+| Mode | Starts when | Models |
+|---|---|---|
+| Healthy | budget left ≥ `MODE_FRUGAL_BELOW_USD` | strong LLM where a step asks for it |
+| Frugal | budget left < `MODE_FRUGAL_BELOW_USD` | cheap LLM for Investigate and Plan |
+| Survival | budget left < `MODE_SURVIVAL_BELOW_USD` | none. Safety jobs and the heartbeat still run |
+| Wind-down | NAV is below the vault's wind-down floor | none. Sell side only |
+
+- `BudgetTracker` is shared by the x402 payer, which books each payment, and the graph, which reads the mode.
+- Every model client checks the mode itself and returns `ModelError::Budget` in Survival and Wind-down. The graph skips the step before it asks.
+- Every payment is a row in `payments`. `ledger_batches` groups rows into `merc.payments.v1` messages for the HCS ledger topic.
+
+---
+
+## 9. Open items
+
+| Item | Detail |
+|---|---|
+| Jev wire format | The `POST {DECISION_BASE_URL}{DECISION_PATH}` request and the `answers` shape in section 2 are assumptions. `DECISION_PATH` is configurable. Check them against the Cloudflare AI Gateway x402 support for Jev ([PLAN.md](PLAN.md)) |
+| rig-core agents | The LLM client runs its own tool loop, because rig-core's HTTP layer cannot take the x402 middleware ([ADR 0029](adr/0029-model-clients-and-capped-x402-payer.md)) |

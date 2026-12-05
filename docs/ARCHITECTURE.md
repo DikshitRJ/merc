@@ -267,7 +267,8 @@ The tick graph runs end to end with fake models ([ADR 0028](adr/0028-tick-graph-
 - Gate ends in Pull when the gap leaves no edge after the pool fee and the margin (the margin rounds up).
 - Prove also checks that the plan token and pool match the card, and that the `exit_loss_bound` receipt is for the plan pool and covers the whole bought position.
 - A plan whose size is above `guardianAbove` is committed to HCS and then scheduled for the guardian. Size is the buy amount plus the sell amount at the rate, rounded up, as in `MercVault.setBands`. The tick ends as `awaiting_guardian`.
-- Not yet: the AI budget check (M4), the Postgres advisory lock for RFQ sessions (M5), post-mortems and Brier in Learn (M5).
+- M4 adds the AI budget check. Triage reads the budget mode. In Survival or Wind-down no model runs and the tick ends as `no_trade`. Learn stores the tick's x402 payments and posts them to the ledger topic.
+- Not yet: the Postgres advisory lock for RFQ sessions (M5), post-mortems and Brier in Learn (M5).
 
 ---
 

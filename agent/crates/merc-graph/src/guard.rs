@@ -136,6 +136,7 @@ where
         }
         self.store.end_tick(state.tick_id, state.outcome).await?;
         tracing::info!(tick = %state.tick_id, outcome = state.outcome.as_str(), "tick ended");
+        self.flush_payments().await;
         Ok(Next::End)
     }
 }

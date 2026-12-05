@@ -12,20 +12,22 @@ merc [--demo] [--fake-models] <command>
   heartbeat           send one vault heartbeat
 ```
 - `--demo`: fake chain, fake models, fake lean-checker. Needs only `DATABASE_URL`.
-- `--fake-models`: a live tick with the fake models. Test runs only. Without it, a live `tick` or `run` stops with an error until M4 adds real models.
+- `--fake-models`: a live tick with the fake models. Test runs only. Without it, a live `tick` or `run` uses the real models and needs the `LLM_*`, `DECISION_*`, `EMBEDDING_*`, `X402_*`, `BUDGET_*` and `MODE_*` variables. One error lists every missing name.
 
 ## Structure
 | File | Contents |
 |---|---|
 | `main.rs` | CLI parsing, logging |
 | `settings.rs` | the only reader of environment variables; one error lists every missing name |
-| `runner.rs` | wiring, tick loop, heartbeat loop, `check-config` reads |
+| `models.rs` | model settings (the `LLM_*`, `X402_*`, `BUDGET_*` variables) and the wiring of the paying clients |
+| `runner.rs` | wiring, budget sync, tick loop, heartbeat loop, `check-config` reads |
 | `live.rs` | `LiveChain`: vault (alloy), mirror, HCS (hiero) and quote signer in one value |
 | `demo.rs` | the demo chain, scripted models and the fake lean-checker |
 
 ## Rules
 - No business logic here. The graph lives in `merc-graph`.
-- Error text never contains a key or a secret.
+- Error text never contains a key or a secret. This includes the Base payer key.
+- The budget day resets at 00:00 UTC. At start the spend is read from the `payments` table.
 - `LiveChain` returns `Unsupported` for pool reads and guardian schedules until those clients exist.
 - A new variable goes into `deploy/.env.example` in the same change.
 

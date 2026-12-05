@@ -361,6 +361,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-graph/src/`**
 
+- `agent/crates/merc-graph/src/budget.rs`
 - `agent/crates/merc-graph/src/config.rs`
 - `agent/crates/merc-graph/src/engine.rs`
 - `agent/crates/merc-graph/src/env.rs`
@@ -380,6 +381,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 **`agent/crates/merc-graph/tests/`**
 
 - `agent/crates/merc-graph/tests/rfq.rs`
+- `agent/crates/merc-graph/tests/budget.rs`
 - `agent/crates/merc-graph/tests/tick.rs`
 
 **`agent/crates/merc-math/`**
@@ -414,11 +416,30 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-models/src/`**
 
+- `agent/crates/merc-models/src/budget.rs`
+- `agent/crates/merc-models/src/compat.rs`
 - `agent/crates/merc-models/src/decision.rs`
 - `agent/crates/merc-models/src/embed.rs`
 - `agent/crates/merc-models/src/fake.rs`
+- `agent/crates/merc-models/src/gateway.rs`
+- `agent/crates/merc-models/src/jev.rs`
 - `agent/crates/merc-models/src/lib.rs`
 - `agent/crates/merc-models/src/llm.rs`
+- `agent/crates/merc-models/src/prompts.rs`
+- `agent/crates/merc-models/src/tooldef.rs`
+- `agent/crates/merc-models/src/x402.rs`
+
+**`agent/crates/merc-models/tests/`**
+
+- `agent/crates/merc-models/tests/budget.rs`
+- `agent/crates/merc-models/tests/clients.rs`
+- `agent/crates/merc-models/tests/injection.rs`
+- `agent/crates/merc-models/tests/prompts.rs`
+- `agent/crates/merc-models/tests/x402.rs`
+
+**`agent/crates/merc-models/tests/support/`**
+
+- `agent/crates/merc-models/tests/support/mod.rs`
 
 **`agent/crates/merc-store/`**
 
@@ -478,6 +499,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/crates/merc/src/demo.rs`
 - `agent/crates/merc/src/live.rs`
 - `agent/crates/merc/src/main.rs`
+- `agent/crates/merc/src/models.rs`
 - `agent/crates/merc/src/runner.rs`
 - `agent/crates/merc/src/settings.rs`
 

@@ -4,7 +4,7 @@ The tick graph and the RFQ graph on graph-flow: Postgres session storage, Guard,
 
 ## Public interface
 - `Engine::new(env, database_url)`, `run_tick()`, `resume_tick(tick_id)`, `heartbeat()`. `TickReport` holds the tick id and outcome.
-- `Env`: store, chain, LLM, decision model, embedder, lean-checker, tool scopes and `GraphConfig`. `Chain` is the bundle of chain traits one client must implement.
+- `Env`: store, chain, LLM, decision model, embedder, lean-checker, tool scopes and `GraphConfig`. `with_budget` adds the budget tracker and the payment log of the real model clients. `Chain` is the bundle of chain traits one client must implement.
 - `GraphConfig`, `Target`, `Topics`: settings. The `merc` binary builds them from the environment. This crate reads no environment variable.
 - `Step`, `TickState`: the step ids and the session state.
 - RFQ desk: `Engine::start_rfq`, `reply_rfq`, `get_rfq`, `desk_status`, behind the `Desk` trait. `RfqRequest`, `RfqError`, `DeskStatus`, `RfqConfig`.
@@ -20,6 +20,7 @@ The tick graph and the RFQ graph on graph-flow: Postgres session storage, Guard,
 | `rfq.rs` | RFQ types, `Desk` trait, negotiation rules (`opening_offer`, `next_move`) |
 | `rfq_steps.rs` | RFQ steps: Gate, Bound, Negotiate, Prove, Guard, Learn |
 | `rfq_engine.rs` | RFQ graph, intake limits, `start_rfq`, `reply_rfq`, `get_rfq` |
+| `budget.rs` | budget gate (Survival ends the tick with no model call) and payment flush to `payments` and the ledger topic |
 | `engine.rs` | graph build, `StepTask`, tick loop |
 | `state.rs`, `step.rs`, `config.rs`, `env.rs`, `error.rs` | types |
 
@@ -38,7 +39,7 @@ The tick graph and the RFQ graph on graph-flow: Postgres session storage, Guard,
 ```bash
 cd agent
 export DATABASE_URL=postgres://merc:change-me@127.0.0.1:5432/merc
-cargo test -p merc-graph --test tick --test rfq
+cargo test -p merc-graph --test tick --test rfq --test budget
 ```
 The tests use `FakeChain`, `FakeLlm`, `FakeDecisionModel` and a fake lean-checker (axum). No test calls a paid model.
 
