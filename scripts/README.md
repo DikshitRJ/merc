@@ -37,6 +37,7 @@ Developer script:
 | `verify.sh` | runs the local gate (CONTRIBUTING.md §10) for the areas a branch changed; `--all` runs every area. `tf finish` calls it |
 | `check_proofs.sh [--only text\|axioms] [DIR]` | proof gate: greps `Merc.lean` and `Merc/` for forbidden words, then asks Lean (`scripts/lean/CheckAxioms.lean`) for the axioms of every `Merc` declaration. Run `lake build` first |
 | `tests/deploy_test.sh` | agent image layout, compose config and `.env.example` |
+| `tests/images_test.sh` | Dockerfile pins and non-root user, `.dockerignore`, compose hardening, `images.yml` permissions |
 | `tests/prompts_test.sh` | planner skill shape, data rule in step prompts, locked tool list, schema references |
 | `tests/check_proofs_test.sh` | proof gate against cheats in a copy of `proofs/` (real Lean) |
 

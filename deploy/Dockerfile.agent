@@ -1,8 +1,11 @@
-# Build the merc binary, then copy it into a slim runtime image.
-# Build context: the repository root (see docker-compose.yml). .dockerignore keeps the context small.
-FROM rust:1.99-slim-bookworm AS build
+# Build the merc binary, then copy it into a minimal non-root runtime image.
+# Build context: the repository root (see docker-compose.yml). .dockerignore keeps the context small
+# and keeps secrets out of it.
+#   docker build -f deploy/Dockerfile.agent --build-arg VCS_REF="$(git rev-parse HEAD)" .
+# Base images are pinned by digest. Renovate or a manual bump updates the digests.
+FROM rust:1.99-slim-bookworm@sha256:f2c004e3d2d8b547e8cf7ffbc29205385f4e71d23e53e4e383065db5e9f822cd AS build
 WORKDIR /src/agent
-RUN apt-get update && apt-get install -y --no-install-recommends pkg-config protobuf-compiler \
+RUN apt-get update && apt-get install -y --no-install-recommends pkg-config protobuf-compiler libprotobuf-dev libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 # agent/crates/merc-chain/build.rs reads ../../../contracts/src/interfaces/IMercVault.sol,
 # which is /src/contracts/... from this folder.
@@ -11,12 +14,28 @@ COPY agent/ ./
 ENV SQLX_OFFLINE=true
 RUN cargo build --release --locked --bin merc
 
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/* && useradd -r -u 10001 merc
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
+# The commit sha is public. No secret may ever go into an ARG, ENV or LABEL.
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.title="merc-agent" \
+      org.opencontainers.image.description="Merc trading agent" \
+      org.opencontainers.image.source="https://github.com/DikshitRJ/merc" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.licenses="MIT"
+# Only CA certificates and libssl3 are added. hiero-sdk links OpenSSL dynamically and the agent calls
+# HTTPS endpoints. There is no curl, git or compiler.
+# apt-get upgrade applies the Debian security fixes released after the pinned digest was made.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends ca-certificates libssl3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin merc
 COPY --from=build /src/agent/target/release/merc /usr/local/bin/merc
 COPY agent/migrations /app/migrations
-USER merc
+USER 10001:10001
 WORKDIR /app
+EXPOSE 8080
+# bash is already in the base image, so the check needs no extra tool.
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 \
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /.well-known/agent-card.json HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
 ENTRYPOINT ["merc"]
 CMD ["run"]

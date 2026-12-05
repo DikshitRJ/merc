@@ -46,16 +46,17 @@ fi
 
 if has 'scripts/'; then
   echo "== scripts"
-  shell_files=(scripts/ops.sh scripts/verify.sh scripts/check_proofs.sh scripts/tests/ops_test.sh scripts/tests/deploy_test.sh scripts/tests/prompts_test.sh scripts/tests/check_proofs_test.sh)
+  shell_files=(scripts/ops.sh scripts/verify.sh scripts/check_proofs.sh scripts/tests/ops_test.sh scripts/tests/deploy_test.sh scripts/tests/images_test.sh scripts/tests/prompts_test.sh scripts/tests/check_proofs_test.sh)
   bash -n "${shell_files[@]}"
   if command -v shellcheck >/dev/null 2>&1; then shellcheck "${shell_files[@]}"; fi
   bash scripts/tests/ops_test.sh
   bash scripts/tests/check_proofs_test.sh
 fi
 
-if has 'deploy/' || has '\.dockerignore' || has 'scripts/'; then
+if has 'deploy/' || has '\.dockerignore' || has 'proofs/checker/Dockerfile' || has 'proofs/\.dockerignore' || has '\.github/workflows/images\.yml' || has 'scripts/'; then
   echo "== deploy"
   bash scripts/tests/deploy_test.sh
+  bash scripts/tests/images_test.sh
 fi
 
 if has 'prompts/' || has 'config/' || has 'scripts/'; then

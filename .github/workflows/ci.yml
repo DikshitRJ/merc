@@ -99,6 +99,8 @@ jobs:
         run: bash scripts/tests/ops_test.sh
       - name: deploy files (image layout, compose config, .env.example)
         run: bash scripts/tests/deploy_test.sh
+      - name: image pipeline files (Dockerfile pins, compose hardening, images.yml)
+        run: bash scripts/tests/images_test.sh
       - name: no locked tool in scopes
         run: "! grep -E '\"(set_bands|sign_quote|redeem|mint_at_value|post_hcs|heartbeat|pull_buy_side)\"' prompts/tools/scopes.json"
 

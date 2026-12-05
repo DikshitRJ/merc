@@ -34,6 +34,7 @@ merc/
 ├── README.md                    start here
 ├── AGENTS.md                    rules for coding agents (short; points to docs/AGENTS.md)
 ├── .github/workflows/ci.yml     two-phase CI: quality, then integration
+├── .github/workflows/images.yml build, scan, publish and sign the Docker images
 ├── .editorconfig, .gitignore
 │
 ├── agent/                       Rust: the merc binary (Cargo workspace)
@@ -87,7 +88,7 @@ merc/
 │
 ├── deploy/
 │   ├── docker-compose.yml       postgres, lean-checker, agent
-│   ├── Dockerfile.agent
+│   ├── Dockerfile.agent         agent image: pinned bases, non-root, health check
 │   ├── postgres/init.sql        enables pgvector
 │   └── .env.example             every runtime setting
 │
@@ -778,6 +779,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `scripts/tests/check_proofs_test.sh` - Test for scripts/check_proofs.sh against real Lean: the shipped library passes, and a copy with
 - `scripts/tests/deploy_test.sh` - Checks for deploy/: the agent image layout, the compose file and .env.example.
+- `scripts/tests/images_test.sh` - Checks for the image pipeline (issue #61): hardened Dockerfiles, .dockerignore, hardened compose
 - `scripts/tests/ops_test.sh` - Integration test for scripts/ops.sh.
 - `scripts/tests/prompts_test.sh` - Checks the prompt, skill and config files against the code and docs they must agree with.
 <!-- AUTO-STRUCTURE:END -->

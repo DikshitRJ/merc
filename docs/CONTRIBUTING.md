@@ -373,6 +373,7 @@ flowchart LR
 ```
 
 - The green tick appears only when both phases pass.
+- `.github/workflows/images.yml` is a separate workflow. It builds and scans both Docker images on every push and pull request. A push to `development` or `main` also publishes and signs them ([ARCHITECTURE.md §10.1](ARCHITECTURE.md#101-images)).
 - Testnet secrets (`TESTNET_ACCOUNT_ID`, `TESTNET_PRIVATE_KEY`) are GitHub Actions secrets.
 
 ---
