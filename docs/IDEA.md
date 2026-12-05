@@ -187,6 +187,7 @@ flowchart LR
 ### A range works like a ladder of orders
 
 - A V2 range holding HBAR between 1.270 and 1.285 buys HBARX at every price in that band, as sellers push the price down.
+- The whole range must sit on one side of the pool price. A buy band ends at or below the pool price and a sell band starts above it. A band that holds the price needs both tokens, and SaucerSwap refuses it.
 - It also earns the pool's trading fee.
 
 ```mermaid
@@ -362,27 +363,29 @@ LLM evidence summary: forced seller, backing untouched, more chunks likely.
 JUDGE     Jev: seller_label = forced_liquidation (0.91) · rate_holds p = 0.97
 -> calibrate(0.97)                                                 [t5]
 <- p_used = 0.956  (kappa = 0.97 from its Brier score)
-GATE      min_confidence -> p* = 0.740, 0.956 >= 0.740                -> plan
+GATE      min_confidence -> p* = 0.723, 0.956 >= 0.723                -> plan
 PLAN      LLM + compute, simulate and prove tools
 -> fill_profit("buy", 1.270, 1.295, V=1.300, q=10000)              [t6]
 <- avg 1.28244 · +175.6 HBAR (1.37%)
 -> lean_check(card, plan)                                          [t7]
 <- FAIL Theorem 1, hgap: r_min >= b + m  ->  1.300 >= 1.295 + 0.010 is false
-LLM: top of the band leaves no room for the 0.010 margin. Lower it.
--> fill_profit("buy", 1.270, 1.285, V=1.300, q=10000)              [t8]
-<- avg 1.27748 · +225.2 HBAR (1.76%)
+LLM: top of the band leaves no room for the 0.010 margin. Lower it. The pool is at 1.281,
+     and a buy band may not rise above the pool price, so the top is 1.281.
+-> fill_profit("buy", 1.270, 1.281, V=1.300, q=10000)              [t8]
+<- avg 1.27549 · +245.1 HBAR (1.92%)
 -> exit_loss_bound(q=10000, pool="v2", dt="5m")                    [t9]
-<- L = 5.0% · at most 639 HBAR
--> min_confidence(0.0176, 0.050)                                   [t10]
-<- p* = 0.740  (it has 0.956)
+<- L = 5.0% · at most 638 HBAR
+-> min_confidence(0.0192, 0.050)                                   [t10]
+<- p* = 0.723  (it has 0.956)
 -> kelly_size(0.956, 0.0176, 0.050, cap=0.30, nav=121200)          [t11]
 <- cap binds: up to 36,360 HBAR
-LLM: use 12,775 HBAR (10,000 HBARX) now, keep room for the next chunks.
+LLM: use 12,755 HBAR (10,000 HBARX) now, keep room for the next chunks.
 -> lean_check(card, plan')                                         [t12]
-<- PASS Theorem 1 · PASS Theorem 2 (loss <= 639 HBAR)
+<- PASS Theorem 1 · PASS Theorem 2 (loss <= 638 HBAR)
 GUARD     receipts t1 to t12 re-run and match · limits OK
 COMMIT    card + plan + proof hash -> HCS, before the trade
-EXECUTE   setBands(HBARX, buy 1.270 to 1.285, 12,775 HBAR, proofHash)
+EXECUTE   setBands(HBARX, buy 1.270 to 1.281, 12,755 HBAR, proofHash)
+          (Execute reads the pool price again first. If it moved onto the band, it stops.)
 ```
 
 | Who | Decided |
@@ -413,17 +416,18 @@ Worked examples (10,000 tokens per range):
 
 | Range | Band | Average √(ab) | True value | Profit | When realized |
 |---|---|---|---|---|---|
-| HBARX buy | 1.270 to 1.285 | 1.27748 | 1.30 | +225.2 HBAR (1.76%) | about 1 day (unbonding) |
+| HBARX buy | 1.270 to 1.281 | 1.27549 | 1.30 | +245.1 HBAR (1.92%) | about 1 day (unbonding) |
 | HBARX sell | 1.305 to 1.320 | 1.31248 | 1.30 | +124.8 HBAR (0.96%) | instant (mint) |
 | xSAUCE buy | 1.100 to 1.110 | 1.10499 | 1.12 | +150.1 SAUCE (1.36%) | instant (redeem) |
 | xSAUCE sell | 1.125 to 1.135 | 1.12999 | 1.12 | +99.9 SAUCE (0.89%) | instant (mint) |
 
+- These rows assume the pool price is at or above the buy band and below the sell band. The flagship example in section 10 has the pool at 1.281, so its buy band stops at 1.281.
 - Pool trading fees earned on each fill come on top.
 - Partial fills work the same way: every unit bought inside a buy band was bought at or below b, which is below true value.
 
 ```mermaid
 flowchart LR
-    B["buy band 1.270 to 1.285<br/>avg 1.2775"] --> R["R = 1.30"] --> S["sell band 1.305 to 1.320<br/>avg 1.3125"]
+    B["buy band 1.270 to 1.281<br/>avg 1.2755"] --> R["R = 1.30"] --> S["sell band 1.305 to 1.320<br/>avg 1.3125"]
 ```
 
 ---
