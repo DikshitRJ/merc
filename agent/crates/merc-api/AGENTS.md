@@ -28,7 +28,9 @@ The public front door of Merc: the RFQ desk (MCP at `/mcp`, A2A at `/a2a`), the 
 - An engine or chain failure shows as `internal`; the detail goes to the log only.
 - A paid route must sit behind the x402 layer. A test fails if an unpaid call reaches a handler. Add every new paid route to `every_paid_route_is_gated`.
 - A checkout never sends HBAR. It creates a schedule with the depositor as payer. The depositor signs it.
-- The checkout refuses a bad account id, a zero amount, more than 8 decimals and an amount above the deposit cap before it calls the chain.
+- The checkout refuses a bad account id, the operator account, a zero amount, more than 8 decimals, an amount above 2^63 - 1 tinybars and an amount that does not fit under the deposit cap, all before it calls the chain. A chain `InvalidInput` is `bad_input`, not `internal`.
+- A paid route that costs Merc money settles before its handler runs (`settle_before_execution`). The facilitator client keeps its timeout.
+- A query the caller can get wrong is `bad_input`: `from` before `to`, `page` up to 10000, `q` up to 512 characters, and a query string that does not parse.
 - `ApiConfig.allowed_hosts` must list the public host name, or `/mcp` rejects the request. An empty list falls back to the loopback hosts. It never switches the Host check off.
 - Every desk route runs under `request_timeout` (504) and `max_in_flight` (503).
 - `StoreReads` calls only existing store queries. A new query goes into `merc-store` first.

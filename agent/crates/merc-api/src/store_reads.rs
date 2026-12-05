@@ -8,7 +8,7 @@
 //! Exports: [`StoreReads`].
 //! Functions: methods of [`StoreReads`]: `new` and the five reads.
 
-use merc_domain::{HistoryKind, HistoryQuery};
+use merc_domain::{DomainError, HistoryKind, HistoryQuery};
 use merc_math::{BRIER_WINDOW, brier};
 use merc_models::Embedder;
 use merc_store::{Store, StoreError};
@@ -34,8 +34,12 @@ impl<E> StoreReads<E> {
     }
 }
 
-/// Logs a store failure and hides the detail from the caller.
+/// Maps a store failure. A query the domain refuses (for example `from` not before `to`) is the
+/// caller's error. Any other failure is logged and hidden.
 fn failed(error: &StoreError) -> ApiError {
+    if let StoreError::Domain(DomainError::InvalidQuery(why)) = error {
+        return ApiError::BadInput((*why).to_owned());
+    }
     tracing::error!(%error, "a read route failed");
     ApiError::Internal
 }
@@ -113,5 +117,18 @@ impl<E: Embedder> Reads for StoreReads<E> {
             "resolved": resolved.len(),
             "brier_ppm": score.map(merc_math::Prob::get),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_query_is_bad_input_and_a_database_failure_is_internal() {
+        let refused = StoreError::Domain(DomainError::InvalidQuery("from must be before to"));
+        assert!(matches!(failed(&refused), ApiError::BadInput(m) if m.contains("before")));
+        let other = StoreError::Domain(DomainError::InvalidQuery("limit must be 1 to 50"));
+        assert!(matches!(failed(&other), ApiError::BadInput(_)));
     }
 }

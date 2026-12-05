@@ -14,9 +14,11 @@
 use std::future::Future;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
+use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -27,6 +29,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use utoipa::OpenApi;
 use x402_axum::X402Middleware;
+use x402_axum::facilitator_client::FacilitatorClient;
 use x402_chain_eip155::chain::ChecksummedAddress;
 use x402_chain_eip155::{KnownNetworkEip155, V2Eip155Exact};
 use x402_types::networks::USDC;
@@ -35,6 +38,13 @@ use x402_types::proto::v2;
 use crate::ApiConfig;
 use crate::ucp::{Deposits, error_response};
 use crate::wire::{self, ApiError};
+
+/// Highest page number of a list route. A larger page would scan a huge `OFFSET`.
+const MAX_PAGE: u32 = 10_000;
+/// Longest playbook query, in characters. It goes to a paid embedding call.
+const MAX_QUERY_CHARS: usize = 512;
+/// Time limit of one call to the x402 facilitator (`/supported`, `/verify`, `/settle`).
+const FACILITATOR_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Why the router could not be built.
 #[derive(Debug, thiserror::Error)]
@@ -161,13 +171,34 @@ fn parse_query(params: Params) -> Result<ReadQuery, ApiError> {
     if !(1..=50).contains(&limit) {
         return Err(ApiError::BadInput("limit must be 1 to 50".to_owned()));
     }
+    let page = params.page.unwrap_or(0);
+    if page > MAX_PAGE {
+        return Err(ApiError::BadInput(format!(
+            "page must be at most {MAX_PAGE}"
+        )));
+    }
+    let (from, to) = (time("from", params.from)?, time("to", params.to)?);
+    if let (Some(from), Some(to)) = (from, to)
+        && from >= to
+    {
+        return Err(ApiError::BadInput("from must be before to".to_owned()));
+    }
     Ok(ReadQuery {
-        from: time("from", params.from)?,
-        to: time("to", params.to)?,
+        from,
+        to,
         token,
         label,
-        page: params.page.unwrap_or(0),
+        page,
         limit,
+    })
+}
+
+/// Reads the query string; a malformed one is a `bad_input` JSON error, not axum's plain text.
+fn query_params(query: Result<Query<Params>, QueryRejection>) -> Result<Params, ApiError> {
+    query.map(|Query(p)| p).map_err(|_| {
+        ApiError::BadInput(
+            "the query string is malformed: limit and page are whole numbers".to_owned(),
+        )
     })
 }
 
@@ -208,9 +239,9 @@ async fn status<D: Desk + 'static, R: Reads + 'static, U: Deposits + 'static>(
 /// `GET /v1/books`.
 async fn books<D: Desk + 'static, R: Reads + 'static, U: Deposits + 'static>(
     State(state): State<Arc<ReadState<D, R, U>>>,
-    Query(params): Query<Params>,
+    query: Result<Query<Params>, QueryRejection>,
 ) -> Response {
-    match parse_query(params) {
+    match query_params(query).and_then(parse_query) {
         Ok(query) => reply(state.reads.books(&query).await),
         Err(error) => error_response(&error),
     }
@@ -219,9 +250,9 @@ async fn books<D: Desk + 'static, R: Reads + 'static, U: Deposits + 'static>(
 /// `GET /v1/decisions`.
 async fn decisions<D: Desk + 'static, R: Reads + 'static, U: Deposits + 'static>(
     State(state): State<Arc<ReadState<D, R, U>>>,
-    Query(params): Query<Params>,
+    query: Result<Query<Params>, QueryRejection>,
 ) -> Response {
-    match parse_query(params) {
+    match query_params(query).and_then(parse_query) {
         Ok(query) => reply(state.reads.decisions(&query).await),
         Err(error) => error_response(&error),
     }
@@ -230,9 +261,9 @@ async fn decisions<D: Desk + 'static, R: Reads + 'static, U: Deposits + 'static>
 /// `GET /v1/fills`.
 async fn fills<D: Desk + 'static, R: Reads + 'static, U: Deposits + 'static>(
     State(state): State<Arc<ReadState<D, R, U>>>,
-    Query(params): Query<Params>,
+    query: Result<Query<Params>, QueryRejection>,
 ) -> Response {
-    match parse_query(params) {
+    match query_params(query).and_then(parse_query) {
         Ok(query) => reply(state.reads.fills(&query).await),
         Err(error) => error_response(&error),
     }
@@ -241,13 +272,22 @@ async fn fills<D: Desk + 'static, R: Reads + 'static, U: Deposits + 'static>(
 /// `GET /v1/playbook?q`.
 async fn playbook<D: Desk + 'static, R: Reads + 'static, U: Deposits + 'static>(
     State(state): State<Arc<ReadState<D, R, U>>>,
-    Query(params): Query<Params>,
+    query: Result<Query<Params>, QueryRejection>,
 ) -> Response {
-    let text = params.q.unwrap_or_default();
-    if text.trim().is_empty() {
+    let text = match query_params(query) {
+        Ok(p) => p.q.unwrap_or_default(),
+        Err(error) => return error_response(&error),
+    };
+    let text = text.trim();
+    if text.is_empty() {
         return error_response(&ApiError::BadInput("q is required".to_owned()));
     }
-    reply(state.reads.playbook(text.trim()).await)
+    if text.chars().count() > MAX_QUERY_CHARS {
+        return error_response(&ApiError::BadInput(format!(
+            "q must be at most {MAX_QUERY_CHARS} characters"
+        )));
+    }
+    reply(state.reads.playbook(text).await)
 }
 
 /// `GET /v1/brier`.
@@ -304,11 +344,13 @@ fn doc_books() {}
         ("from" = Option<String>, Query, description = "From time, RFC 3339, inclusive"),
         ("to" = Option<String>, Query, description = "To time, RFC 3339, exclusive"),
         ("token" = Option<String>, Query, description = "HBARX or xSAUCE"),
-        ("page" = Option<u32>, Query, description = "Page from 0"),
+        ("label" = Option<String>, Query, description = "Decision label"),
+        ("page" = Option<u32>, Query, description = "Page from 0, at most 10000"),
         ("limit" = Option<u32>, Query, description = "Page size, 1 to 50")
     ),
     responses(
         (status = 200, description = "Cards", body = Object),
+        (status = 400, description = "Bad query, for example from is not before to"),
         (status = 402, description = "x402 payment required")
     )
 )]
@@ -323,11 +365,12 @@ fn doc_decisions() {}
         ("to" = Option<String>, Query, description = "To time, RFC 3339, exclusive"),
         ("token" = Option<String>, Query, description = "HBARX or xSAUCE"),
         ("label" = Option<String>, Query, description = "Seller label"),
-        ("page" = Option<u32>, Query, description = "Page from 0"),
+        ("page" = Option<u32>, Query, description = "Page from 0, at most 10000"),
         ("limit" = Option<u32>, Query, description = "Page size, 1 to 50")
     ),
     responses(
         (status = 200, description = "Fills", body = Object),
+        (status = 400, description = "Bad query, for example from is not before to"),
         (status = 402, description = "x402 payment required")
     )
 )]
@@ -337,7 +380,7 @@ fn doc_fills() {}
 /// Lessons that match a query. Paid.
 #[utoipa::path(
     get, path = "/v1/playbook",
-    params(("q" = String, Query, description = "Free text; Merc embeds it and searches the lessons")),
+    params(("q" = String, Query, description = "Free text, at most 512 characters; Merc embeds it and searches the lessons")),
     responses(
         (status = 200, description = "Lessons", body = Object),
         (status = 402, description = "x402 payment required")
@@ -392,9 +435,14 @@ where
     U: Deposits + 'static,
 {
     let base = url::Url::parse(&config.public_url).map_err(|_| BuildError::PublicUrl)?;
-    let x402 = X402Middleware::try_new(&pay.facilitator_url)
+    // The client has no timeout by default, so a stalled facilitator would hang every paid route.
+    let facilitator = FacilitatorClient::try_from(pay.facilitator_url.as_str())
         .map_err(|_| BuildError::Facilitator)?
-        .with_base_url(base);
+        .with_timeout(FACILITATOR_TIMEOUT);
+    let x402 = X402Middleware::from_facilitator(Arc::new(facilitator)).with_base_url(base);
+    // The playbook costs Merc money (an embedding call), so it settles before the handler runs.
+    // One signed payment then cannot buy two calls.
+    let prepaid = x402.settle_before_execution();
     let paid =
         |tag: v2::PriceTag, what: &str| x402.with_price_tag(tag).with_description(what.to_owned());
     let state = Arc::new(ReadState {
@@ -418,7 +466,11 @@ where
         )
         .route(
             "/v1/playbook",
-            get(playbook::<D, R, U>).layer(paid(price_tag(pay)?, "Merc playbook search")),
+            get(playbook::<D, R, U>).layer(
+                prepaid
+                    .with_price_tag(price_tag(pay)?)
+                    .with_description("Merc playbook search".to_owned()),
+            ),
         )
         .route(
             "/v1/brier",
@@ -458,6 +510,49 @@ mod tests {
         assert_eq!(q.limit, 5);
         assert!(q.from.is_some());
         assert_eq!(parse_query(params(None, None, None)).unwrap().limit, 20);
+    }
+
+    fn times(from: &str, to: &str) -> Params {
+        Params {
+            from: Some(from.to_owned()),
+            to: Some(to.to_owned()),
+            ..params_none()
+        }
+    }
+
+    fn params_none() -> Params {
+        params(None, None, None)
+    }
+
+    #[test]
+    fn query_rejects_from_at_or_after_to() {
+        let (a, b) = ("2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z");
+        assert!(parse_query(times(a, b)).is_ok());
+        assert!(matches!(
+            parse_query(times(b, a)),
+            Err(ApiError::BadInput(_))
+        ));
+        assert!(matches!(
+            parse_query(times(a, a)),
+            Err(ApiError::BadInput(_))
+        ));
+    }
+
+    #[test]
+    fn query_rejects_a_huge_page() {
+        let mut p = params_none();
+        p.page = Some(MAX_PAGE);
+        assert!(parse_query(p).is_ok());
+        let mut p = params_none();
+        p.page = Some(MAX_PAGE + 1);
+        assert!(matches!(parse_query(p), Err(ApiError::BadInput(_))));
+    }
+
+    #[test]
+    fn a_malformed_query_string_is_bad_input_not_plain_text() {
+        let uri: axum::http::Uri = "/v1/decisions?limit=abc".parse().unwrap();
+        let rejected = Query::<Params>::try_from_uri(&uri);
+        assert!(matches!(query_params(rejected), Err(ApiError::BadInput(_))));
     }
 
     #[test]

@@ -64,13 +64,19 @@ pub struct Identity {
 }
 
 impl Identity {
-    /// The host name of the public URL, without scheme and path.
+    /// The host name of the public URL: no scheme, user info, port, path, query or fragment.
     fn host(&self) -> &str {
         let rest = self
             .public_url
             .split_once("://")
             .map_or(self.public_url.as_str(), |(_, rest)| rest);
-        rest.split('/').next().unwrap_or(rest)
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        if host.starts_with('[') {
+            // An IPv6 literal keeps its brackets and drops the port.
+            return host.find(']').map_or(host, |end| &host[..=end]);
+        }
+        host.split(':').next().unwrap_or(host)
     }
 
     /// The public URL without a trailing slash.
@@ -222,10 +228,13 @@ pub fn uaid(id: &Identity) -> String {
         "version": id.version,
     });
     let digest = Sha384::digest(canonical.to_string().as_bytes());
+    // Token id 0 is a valid ERC-8004 id, so an agent that is not registered has no `uid`.
+    let uid = id
+        .agent_id
+        .map_or_else(String::new, |n| format!("uid={n};"));
     format!(
-        "uaid:aid:{};uid={};registry=erc8004;proto=a2a;nativeId={};domain={}",
+        "uaid:aid:{};{uid}registry=erc8004;proto=a2a;nativeId={};domain={}",
         base58(digest.as_slice()),
-        id.agent_id.unwrap_or(0),
         id.ens_name,
         id.host()
     )
@@ -519,6 +528,31 @@ mod tests {
         let mut other = id;
         other.name = "Other".to_owned();
         assert_ne!(a, uaid(&other));
+    }
+
+    #[test]
+    fn the_uaid_domain_is_the_bare_host() {
+        let mut id = sample();
+        for (url, host) in [
+            ("http://localhost:8080", "localhost"),
+            ("https://merc.example/a/b?x=1#f", "merc.example"),
+            ("https://merc.example?x=1", "merc.example"),
+            ("https://user:pw@merc.example:443/", "merc.example"),
+            ("http://[::1]:8080/", "[::1]"),
+            ("merc.example", "merc.example"),
+        ] {
+            id.public_url = url.to_owned();
+            assert!(uaid(&id).ends_with(&format!(";domain={host}")), "{url}");
+        }
+    }
+
+    #[test]
+    fn an_unregistered_agent_has_no_uid_in_its_uaid() {
+        let mut id = sample();
+        id.agent_id = None;
+        assert!(!uaid(&id).contains("uid="));
+        id.agent_id = Some(0);
+        assert!(uaid(&id).contains(";uid=0;"), "id 0 is a real id");
     }
 
     #[test]
