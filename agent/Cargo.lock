@@ -4699,15 +4699,24 @@ dependencies = [
 name = "merc-models"
 version = "0.1.0"
 dependencies = [
+ "alloy-signer-local",
+ "axum 0.8.9",
+ "chrono",
  "merc-domain",
  "reqwest 0.13.5",
+ "reqwest-middleware",
  "rig-core",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "uuid",
+ "x402-chain-eip155",
  "x402-reqwest",
+ "x402-types",
 ]
 
 [[package]]
@@ -8849,6 +8858,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "x402-chain-eip155"
+version = "2.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31710e627943e642f98bcc5d68ac6f04506d4de0e392c8a64149138366025c2e"
+dependencies = [
+ "alloy-contract",
+ "alloy-primitives",
+ "alloy-provider",
+ "alloy-signer",
+ "alloy-signer-local",
+ "alloy-sol-types",
+ "async-trait",
+ "rand 0.10.4",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-core",
+ "url",
+ "x402-types",
+]
+
+[[package]]
 name = "x402-reqwest"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8876,6 +8908,7 @@ dependencies = [
  "serde_json",
  "serde_with",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

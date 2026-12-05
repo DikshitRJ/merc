@@ -42,6 +42,10 @@ ruint = "1.21.1"
 # Payments
 x402-reqwest = "2.0.2"
 x402-axum = "2.0.2"
+x402-chain-eip155 = { version = "2.0.2", features = ["client", "telemetry"] }
+x402-types = "2.0.2"
+reqwest-middleware = "0.5.2"
+alloy-signer-local = "2.7.0"
 
 # Storage
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls", "postgres", "json", "uuid", "chrono", "migrate"] }

@@ -12,7 +12,7 @@ use std::future::Future;
 use merc_domain::Plan;
 use serde_json::Value;
 
-use crate::ModelError;
+use crate::{ModelError, ToolDef};
 
 /// The graph steps that call an LLM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +41,12 @@ pub trait ToolCaller: Send + Sync {
         name: &str,
         input: Value,
     ) -> impl Future<Output = Result<ToolReply, ModelError>> + Send;
+
+    /// The tools of the scope, so a real model knows what it can call. The default is none,
+    /// which suits the fakes.
+    fn specs(&self) -> Vec<ToolDef> {
+        Vec::new()
+    }
 }
 
 /// The strong or cheap LLM behind Investigate, Second look and Plan.
