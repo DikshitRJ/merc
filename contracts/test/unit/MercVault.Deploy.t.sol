@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {Test} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {Configure} from "script/Configure.s.sol";
 import {Deploy} from "script/Deploy.s.sol";
 import {MercScript} from "script/MercScript.sol";
@@ -156,7 +157,19 @@ contract MercVaultDeployTest is Test {
         vm.setEnv("VAULT_ADDRESS", vm.toString(proxy));
         bytes memory key = KYC_KEY;
 
+        vm.recordLogs();
         configure.runGuardian();
+        // Review finding (ops review): the oracle step must run, not only the token step.
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 oracleEvents;
+        for (uint256 i = 0; i < logs.length; ++i) {
+            if (logs[i].topics[0] != IMercVault.SauceOracleSet.selector) continue;
+            ++oracleEvents;
+            assertEq(logs[i].emitter, proxy);
+            assertEq(address(uint160(uint256(logs[i].topics[1]))), address(sauce));
+            assertEq(address(uint160(uint256(logs[i].topics[2]))), address(saucePool));
+        }
+        assertEq(oracleEvents, 1, "Configure set the SAUCE oracle once");
 
         assertEq(vault.shareToken(), MockHTS(HTS).lastToken());
         assertEq(MockHTS(HTS).lastKycKey(), key);

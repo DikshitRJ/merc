@@ -355,10 +355,18 @@ contract MercVaultPoolingTest is VaultTestBase {
         vault.sharePrice();
     }
 
+    /// Review finding (ops review): the vault here has no SAUCE oracle at all, so the test proves
+    /// that NAV does not need one while no SAUCE or xSAUCE is held, and does need it after.
     function test_nav_ignoresSauceWithoutHoldingsAndOracle() external {
-        MercVault fresh = _newVault();
+        MercVault fresh = _newVaultWithoutOracle();
         assertEq(fresh.nav(), 0);
         assertEq(fresh.sharePrice(), 1e8, "1.00 while there is no share");
+        vm.deal(address(fresh), 100e8);
+        hbarx.mint(address(fresh), 10e8);
+        assertEq(fresh.nav(), 100e8 + 13e8, "HBAR and HBARX count, no oracle is read");
+        sauce.mint(address(fresh), 1e6);
+        vm.expectRevert(IMercVault.NavUnavailable.selector);
+        fresh.nav();
     }
 
     // ---------------------------------------------------------------- helpers

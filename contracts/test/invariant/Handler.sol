@@ -240,7 +240,7 @@ contract Handler is Test {
         uint256 amount
     ) external {
         address caller = _stranger(callerSeed);
-        uint256 fn = fnSeed % 16;
+        uint256 fn = fnSeed % 23;
         if (_unauthorizedCall(caller, fn, _token(tokenSeed), amount, "strangerCall")) {
             strangerChangedState = true;
             strangerBreach = string.concat("fn ", vm.toString(fn), " by ", vm.toString(caller));
@@ -254,8 +254,8 @@ contract Handler is Test {
         uint256 tokenSeed,
         uint256 amount
     ) external {
-        uint8[9] memory guardianOnly = [6, 7, 8, 9, 11, 12, 13, 14, 15];
-        uint256 fn = guardianOnly[fnSeed % 9];
+        uint8[12] memory guardianOnly = [6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18];
+        uint256 fn = guardianOnly[fnSeed % 12];
         if (_unauthorizedCall(agent, fn, _token(tokenSeed), amount, "agentGuardianOnly")) {
             agentChangedGuardianState = true;
             strangerBreach = string.concat("agent fn ", vm.toString(fn));
@@ -272,13 +272,19 @@ contract Handler is Test {
     ) internal returns (bool changed) {
         bytes32 before = _guardedState(caller);
         bytes memory data = _callData(fn, caller, token, amount);
+        // createShareToken (17) needs the HTS fee, or it reverts before any role check could
+        // matter.
+        uint256 value = fn == 17 ? 10e8 : 0;
+        vm.deal(caller, value);
         vm.prank(caller);
-        (bool ok,) = address(vault).call(data);
+        (bool ok,) = address(vault).call{value: value}(data);
         calls[keccak256(abi.encode(label, ok))]++;
         return _guardedState(caller) != before;
     }
 
-    /// Call data for role-gated function `fn` (0 to 15).
+    /// Call data for role-gated function `fn` (0 to 22). 16 to 18 are guardian only (M6: wind-down,
+    /// share token, SAUCE oracle). 19 and 20 are agent only (M5 hedging). 21 and 22 need the agent,
+    /// the guardian or the vault (M6 books).
     function _callData(
         uint256 fn,
         address caller,
@@ -319,8 +325,27 @@ contract Handler is Test {
         if (fn == 12) return _roleCall("grantRole", vault.DEFAULT_ADMIN_ROLE(), caller);
         if (fn == 13) return _roleCall("revokeRole", vault.GUARDIAN_ROLE(), guardian);
         if (fn == 14) return _roleCall("revokeRole", vault.DEFAULT_ADMIN_ROLE(), guardian);
-        return
-            abi.encodeWithSignature("upgradeToAndCall(address,bytes)", address(new MercVault()), "");
+        if (fn == 15) {
+            return abi.encodeWithSignature(
+                "upgradeToAndCall(address,bytes)", address(new MercVault()), ""
+            );
+        }
+        if (fn == 16) return abi.encodeCall(IMercVault.windDown, ());
+        if (fn == 17) {
+            return abi.encodeCall(
+                IMercVault.createShareToken,
+                (hex"02aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899")
+            );
+        }
+        if (fn == 18) {
+            return abi.encodeCall(IMercVault.setSauceOracle, (address(sauce), address(sauce)));
+        }
+        if (fn == 19) {
+            return abi.encodeCall(IMercVault.mintAtValue, (token, bound(amount, 1, 1e6)));
+        }
+        if (fn == 20) return abi.encodeCall(IMercVault.redeem, (token, bound(amount, 1, 1e6)));
+        if (fn == 21) return abi.encodeCall(IMercVault.settle, ());
+        return abi.encodeCall(IMercVault.snapshot, ());
     }
 
     /// `grantRole` or `revokeRole` call data.
@@ -417,6 +442,12 @@ contract Handler is Test {
         }
         // stopped and windingDown (20), positionManager (22), positionNft (23)
         h = keccak256(abi.encode(h, _load(_slot(20)), _load(_slot(22)), _load(_slot(23))));
+        // M5 and M6 state: shareToken (14), day (18), dayStartNav (19), withdrawalCount (24),
+        // saucePool (27), sauceToken and settleDeadline (28), queueHead (29).
+        h = keccak256(
+            abi.encode(h, _load(_slot(14)), _load(_slot(18)), _load(_slot(19)), _load(_slot(24)))
+        );
+        h = keccak256(abi.encode(h, _load(_slot(27)), _load(_slot(28)), _load(_slot(29))));
         address[6] memory actors =
             [agent, guardian, strangers[0], strangers[1], strangers[2], caller];
         bytes32[3] memory roles = [vault.AGENT_ROLE(), vault.GUARDIAN_ROLE(), bytes32(0)];
