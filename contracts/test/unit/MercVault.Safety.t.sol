@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {MercVault} from "src/MercVault.sol";
 import {MercVaultStorage} from "src/MercVaultStorage.sol";
 import {IMercVault} from "src/interfaces/IMercVault.sol";
@@ -402,6 +403,45 @@ contract MercVaultSafetyTest is VaultTestBase {
     }
 
     // ---------------------------------------------------------------- admin and upgrades
+
+    /// Review finding (vault): a share above 100% in a bps limit is not a limit. A performance
+    /// fee above 100% makes the payout `gross - fee` underflow, so settle reverts for the queue.
+    function test_setLimits_rejectsBpsAbove100Percent() external {
+        IMercVault.Limits memory l = vault.limits();
+        l.performanceFeeBps = 10_001;
+        vm.prank(guardian);
+        vm.expectRevert(IMercVault.LimitOutOfRange.selector);
+        vault.setLimits(l);
+        l = vault.limits();
+        l.inventoryNavBps = 10_001;
+        vm.prank(guardian);
+        vm.expectRevert(IMercVault.LimitOutOfRange.selector);
+        vault.setLimits(l);
+        l = vault.limits();
+        l.dailyLossBps = 10_001;
+        vm.prank(guardian);
+        vm.expectRevert(IMercVault.LimitOutOfRange.selector);
+        vault.setLimits(l);
+        l = vault.limits();
+        l.maxPoolDiscountBps = 10_001;
+        vm.prank(guardian);
+        vm.expectRevert(IMercVault.LimitOutOfRange.selector);
+        vault.setLimits(l);
+        l = vault.limits();
+        l.performanceFeeBps = 10_000;
+        vm.prank(guardian);
+        vault.setLimits(l);
+    }
+
+    function test_initialize_rejectsBpsAbove100Percent() external {
+        IMercVault.Limits memory l = vault.limits();
+        l.dailyLossBps = 10_001;
+        address impl = address(new MercVault());
+        vm.expectRevert(IMercVault.LimitOutOfRange.selector);
+        new ERC1967Proxy(
+            impl, abi.encodeCall(MercVault.initialize, (agent, guardian, l, address(npm), lpNft))
+        );
+    }
 
     function test_setLimits_guardianOnly() external {
         IMercVault.Limits memory l = _limits();

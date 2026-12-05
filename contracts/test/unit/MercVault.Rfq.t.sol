@@ -265,7 +265,7 @@ contract MercVaultRfqTest is VaultTestBase {
     }
 
     function test_fillQuote_revertsAfterTheDailyLossLimit() external {
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle(); // the loss basis is the NAV now
         vm.deal(address(vault), HBAR_FUND - 200_000e8); // about 2.7% of NAV, limit is 2%
         IMercVault.Quote memory q = _quote();

@@ -12,7 +12,7 @@ import {MercVault} from "src/MercVault.sol";
 contract PoolingHandler is Test {
     MercVault internal immutable vault;
     IERC20 internal immutable token;
-    address internal immutable agent;
+    address internal immutable guardian;
 
     /// The holders that the fuzzer picks from.
     address[3] public actors;
@@ -27,18 +27,18 @@ contract PoolingHandler is Test {
     uint256 public floorPrice = 1e8;
     /// Set when the price fell without a loss.
     bool public priceFellWithoutLoss;
-    bool public lossHappened;
+    bool public lossHappened; // informational: set by the first loss, never read by the check
     /// Call counters.
     mapping(bytes32 action => uint256) public calls;
 
     constructor(
         MercVault vault_,
         address token_,
-        address agent_
+        address guardian_
     ) {
         vault = vault_;
         token = IERC20(token_);
-        agent = agent_;
+        guardian = guardian_;
         actors = [makeAddr("holder1"), makeAddr("holder2"), makeAddr("holder3")];
     }
 
@@ -81,11 +81,12 @@ contract PoolingHandler is Test {
         _track();
     }
 
-    /// The agent settles. Payouts are the balance gain of the holders.
+    /// The guardian settles (the agent may settle only when the scheduled run is due). Payouts
+    /// are the balance gain of the holders.
     function settle() external {
         uint256 before = _holderBalance();
         uint256 supplyBefore = token.totalSupply();
-        vm.prank(agent);
+        vm.prank(guardian);
         try vault.settle() {
             ++calls["settle.ok"];
         } catch {
@@ -116,12 +117,14 @@ contract PoolingHandler is Test {
         losses += amount;
         if (amount != 0) lossHappened = true;
         ++calls["lose"];
-        floorPrice = 0;
+        // The loss explains this fall only. The floor restarts at the price after the loss, so
+        // every later fall without a loss is still caught.
+        if (token.totalSupply() != 0) floorPrice = vault.sharePrice();
     }
 
     /// Records a price fall that no loss explains.
     function _track() internal {
-        if (lossHappened || token.totalSupply() == 0) return;
+        if (token.totalSupply() == 0) return;
         uint256 price = vault.sharePrice();
         if (price < floorPrice) priceFellWithoutLoss = true;
         else floorPrice = price;

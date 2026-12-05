@@ -29,7 +29,7 @@ contract MercVaultPoolingInvariantTest is StdInvariant, VaultTestBase {
         l.depositCap = type(uint128).max;
         vm.prank(guardian);
         vault.setLimits(l);
-        handler = new PoolingHandler(vault, token, agent);
+        handler = new PoolingHandler(vault, token, guardian);
         for (uint256 i = 0; i < 3; ++i) {
             MockHTS(HTS).setKyc(token, handler.actors(i), true);
         }
@@ -66,6 +66,18 @@ contract MercVaultPoolingInvariantTest is StdInvariant, VaultTestBase {
         this.invariant_supplyNeverReturnsToZero();
         this.invariant_priceOnlyFallsAfterALoss();
         this.invariant_holdersGainOnlyFromGifts();
+    }
+
+    /// Review finding (ops review): the price check was switched off for good by the first loss.
+    /// After a loss, a price fall that no loss explains must still be flagged.
+    function test_handlerKeepsWatchingThePriceAfterALoss() external {
+        handler.deposit(0, 10_000e8);
+        handler.lose(1000e8);
+        handler.gift(0);
+        assertFalse(handler.priceFellWithoutLoss(), "a loss explains its own fall");
+        vm.deal(address(vault), address(vault).balance - 500e8); // a silent fall
+        handler.gift(0);
+        assertTrue(handler.priceFellWithoutLoss(), "the unexplained fall is caught");
     }
 
     /// The vault balance is exactly what came in, was given, was lost and went out.
