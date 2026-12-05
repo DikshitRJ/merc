@@ -29,7 +29,7 @@ use crate::step::{Next, Step};
 const PRICE_SCALE: u128 = 100_000_000;
 
 /// An unsigned integer from a JSON number or a decimal string.
-fn as_u128(value: &Value) -> Option<u128> {
+pub(crate) fn as_u128(value: &Value) -> Option<u128> {
     match value {
         Value::Number(n) => n.as_u64().map(u128::from),
         Value::String(s) => s.parse().ok(),
@@ -38,7 +38,7 @@ fn as_u128(value: &Value) -> Option<u128> {
 }
 
 /// A named parameter from a receipt input or output.
-fn field(value: &Value, name: &'static str) -> Result<u128, GraphError> {
+pub(crate) fn field(value: &Value, name: &'static str) -> Result<u128, GraphError> {
     value
         .get(name)
         .and_then(as_u128)
@@ -110,7 +110,7 @@ where
     }
 
     /// The assumption card for the focus token: the rate holds at its current value.
-    fn new_card(&self, state: &TickState) -> Result<Card, GraphError> {
+    pub(crate) fn new_card(&self, state: &TickState) -> Result<Card, GraphError> {
         let focus = state.focus().ok_or(GraphError::State("snapshot"))?;
         let judgment = state
             .judgment

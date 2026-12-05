@@ -10,6 +10,8 @@ use merc_store::StoreError;
 use merc_tools::ToolError;
 use thiserror::Error;
 
+use crate::rfq::RfqError;
+
 /// Errors from a step or from the engine. A failed step ends the tick; the next tick starts
 /// again, never in the middle of a transaction.
 #[derive(Debug, Error)]
@@ -29,6 +31,9 @@ pub enum GraphError {
     /// A domain rule failed.
     #[error(transparent)]
     Domain(#[from] DomainError),
+    /// An RFQ request or reply was refused.
+    #[error(transparent)]
+    Rfq(#[from] RfqError),
     /// graph-flow failed (storage, missing task).
     #[error("graph-flow: {0}")]
     Flow(#[from] graph_flow::GraphError),

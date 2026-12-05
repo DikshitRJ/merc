@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select greatest(coalesce(max(nonce) + 1, 1), $1)::bigint as \"next!\" from quotes",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "next!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ca9c77727e99b7e6ab5ca7f7bdcde5423930229570e13cbc34153fa234a03d5e"
+}

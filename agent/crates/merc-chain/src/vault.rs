@@ -365,6 +365,51 @@ mod tests {
         assert_ne!(digest, quote_digest(&quote(), &other, 296).unwrap());
     }
 
+    /// The EIP-712 test vector shared with the contracts (`MercVault.Rfq.t.sol`). It is the file
+    /// `openspec/changes/m5-rfq-and-hedge/agents/eip712-quote-vector.json`. The key is a public
+    /// test key.
+    #[tokio::test]
+    async fn quote_digest_and_signature_match_the_shared_vector() {
+        let quote = QuoteArgs {
+            seller: EvmAddress::parse("0x1111111111111111111111111111111111111111").unwrap(),
+            token: EvmAddress::parse("0x00000000000000000000000000000000000cbA44").unwrap(),
+            amount: Amount::new(2_500_000_000_000),
+            price: Price::new(128_000_000),
+            bound: Price::new(129_000_000),
+            nonce: 7,
+            expiry: 1_765_000_600,
+            proof_hash: Hash32::parse(
+                "0x00000000000000000000000000000000000000000000000000000000000000aa",
+            )
+            .unwrap(),
+        };
+        let vault = EvmAddress::parse("0x00000000000000000000000000000000000cAfe5").unwrap();
+        let digest = quote_digest(&quote, &vault, 296).unwrap();
+        assert_eq!(
+            digest.to_string(),
+            "0x577a4f4e242b88f2bec1d3cbb6a60a58d47e4dc6780482372c62db344db741ee"
+        );
+
+        let signer = LocalQuoteSigner::from_hex(
+            "0x0000000000000000000000000000000000000000000000000000000000000001",
+        )
+        .unwrap();
+        assert_eq!(
+            signer.address(),
+            "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf"
+        );
+        let signature = signer.sign_quote(&quote, &vault, 296).await.unwrap();
+        let hex = signature.iter().fold(String::new(), |mut s, b| {
+            use std::fmt::Write as _;
+            let _ = write!(s, "{b:02x}");
+            s
+        });
+        assert_eq!(
+            hex,
+            "4fe7208a24e16e7ac1654bf989b8384e1cfafb911ddfe35912cdf22118f4d244445ce8ef88e236cffec9920c5a4da7b4489bad157c7a50b10115eb7406ecc2451c"
+        );
+    }
+
     #[test]
     fn limits_convert_and_reject_out_of_range() {
         let mut l = IMercVault::Limits {

@@ -7,11 +7,14 @@
 //! before it sends a transaction. This is the only crate that enables the `locked` feature of
 //! `merc-tools`, and only `execute.rs` builds `LockedTools`.
 //!
-//! The RFQ graph arrives with M5. See `docs/CODEBASE.md` and `agent/crates/merc-graph/AGENTS.md`.
+//! The RFQ graph has ten steps: Observe, Investigate, Judge, Gate, Bound, Negotiate, Prove, Guard,
+//! Execute and Learn. Negotiate waits for the seller. Guard and Execute of both graphs take the
+//! same Postgres inventory lock. See `docs/CODEBASE.md` and `agent/crates/merc-graph/AGENTS.md`.
 //!
 //! Imports: `graph-flow`, `merc-tools`, `merc-chain`, `merc-store`, `merc-models`, `merc-domain`.
 //! Exports: [`Engine`], [`TickReport`], [`Env`], [`Chain`], [`GraphConfig`], [`Target`],
-//! [`Topics`], [`OffchainLimits`], [`Step`], [`TickState`], [`GraphError`].
+//! [`Topics`], [`OffchainLimits`], [`RfqConfig`], [`Step`], [`TickState`], [`GraphError`], and the
+//! RFQ desk: [`Desk`], [`DeskStatus`], [`RfqRequest`], [`RfqError`].
 
 mod budget;
 mod config;
@@ -22,13 +25,17 @@ mod execute;
 mod guard;
 mod observe;
 mod plan;
+mod rfq;
+mod rfq_engine;
+mod rfq_steps;
 mod state;
 mod step;
 mod think;
 
-pub use config::{GraphConfig, OffchainLimits, Target, Topics};
+pub use config::{GraphConfig, OffchainLimits, RfqConfig, Target, Topics};
 pub use engine::{Engine, TickReport};
 pub use env::{Chain, Env};
 pub use error::GraphError;
+pub use rfq::{Desk, DeskStatus, MAX_MESSAGE_CHARS, RfqError, RfqRequest};
 pub use state::{GateResult, GuardResult, ProveState, TickState};
 pub use step::Step;

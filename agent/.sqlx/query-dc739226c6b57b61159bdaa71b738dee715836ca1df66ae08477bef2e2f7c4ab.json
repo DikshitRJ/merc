@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select coalesce(sum(amount), 0)::text as \"total!\" from rfqs\n               where lower(counterparty) = lower($1) and token = $2\n                 and status <> 'declined' and created_at > $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "total!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "dc739226c6b57b61159bdaa71b738dee715836ca1df66ae08477bef2e2f7c4ab"
+}

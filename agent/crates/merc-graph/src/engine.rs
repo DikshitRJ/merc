@@ -6,7 +6,8 @@
 //! Imports: `graph-flow` (graph, runner, Postgres session storage), [`crate::env`].
 //! Exports: [`Engine`], [`TickReport`].
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use graph_flow::{
@@ -96,11 +97,15 @@ where
     }
 }
 
-/// Runs tick sessions of the step graph.
+/// Runs tick sessions of the step graph, and RFQ sessions of the RFQ graph.
 pub struct Engine<C, L, D, E> {
-    env: Arc<Env<C, L, D, E>>,
-    storage: Arc<PostgresSessionStorage>,
+    pub(crate) env: Arc<Env<C, L, D, E>>,
+    pub(crate) storage: Arc<PostgresSessionStorage>,
     runner: FlowRunner,
+    /// Runs the `rfq` graph over the same session storage.
+    pub(crate) rfq_runner: FlowRunner,
+    /// One turn lock for each RFQ, so replies to the same RFQ run one after the other.
+    pub(crate) rfq_gates: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl<C, L, D, E> std::fmt::Debug for Engine<C, L, D, E> {
@@ -134,10 +139,14 @@ where
         }
         let graph = Arc::new(builder.build()?);
         let runner = FlowRunner::new(graph, storage.clone());
+        let rfq_graph = Arc::new(crate::rfq_engine::build_graph(&env)?);
+        let rfq_runner = FlowRunner::new(rfq_graph, storage.clone());
         Ok(Self {
             env,
             storage,
             runner,
+            rfq_runner,
+            rfq_gates: Mutex::new(HashMap::new()),
         })
     }
 

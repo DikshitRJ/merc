@@ -31,7 +31,7 @@ rig-core = "0.47.2"
 rig-rmcp = "0.47.2"
 graph-flow = "0.8.1"
 async-trait = "0.1"
-rmcp = "3.12.1"
+rmcp = { version = "3.12.1", features = ["server", "macros", "transport-streamable-http-server"] }
 
 # Chain
 alloy = { version = "2.7.0", features = ["full", "eip712"] }

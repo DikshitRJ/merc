@@ -20,7 +20,7 @@ use merc_domain::{
     ActionCall, ActionStatus, Amount, Bps, Card, ExecutedAction, Fill, FillSource, Hash32,
     HcsEnvelope, HcsMessage, HcsTopic, HistoryKind, HistoryOutcome, HistoryQuery, HistorySort,
     Judgment, Label, Lesson, Markout, Observation, Plan, Pnl, PoolState, Price, Prob, Receipt,
-    ReceiptId, Side, TickKind, TickOutcome, Token, TokenKeys,
+    ReceiptId, RfqStatus, Side, TickKind, TickOutcome, Token, TokenKeys,
 };
 use merc_store::{
     EMBEDDING_DIM, FEED_PAGE_CHARS, NewFeedItem, NewPlan, NewQuote, NewRfq, ProofStatus, Store,
@@ -484,4 +484,140 @@ async fn feeds_page_and_hcs_mirror(pool: PgPool) {
         store.hcs_messages(HcsTopic::Decisions, 10).await.unwrap(),
         vec![msg]
     );
+}
+
+/// An RFQ is read back with its transcript, the open RFQ of a seller is found, and the daily
+/// size of a seller adds up.
+#[sqlx::test(migrations = "../../migrations")]
+async fn rfq_rows_open_sessions_and_daily_size(pool: PgPool) {
+    let store = Store::from_pool(pool);
+    let seller = "0x00000000000000000000000000000000000a11ce";
+    let tick = store.start_tick(TickKind::Rfq).await.unwrap();
+    let id = store
+        .insert_rfq(&NewRfq {
+            tick_id: Some(tick),
+            counterparty: seller.into(),
+            token: Token::Hbarx,
+            amount: Amount::new(2_500_000_000_000),
+        })
+        .await
+        .unwrap();
+    store
+        .append_rfq_message(id, &serde_json::json!({"from": "seller", "text": "hello"}))
+        .await
+        .unwrap();
+    let row = store.rfq(id).await.unwrap();
+    assert_eq!(row.tick_id, Some(tick));
+    assert_eq!(row.token, Token::Hbarx);
+    assert_eq!(row.amount, Amount::new(2_500_000_000_000));
+    // A new RFQ is stored as "open". It reads as an offer, the first state a seller sees.
+    assert_eq!(row.status, RfqStatus::Offer);
+    assert_eq!(row.transcript.as_array().unwrap().len(), 1);
+    assert!(matches!(
+        store.rfq(Uuid::now_v7()).await,
+        Err(StoreError::NotFound("rfq"))
+    ));
+
+    let recent = Utc::now() - Duration::minutes(10);
+    assert_eq!(store.open_rfq_of(seller, recent).await.unwrap(), Some(id));
+    assert_eq!(
+        store
+            .open_rfq_of(seller, Utc::now() + Duration::minutes(1))
+            .await
+            .unwrap(),
+        None,
+        "an old RFQ no longer blocks the seller"
+    );
+    assert_eq!(store.open_rfq_of("0xother", recent).await.unwrap(), None);
+    store.set_rfq_status(id, RfqStatus::Declined).await.unwrap();
+    assert_eq!(store.open_rfq_of(seller, recent).await.unwrap(), None);
+
+    let again = store
+        .insert_rfq(&NewRfq {
+            tick_id: None,
+            counterparty: seller.into(),
+            token: Token::Hbarx,
+            amount: Amount::new(100),
+        })
+        .await
+        .unwrap();
+    store.set_rfq_status(again, RfqStatus::Quote).await.unwrap();
+    // A declined RFQ does not count against the daily size.
+    assert_eq!(
+        store
+            .rfq_size_since(seller, Token::Hbarx, recent)
+            .await
+            .unwrap(),
+        Amount::new(100)
+    );
+    assert_eq!(
+        store
+            .rfq_size_since(seller, Token::Xsauce, recent)
+            .await
+            .unwrap(),
+        Amount::ZERO
+    );
+}
+
+/// Quote nonces never repeat and never go below the floor. A stored quote is read back.
+#[sqlx::test(migrations = "../../migrations")]
+async fn quote_nonces_grow_and_quotes_are_read_back(pool: PgPool) {
+    let store = Store::from_pool(pool);
+    assert_eq!(store.next_quote_nonce(0).await.unwrap(), 1);
+    assert_eq!(store.next_quote_nonce(500).await.unwrap(), 500);
+    let rfq = store
+        .insert_rfq(&NewRfq {
+            tick_id: None,
+            counterparty: "0xa".into(),
+            token: Token::Hbarx,
+            amount: Amount::new(10),
+        })
+        .await
+        .unwrap();
+    assert_eq!(store.quote_for_rfq(rfq).await.unwrap(), None);
+    let quote = NewQuote {
+        rfq_id: rfq,
+        price: Price::new(128_000_000),
+        bound: Price::new(129_000_000),
+        nonce: 500,
+        expiry: t0(),
+        signature: vec![7; 65],
+        proof_hash: Hash32([9; 32]),
+    };
+    store.insert_quote(&quote).await.unwrap();
+    assert_eq!(store.next_quote_nonce(0).await.unwrap(), 501);
+    assert_eq!(store.next_quote_nonce(900).await.unwrap(), 900);
+    let row = store.quote_for_rfq(rfq).await.unwrap().unwrap();
+    assert_eq!(row.price, quote.price);
+    assert_eq!(row.bound, quote.bound);
+    assert_eq!(row.nonce, 500);
+    assert_eq!(row.expiry, t0());
+    assert_eq!(row.signature, vec![7; 65]);
+    assert_eq!(row.proof_hash, Hash32([9; 32]));
+}
+
+/// The inventory lock is one lock for every handle: a second taker waits for the first.
+#[sqlx::test(migrations = "../../migrations")]
+async fn inventory_lock_is_exclusive(pool: PgPool) {
+    let store = Store::from_pool(pool.clone());
+    let first = store.lock_inventory().await.unwrap();
+
+    // The same handle waits in process, another handle on the same database waits in Postgres.
+    let same = store.clone();
+    let other = Store::from_pool(pool);
+    let waiters = [
+        tokio::spawn(async move { same.lock_inventory().await.unwrap().release().await }),
+        tokio::spawn(async move { other.lock_inventory().await.unwrap().release().await }),
+    ];
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(waiters.iter().all(|w| !w.is_finished()));
+
+    first.release().await.unwrap();
+    for waiter in waiters {
+        tokio::time::timeout(std::time::Duration::from_secs(5), waiter)
+            .await
+            .expect("the lock is free again")
+            .unwrap()
+            .unwrap();
+    }
 }

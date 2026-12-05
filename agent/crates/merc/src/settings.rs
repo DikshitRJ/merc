@@ -62,6 +62,10 @@ pub struct Settings {
     pub heartbeat_secs: u64,
     /// Live chain settings. `None` when only `--demo` runs.
     pub live: Option<LiveSettings>,
+    /// Address the RFQ desk (MCP and A2A) listens on.
+    pub api_bind: String,
+    /// Public URL and allowed hosts of the desk.
+    pub api: merc_api::ApiConfig,
 }
 
 /// Reads variables and remembers the names that are missing or wrong.
@@ -212,6 +216,16 @@ impl Settings {
         let lean_timeout_secs = r.num("LEAN_TIMEOUT_SECS", 10_u64);
         let tick_secs = r.num("TICK_SECS", 45_u64);
         let heartbeat_secs = r.num("HEARTBEAT_SECS", 300_u64);
+        let api_bind = r.opt("API_BIND", "0.0.0.0:8080");
+        let api = merc_api::ApiConfig {
+            public_url: r.opt("API_PUBLIC_URL", "http://localhost:8080"),
+            allowed_hosts: r
+                .opt("API_ALLOWED_HOSTS", "localhost,127.0.0.1")
+                .split(',')
+                .map(|h| h.trim().to_owned())
+                .filter(|h| !h.is_empty())
+                .collect(),
+        };
 
         let (graph, live) = if demo {
             (crate::demo::graph_config(), None)
@@ -251,6 +265,10 @@ impl Settings {
             let inventory_nav_bps = r.num("LIMIT_INVENTORY_NAV_BPS", 3000);
             let daily_loss_bps = r.num("LIMIT_DAILY_LOSS_BPS", 200);
             let above: u128 = r.num("LIMIT_GUARDIAN_ABOVE_HBAR", 50_000);
+            let rfq_max_rounds = r.num("RFQ_MAX_ROUNDS", 4);
+            let rfq_quote_ttl_secs = r.num("RFQ_QUOTE_TTL_SECS", 60);
+            let rfq_session_ttl_secs = r.num("RFQ_SESSION_TTL_SECS", 600);
+            let rfq_daily_cap: u128 = r.num("RFQ_DAILY_CAP_TOKENS", 500_000);
             if !r.problems.is_empty() {
                 bail!("bad configuration:\n  {}", r.problems.join("\n  "));
             }
@@ -279,6 +297,10 @@ impl Settings {
             graph.limits.inventory_nav_bps = inventory_nav_bps;
             graph.limits.daily_loss_bps = daily_loss_bps;
             graph.limits.guardian_above = Amount::new(above.saturating_mul(E8));
+            graph.rfq.max_rounds = rfq_max_rounds;
+            graph.rfq.quote_ttl_secs = rfq_quote_ttl_secs;
+            graph.rfq.session_ttl_secs = rfq_session_ttl_secs;
+            graph.rfq.daily_cap = Amount::new(rfq_daily_cap.saturating_mul(E8));
             (graph, Some(live))
         };
 
@@ -297,6 +319,8 @@ impl Settings {
             tick_secs,
             heartbeat_secs,
             live,
+            api_bind,
+            api,
         })
     }
 }
