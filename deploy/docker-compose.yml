@@ -1,8 +1,11 @@
 # Local Merc stack. Everything runs here except the models (Cloudflare AI Gateway)
 # and the chains (Hedera, Base, Sepolia).
-# Networks: only the agent is reachable, and only on API_PUBLISH (127.0.0.1:8080 by default).
-# Postgres (db) and lean-checker (lean) sit on internal networks: no published port, no internet.
-# The agent alone joins egress to reach Hedera, the models and Base.
+# Networks: this file publishes no port. Clients reach the agent through the Cloudflare Tunnel
+# (profile tunnel, TLS at Cloudflare) or, locally, through deploy/docker-compose.local.yml.
+# Postgres (db) and lean-checker (lean) sit on internal networks: no port, no internet.
+# The agent joins egress to reach Hedera, the models and Base. Only the tunnel shares edge with it.
+#   tunnel: docker compose -f deploy/docker-compose.yml --profile tunnel --env-file deploy/.env up -d
+#   local:  docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml --env-file deploy/.env up -d
 #   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 name: merc
 
@@ -98,11 +101,8 @@ services:
       # Prompts, skills and feeds are edited on the host and re-read at runtime.
       - ../prompts:/app/prompts:ro
       - ../config:/app/config:ro
-    networks: [egress, db, lean]
-    # MCP, A2A, read API and UCP. Localhost by default: put a TLS proxy or tunnel in front.
-    # API_PUBLISH=0.0.0.0:8080 opens it on every interface (plain HTTP).
-    ports:
-      - "${API_PUBLISH:-127.0.0.1:8080}:8080"
+    # MCP, A2A, read API and UCP on 8080, reached through the tunnel (edge). No host port here.
+    networks: [egress, db, lean, edge]
     depends_on:
       postgres:
         condition: service_healthy
@@ -110,8 +110,39 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  tunnel:
+    # Cloudflare Tunnel: an outbound-only connection to Cloudflare, which ends TLS on your hostname
+    # and forwards to http://agent:8080. The host publishes no port. Start it with --profile tunnel.
+    # Bump the tag and the digest together.
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    profiles: [tunnel]
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:20241", "run"]
+    # TUNNEL_TOKEN comes from its own file, so the agent container never sees it.
+    env_file:
+      - path: ${MERC_TUNNEL_ENV_FILE:-.env.tunnel}
+        required: false
+    networks: [edge]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    depends_on:
+      agent:
+        condition: service_healthy
+    restart: unless-stopped
+
 networks:
   egress: {}          # the agent's way out: Hedera, models, Base, Sepolia.
+  edge: {}            # the tunnel and the agent only; the tunnel's way out to Cloudflare.
   db:
     internal: true    # postgres and the agent only; no internet, no host port.
   lean:

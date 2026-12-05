@@ -20,6 +20,9 @@
 # Environment: MERC_BIN overrides the merc command (default: merc on PATH, else cargo run).
 # The settings file that passes the checks below is also the file the agent container loads:
 # the script exports MERC_ENV_FILE and docker-compose.yml reads it.
+# run starts the Cloudflare Tunnel (profile tunnel, no host port) when the tunnel token file
+# exists: MERC_TUNNEL_ENV_FILE, default deploy/.env.tunnel with TUNNEL_TOKEN=... Without it,
+# run publishes the API on API_PUBLISH (127.0.0.1:8080) through deploy/docker-compose.local.yml.
 #
 # Imports:
 # - none
@@ -212,7 +215,13 @@ case "$cmd" in
       exit 0
     fi
     merc check-config --offline
-    compose=(docker compose -f "$root/deploy/docker-compose.yml" --env-file "$env_file" up -d --build)
+    tunnel_env="${MERC_TUNNEL_ENV_FILE:-$root/deploy/.env.tunnel}"
+    if [[ -f "$tunnel_env" ]]; then
+      export MERC_TUNNEL_ENV_FILE="$tunnel_env"
+      compose=(docker compose -f "$root/deploy/docker-compose.yml" --profile tunnel --env-file "$env_file" up -d --build)
+    else
+      compose=(docker compose -f "$root/deploy/docker-compose.yml" -f "$root/deploy/docker-compose.local.yml" --env-file "$env_file" up -d --build)
+    fi
     if ((execute)); then
       echo "executing: ${compose[*]}"
       "${compose[@]}"
