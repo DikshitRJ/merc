@@ -4,7 +4,7 @@
 //! `crate::front`, `crate::identity_cmd`.
 //! Exports: [`Action`], [`run`].
 //! Functions: [`run`], `run_real`, `make_front`, `sync_budget`, `budget_day_loop`, `drive`,
-//! `serve_desk`, `tick_loop`, `heartbeat_loop`.
+//! `build_app`, `serve_desk`, `stop_on_signal`, `tick_loop`, `heartbeat_loop`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,6 +18,7 @@ use merc_models::fake::FakeEmbedder;
 use merc_models::{BudgetTracker, DecisionModel, Embedder, Llm};
 use merc_store::Store;
 use merc_tools::{LeanClient, Scopes};
+use tokio::sync::watch;
 
 use crate::front::{self, AnyDeposits, AnyEmbedder, Front};
 use crate::identity_cmd::{self, IdentityAction};
@@ -228,9 +229,11 @@ async fn budget_day_loop(store: Store, budget: Arc<BudgetTracker>) {
         tokio::time::sleep(Duration::from_secs(60)).await;
         let today = Utc::now().date_naive();
         if today != day {
-            day = today;
-            if let Err(error) = sync_budget(&store, &budget).await {
-                tracing::error!(%error, "budget day reset failed");
+            // Move on to the new day only after the sync worked, so a failed sync is retried
+            // at the next check.
+            match sync_budget(&store, &budget).await {
+                Ok(()) => day = today,
+                Err(error) => tracing::error!(%error, "budget day reset failed: will retry"),
             }
         }
     }
@@ -266,12 +269,18 @@ where
     E: Embedder + 'static,
 {
     match action {
-        Action::Tick { once } => tick_loop(engine, settings.tick_secs, once).await,
+        Action::Tick { once } => {
+            tick_loop(engine, settings.tick_secs, once, stop_on_signal()).await
+        }
         Action::Run => {
+            // Build the public server first: a bad pay-to address or URL must stop the process
+            // before a tick starts.
+            let app = build_app(engine.clone(), settings, front)?;
+            let stop = stop_on_signal();
             tokio::try_join!(
-                tick_loop(engine, settings.tick_secs, false),
-                heartbeat_loop(engine, settings.heartbeat_secs),
-                serve_desk(engine.clone(), settings, front)
+                tick_loop(engine, settings.tick_secs, false, stop.clone()),
+                heartbeat_loop(engine, settings.heartbeat_secs, stop.clone()),
+                serve_desk(app, settings, stop)
             )?;
             Ok(())
         }
@@ -284,13 +293,54 @@ where
     }
 }
 
-/// Serves the public API until the process ends: the RFQ desk (MCP at `/mcp`, A2A at `/a2a`), the
-/// x402 read API at `/v1/*`, the UCP checkout, the agent card and the registration file.
-async fn serve_desk<C, L, D, E>(
+/// Returns a receiver that turns `true` when the process gets SIGINT or SIGTERM.
+///
+/// The loops finish the work in hand and then stop, and the server drains its requests.
+fn stop_on_signal() -> watch::Receiver<bool> {
+    let (tx, rx) = watch::channel(false);
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        tracing::info!("shutdown signal received: finishing the work in hand");
+        let _ = tx.send(true);
+    });
+    rx
+}
+
+/// Waits for SIGINT (Ctrl-C) or, on unix, SIGTERM.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+/// Sleeps `secs` or until `stop` turns true. Returns true when the process must stop.
+async fn pause(secs: u64, stop: &mut watch::Receiver<bool>) -> bool {
+    tokio::select! {
+        () = tokio::time::sleep(Duration::from_secs(secs)) => *stop.borrow(),
+        _ = stop.changed() => true,
+    }
+}
+
+/// Builds the public router: the RFQ desk (MCP at `/mcp`, A2A at `/a2a`), the x402 read API at
+/// `/v1/*`, the UCP checkout, the agent card and the registration file.
+///
+/// # Errors
+/// Returns an error when the server settings are missing or bad (pay-to address, facilitator URL,
+/// public URL).
+fn build_app<C, L, D, E>(
     engine: Arc<Engine<C, L, D, E>>,
     settings: &Settings,
     front: Option<Front>,
-) -> Result<()>
+) -> Result<axum::Router>
 where
     C: Chain,
     L: Llm + 'static,
@@ -304,21 +354,36 @@ where
         deposits: front.deposits,
         registration: front.registration,
     };
-    let app = merc_api::app(services, &settings.api, &front.pay).context(
-        "cannot build the public server (check READ_API_PAY_TO and X402_FACILITATOR_URL)",
-    )?;
+    merc_api::app(services, &settings.api, &front.pay)
+        .context("cannot build the public server (check READ_API_PAY_TO and X402_FACILITATOR_URL)")
+}
+
+/// Serves `app` until `stop` turns true, then lets the running requests finish.
+async fn serve_desk(
+    app: axum::Router,
+    settings: &Settings,
+    mut stop: watch::Receiver<bool>,
+) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(&settings.api_bind)
         .await
         .with_context(|| format!("cannot listen on {}", settings.api_bind))?;
     tracing::info!(bind = %settings.api_bind, "RFQ desk is listening");
     axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            let _ = stop.wait_for(|stopped| *stopped).await;
+        })
         .await
         .context("the RFQ desk stopped")
 }
 
 /// Runs a tick now and then every `secs`. A failed tick is logged and the loop goes on, except
-/// with `once`, where the error is the exit status.
-async fn tick_loop<C, L, D, E>(engine: &Engine<C, L, D, E>, secs: u64, once: bool) -> Result<()>
+/// with `once`, where the error is the exit status. A stop signal ends the loop between ticks.
+async fn tick_loop<C, L, D, E>(
+    engine: &Engine<C, L, D, E>,
+    secs: u64,
+    once: bool,
+    mut stop: watch::Receiver<bool>,
+) -> Result<()>
 where
     C: Chain,
     L: Llm + 'static,
@@ -335,15 +400,18 @@ where
             Err(error) if once => return Err(error.into()),
             Err(error) => tracing::error!(%error, "tick failed"),
         }
-        if once {
+        if once || pause(secs, &mut stop).await {
             return Ok(());
         }
-        tokio::time::sleep(Duration::from_secs(secs)).await;
     }
 }
 
 /// Sends a heartbeat every `secs`. A failure is logged: the dead man's switch is the backstop.
-async fn heartbeat_loop<C, L, D, E>(engine: &Engine<C, L, D, E>, secs: u64) -> Result<()>
+async fn heartbeat_loop<C, L, D, E>(
+    engine: &Engine<C, L, D, E>,
+    secs: u64,
+    mut stop: watch::Receiver<bool>,
+) -> Result<()>
 where
     C: Chain,
     L: Llm + 'static,
@@ -355,6 +423,8 @@ where
             Ok(tx) => tracing::info!(tx = %tx.tx_id, "heartbeat sent"),
             Err(error) => tracing::error!(%error, "heartbeat failed"),
         }
-        tokio::time::sleep(Duration::from_secs(secs)).await;
+        if pause(secs, &mut stop).await {
+            return Ok(());
+        }
     }
 }
