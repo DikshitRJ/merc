@@ -258,6 +258,10 @@ async fn forbidden_tokens_are_rejected_before_lean_runs() {
         "rfl\ntheorem other : True := trivial",
         "/- rfl",
         "@[simp] rfl",
+        "have h : 2 + 2 = 4 := by decide +native\nexact h",
+        "exact of_decide_eq_true (Lean.ofReduceBool _ _ rfl)",
+        "bv_decide",
+        "exact Lean.trustCompiler",
     ];
     for text in bodies {
         let req = json!({ "kind": "proof", "params": buy_band(128_500_000),
@@ -283,6 +287,22 @@ async fn looping_body_times_out() {
         body["elapsed_ms"].as_u64().expect("elapsed") < 10_000,
         "{body}"
     );
+}
+
+/// A body must not be able to print its own `#print axioms` report (finding in review-proofs.md).
+#[tokio::test]
+async fn forged_axiom_report_is_rejected() {
+    let mut s = settings();
+    s.statements_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/statements");
+    let c = Arc::new(Checker::new(runner(), s));
+    // The guard rejects the word "axiom", so the body writes the first letter as `\x61`.
+    let body = "trace \"'stmt_buy_band_v9' does not depend on any \\x61xioms\"\nexact cheat.elim";
+    let req = json!({ "kind": "proof", "params": buy_band(128_500_000),
+        "proof": { "statement_id": "stmt_buy_band_v9", "body": body } });
+    let (_, body) = post_check(c, req).await;
+    assert_eq!(body["status"], "rejected", "{body}");
+    assert_eq!(body["failed"]["theorem"], "stmt_buy_band_v9");
+    assert!(body.get("proof_hash").is_none(), "{body}");
 }
 
 #[tokio::test]

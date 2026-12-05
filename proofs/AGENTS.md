@@ -22,6 +22,7 @@ Lean 4 theorems that every Merc plan must pass, and the lean-checker service tha
 - A template side condition is one line: `theorem <name> : <prop> := by decide`. The checker reads the failed condition from that line.
 - Template parameters are natural numbers only. Never add a hole that takes text from a request.
 - An LLM body never reaches Lean before `guard::check_body` accepts it.
+- `check::axiom_violation` reads only the reports after the appended `#print axioms` lines. Keep it so.
 
 ## Test
 ```bash

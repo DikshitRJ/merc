@@ -217,6 +217,8 @@ impl Checker {
 
         let decls = theorems(&source);
         let names: Vec<String> = decls.iter().map(|(_, n)| n.clone()).collect();
+        // Line of the first appended `#print axioms`. Only reports from here on count.
+        let first_print_line = source.lines().count() + 1;
         for name in &names {
             source.push_str(&format!("#print axioms {name}\n"));
         }
@@ -249,7 +251,7 @@ impl Checker {
             let (status, failed) = classify_error(error, &source, &decls, &values);
             return Ok(self.response(status, names, Some(failed), None, start));
         }
-        if let Some(failed) = axiom_violation(&messages, &names) {
+        if let Some(failed) = axiom_violation(&messages, &names, first_print_line) {
             return Ok(self.response(Status::Rejected, names, Some(failed), None, start));
         }
         let hash = self.proof_hash(&source);
@@ -358,13 +360,22 @@ fn classify_error(
 }
 
 /// Finds a theorem with a non-standard axiom, or without an axiom report.
-fn axiom_violation(messages: &[Message], names: &[String]) -> Option<Failed> {
+///
+/// Only information messages at or after `first_print_line` count. Lean prints the real
+/// reports there. A proof body can print text of the same shape (`trace "..."`) but only
+/// above that line, so it cannot stand in for a report.
+fn axiom_violation(
+    messages: &[Message],
+    names: &[String],
+    first_print_line: usize,
+) -> Option<Failed> {
     for name in names {
         let quoted = format!("'{name}' ");
-        let Some(report) = messages
-            .iter()
-            .find(|m| m.severity == "information" && m.data.starts_with(&quoted))
-        else {
+        let Some(report) = messages.iter().find(|m| {
+            m.severity == "information"
+                && m.pos.line >= first_print_line
+                && m.data.starts_with(&quoted)
+        }) else {
             return Some(Failed {
                 theorem: Some(name.clone()),
                 detail: format!("no axiom report for {name}"),
@@ -428,18 +439,33 @@ mod tests {
             info("'a' depends on axioms: [propext, Quot.sound]"),
             info("'b' does not depend on any axioms"),
         ];
-        assert!(axiom_violation(&ok, &names).is_none());
+        assert!(axiom_violation(&ok, &names, 0).is_none());
         let bad = [
             info("'a' depends on axioms: [propext, cheat]"),
             info("'b' does not depend on any axioms"),
         ];
-        let failed = axiom_violation(&bad, &names).expect("rejected");
+        let failed = axiom_violation(&bad, &names, 0).expect("rejected");
         assert_eq!(failed.theorem.as_deref(), Some("a"));
         assert!(failed.detail.contains("cheat"));
         assert!(
-            axiom_violation(&ok[..1], &names).is_some(),
+            axiom_violation(&ok[..1], &names, 0).is_some(),
             "missing report must reject"
         );
+    }
+
+    #[test]
+    fn a_report_printed_above_the_axiom_lines_is_ignored() {
+        let at = |line: usize, data: &str| Message {
+            pos: crate::lean::Pos { line, column: 0 },
+            ..info(data)
+        };
+        let names = vec!["a".to_string()];
+        let forged = at(7, "'a' does not depend on any axioms");
+        let real = at(20, "'a' depends on axioms: [propext, cheat]");
+        let failed = axiom_violation(&[forged.clone(), real], &names, 20).expect("rejected");
+        assert!(failed.detail.contains("cheat"));
+        let missing = axiom_violation(&[forged], &names, 20).expect("no real report");
+        assert!(missing.detail.contains("no axiom report"));
     }
 
     #[test]

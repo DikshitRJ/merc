@@ -19,6 +19,8 @@
 - Template parameters are natural numbers only. `card_id` is limited to `[A-Za-z0-9-_.:]`.
 - A proof body must pass a deny list before Lean runs: the PROOFS.md §5 tokens, every `#` command, `run_` tactics, `IO`, attributes, block comments and declaration keywords (`theorem`, `def`, `instance`, `inductive`, `structure`, `class` and others).
 - Every theorem in the file gets `#print axioms`. A missing report or a non-standard axiom gives `rejected`.
+- Only reports at or after the appended `#print axioms` lines count. A body can print text of the same shape, for example with `trace`, but only above those lines.
+- The deny list also names the other ways to reach the compiler: `decide +native`, `bv_decide`, `Lean.ofReduceBool` and `Lean.trustCompiler`.
 
 ## Consequences
 
