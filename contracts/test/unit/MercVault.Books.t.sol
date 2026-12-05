@@ -373,7 +373,11 @@ contract MercVaultBooksTest is VaultTestBase {
         assertEq(logs.length, 1);
         (uint256 hbar, uint256 hbarxHeld, uint256 pending,,, uint256 positions) =
             abi.decode(logs[0].data, (uint256, uint256, uint256, uint256, uint256, uint256));
-        assertEq(hbar, 10_000e8, "native HBAR; the WHBAR went into the band");
+        assertEq(
+            hbar,
+            10_000e8 - npm.feesPaid(),
+            "native HBAR less the mint fee; the WHBAR went into the band"
+        );
         assertEq(hbarxHeld, 600e8);
         assertEq(pending, 520e8, "400 HBARX at R 1.30");
         assertApproxEqAbs(positions, 10_000e8, 1e6, "the buy band");

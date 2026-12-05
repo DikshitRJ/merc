@@ -135,7 +135,8 @@ cargo test -p merc --test testnet_tick -- --ignored   # testnet, needs deploy/.e
 
 What the fork tests prove. They read Hashio mainnet. A Foundry fork cannot run 0x16b, so system contract answers come from `eth_call` through the relay:
 - Read and simulated through `eth_call`: the real Stader rate, a stake from a contract, the HBARX/WHBAR pool identity (tokens, fee, spacing), tick math against the live pool, the position NFT association, and `scheduleCall`.
-- Selector checks only: Stader `unStake` and `withdraw`, position `mint`, `collect` and `burn`, and Infinity Pool `enter` and `leave`. They show that the selector exists, not what the call does.
+- The SaucerSwap `mint` (issues 75 and 77): `SaucerBand.fork.t.sol` runs `multicall([mint, refundETH])` as an `eth_call`. It proves that the manager refuses a mint with no fee, and one at the rounded down fee, with `MF`, and accepts one tinybar more and the adapter's quote (with margin). It proves that a WHBAR-only band below the live price passes the fee check, the pool mint and the payment. It cannot prove the returned liquidity: the relay simulates with the mirror node, which cannot see an NFT that the same call minted, so every full mint ends with `INVALID_NFT_ID` at the move of the new LP NFT. A contract caller sees that as an empty revert (the "no reason" of PR 76); an account caller sees the name. A replay of two real mainnet mints (`0xf9410eb0…`, `0xd46d0979…`) ends the same way, so it is the simulator and not the vault. A full mint is proven only on testnet or mainnet.
+- Selector checks only: Stader `unStake` and `withdraw`, position `collect` and `burn`, and Infinity Pool `enter` and `leave`. They show that the selector exists, not what the call does.
 
 Invariants (`test/invariant/MercVault.invariant.t.sol`, driven by `Handler.sol`):
 
@@ -144,7 +145,7 @@ Invariants (`test/invariant/MercVault.invariant.t.sol`, driven by `Handler.sol`)
 | No caller without `AGENT_ROLE` or `GUARDIAN_ROLE` changes bands, limits or roles | `invariant_strangersChangeNothing`, `invariant_agentCannotDoGuardianWork`, `invariant_rolesStayPut`, `invariant_limitsOnlyFromGuardian` | M3 |
 | A buy band upper edge plus `minMargin` is never above the recorded rate | `invariant_buyBandBelowRecordedRate` | M3 |
 | A sell band lower edge is never at or below the rate | `invariant_sellBandAboveRecordedRate` | M3 |
-| No call path sends value to an address other than the vault, a seller under a valid quote, a protocol adapter target, or a withdrawing holder | Partial: `invariant_valueStaysInVaultOrPositions` proves that the vault plus its positions keep the same token totals and the same native HBAR balance. In the pooling handler, `invariant_noHbarAppearsOrVanishes` proves that native HBAR moves only through deposits, payouts, gifts and losses | M6 |
+| No call path sends value to an address other than the vault, a seller under a valid quote, a protocol adapter target, or a withdrawing holder | Partial: `invariant_valueStaysInVaultOrPositions` proves that the vault plus its positions keep the same token totals, and that the native HBAR balance falls only by the mint fees (`npm.feesPaid()`). In the pooling handler, `invariant_noHbarAppearsOrVanishes` proves that native HBAR moves only through deposits, payouts, gifts and losses | M6 |
 | A nonce is filled at most once | Unit: `test_fillQuote_secondFillRevertsWithNonceUsed` in `MercVault.Rfq.t.sol` (the invariant handler does not fill quotes yet) | M5 |
 | Inventory never exceeds `inventoryNavBps` of NAV after any call | Unit: `test_fillQuote_revertsWhenInventoryWouldPassTheNavShare` in `MercVault.Rfq.t.sol`, `test_watchdog_inventoryBit` in `MercVault.Books.t.sol`. The watchdog pulls the buy side when bit 6 trips. `setBands` does not check it | M6 |
 | mHBAR supply × share price ≈ NAV (within rounding, always rounded against the depositor) | `invariant_sharesNeverClaimMoreThanNav`, `invariant_priceOnlyFallsAfterALoss`, `invariant_holdersGainOnlyFromGifts`, `invariant_lockedSharesAreHeldByTheVault` in `MercVault.Pooling.invariant.t.sol` | M6 |
@@ -153,7 +154,7 @@ Invariants (`test/invariant/MercVault.invariant.t.sol`, driven by `Handler.sol`)
 - `test_handlerExploresRealPaths` runs 600 fixed calls and fails if `setBands`, `recenter` or `resume` never succeed, so the invariants never run on a vault that only reverts.
 - The buy band invariant uses the `minMargin` from when the band was placed. `setLimits` does not move live bands ([MercVault.md §10](contracts/MercVault.md#10-known-limits-hackathon-scope)).
 
-Mocks for unit tests: `test/mocks/` has `MockStader`, `MockInfinityPool`, `MockSaucerPool`, `MockHTS` (etched at 0x167), `MockHSS` (etched at 0x16b) and `MockCallRecorder` (etched at the SaucerSwap testnet addresses, it records the calls of the testnet scripts). Fork tests use `hedera-forking`, which emulates HTS on a fork.
+Mocks for unit tests: `test/mocks/` has `MockStader`, `MockInfinityPool`, `MockSaucerPool`, `MockPositionManager` (needs the HBAR mint fee, has `multicall` and `refundETH`), `MockHTS` (etched at 0x167), `MockHSS` (etched at 0x16b), `MockExchangeRate` (etched at 0x168) and `MockCallRecorder` (etched at the SaucerSwap testnet addresses, it records the calls of the testnet scripts). Fork tests use `hedera-forking`, which emulates HTS on a fork.
 
 Commands:
 

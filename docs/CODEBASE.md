@@ -591,11 +591,13 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`contracts/src/interfaces/`**
 
+- `contracts/src/interfaces/IHederaExchangeRate.sol`
 - `contracts/src/interfaces/IHederaScheduleService.sol`
 - `contracts/src/interfaces/IHederaTokenService.sol`
 - `contracts/src/interfaces/IInfinityPool.sol`
 - `contracts/src/interfaces/IMercVault.sol`
 - `contracts/src/interfaces/INonfungiblePositionManager.sol`
+- `contracts/src/interfaces/ISaucerV2Factory.sol`
 - `contracts/src/interfaces/ISaucerV2Pool.sol`
 - `contracts/src/interfaces/IStader.sol`
 
@@ -607,6 +609,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/src/libraries/Nav.sol`
 - `contracts/src/libraries/Pooling.sol`
 - `contracts/src/libraries/RangeMath.sol`
+- `contracts/src/libraries/SaucerMintFee.sol`
 
 **`contracts/src/testnet/`**
 
@@ -633,6 +636,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/test/mocks/MercVaultNext.sol`
 - `contracts/test/mocks/MockCallRecorder.sol`
 - `contracts/test/mocks/MockERC20.sol`
+- `contracts/test/mocks/MockExchangeRate.sol`
 - `contracts/test/mocks/MockHSS.sol`
 - `contracts/test/mocks/MockHTS.sol`
 - `contracts/test/mocks/MockInfinityPool.sol`
@@ -649,6 +653,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/test/unit/MercVault.Books.t.sol`
 - `contracts/test/unit/MercVault.Deploy.t.sol`
 - `contracts/test/unit/MercVault.Hedging.t.sol`
+- `contracts/test/unit/MercVault.MintFee.t.sol`
 - `contracts/test/unit/MercVault.Pooling.t.sol`
 - `contracts/test/unit/MercVault.Quoting.t.sol`
 - `contracts/test/unit/MercVault.Rfq.t.sol`

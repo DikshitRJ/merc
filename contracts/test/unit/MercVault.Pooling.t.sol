@@ -316,6 +316,7 @@ contract MercVaultPoolingTest is VaultTestBase {
         assertEq(vault.nav(), 150e8, "the issuer rate is");
     }
 
+    /// Setting bands moves value into positions, so NAV only falls by the mint fees.
     function test_nav_doesNotChangeWhenBandsAreSet() external {
         vm.deal(address(vault), 100_000e8);
         whbar.mint(address(vault), 100_000e8);
@@ -327,12 +328,15 @@ contract MercVaultPoolingTest is VaultTestBase {
         vault.setBands(address(hbarx), _hbarxBuy(), _hbarxSell(), PROOF);
         vault.setBands(address(xsauce), _xsauceBuy(), _xsauceSell(), PROOF);
         vm.stopPrank();
-        // Liquidity rounds down, so the position holds a little less than was put in.
-        assertApproxEqRel(vault.nav(), before, 1e12);
+        // Liquidity rounds down, so the position holds a little less than was put in. The four
+        // mints also paid their HBAR fee, which leaves the vault (issue 77).
+        assertEq(npm.feesPaid(), 4 * npm.lastFee());
+        assertApproxEqRel(vault.nav() + npm.feesPaid(), before, 1e12);
         assertLe(vault.nav(), before);
     }
 
     function test_nav_countsFillsOfABandAtTheRedemptionValue() external {
+        vm.deal(address(vault), 10e8); // HBAR for the mint fee
         whbar.mint(address(vault), 10_000e8);
         vm.prank(agent);
         vault.setBands(address(hbarx), _hbarxBuy(), _noBand(), PROOF);
