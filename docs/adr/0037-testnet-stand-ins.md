@@ -26,4 +26,4 @@
 - R is set by the owner, so a testnet run shows the mechanism, not the real Stader rate. The real `unStake` and `withdraw` from a contract stay unverified until a mainnet run.
 - Setup takes three commands, and the pool step needs the token id of the first.
 - Nothing here ran on the live testnet. The tests use mocks and call recorders. The fee amounts and the WHBAR, position manager and refund calls follow the SaucerSwap docs.
-- `Configure.s.sol` has the same local EVM limit: its typed calls that reach HTS revert in forge's local run. That fix is a follow-up.
+- `Configure.s.sol` has the same local EVM limit: its typed calls that reach HTS revert in forge's local run. [ADR 0039](0039-hts-calls-go-out-with-cast.md) fixes it.

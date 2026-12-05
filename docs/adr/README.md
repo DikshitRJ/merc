@@ -42,3 +42,4 @@ Each record explains one decision: the context, what we chose and what follows f
 | [0036](0036-internal-networks-and-tls-front.md) | Internal networks for Postgres and lean-checker; TLS front | Accepted |
 | [0037](0037-testnet-stand-ins.md) | Testnet stand-ins for Stader and the HBARX pool | Accepted |
 | [0038](0038-cloudflare-tunnel-entry.md) | Cloudflare Tunnel as the only entry | Accepted |
+| [0039](0039-hts-calls-go-out-with-cast.md) | HTS and HSS calls go out with cast, not forge | Accepted |

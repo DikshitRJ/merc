@@ -7,8 +7,10 @@
 # Usage: scripts/ops.sh <command> [options] [-- extra forge args]
 # Extra forge args are limited to a short allow-list (see check_extra): no key, keystore,
 # broadcast or RPC flag can pass through them.
-#   deploy                      forge script Deploy.s.sol
-#   configure --role R          forge script Configure.s.sol (R is guardian or agent)
+#   deploy                      forge script Deploy.s.sol (libraries and implementation), then cast send --create
+#                               (the proxy: its initialize call reaches HTS, so forge cannot send it)
+#   configure --role R          forge script Configure.s.sol plans the calls, then cast send sends each one
+#                               (R is guardian or agent; setTokenConfig, createShareToken, watchdog reach HTS or HSS)
 #   upgrade                     forge script Upgrade.s.sol (as the guardian)
 #   run [--demo]                merc check-config, then start the stack; --demo runs one fake tick
 #   status                      read-only: config, containers, agent account and vault on the mirror node
@@ -18,14 +20,17 @@
 #   sim-sell --amount N         testnet only: sell N whole test HBARX through the SaucerSwap V2 router
 #   topics                      testnet only: merc topics create (the five HCS topics); --execute confirms
 # Options:
-#   --execute        send transactions (forge --broadcast) or start the stack
-#   --account NAME   forge keystore name (or MERC_FORGE_ACCOUNT); needed with --execute
+#   --execute        send transactions (forge --broadcast, cast send) or start the stack
+#   --account NAME   forge keystore name (or MERC_FORGE_ACCOUNT); needed with --execute. cast reads the same
+#                    keystore and asks for its password once for each transaction
 #   --mainnet        allow HEDERA_NETWORK=mainnet; refused on any other network
 #   --env-file PATH  settings file (default deploy/.env, or MERC_ENV_FILE)
 #   --step S         testnet-setup step: stader, liquidity or env
 #   --amount N       sim-sell: whole HBARX to sell (a positive integer)
 #   --min-out N      sim-sell: least WHBAR to accept, in base units (default 0)
 # Environment: MERC_BIN overrides the merc command (default: merc on PATH, else cargo run).
+# MERC_BROADCAST_DIR is where forge writes its broadcast files (default contracts/broadcast). deploy reads
+# the implementation address from the receipt in there, never from the local run.
 # The settings file that passes the checks below is also the file the agent container loads:
 # the script exports MERC_ENV_FILE and docker-compose.yml reads it.
 # run starts the Cloudflare Tunnel (profile tunnel, no host port) when the tunnel token file
@@ -42,6 +47,10 @@
 # - usage: prints the help text
 # - check_extra: validates extra forge arguments
 # - run_forge: executes a forge script
+# - plan_forge: runs a forge script that only prints, and passes its output on
+# - send_tx: sends one transaction with cast, or prints it in a dry run
+# - receipt_field: reads a field of a cast receipt
+# - broadcast_address: reads a created address from a forge broadcast file receipt
 # - merc: runs the merc binary
 # - mirror_value: returns a value from the mirror node
 # - check_chain: checks the RPC chain id against HEDERA_NETWORK
@@ -101,6 +110,66 @@ run_forge() {
   (cd "$root/contracts" && forge "${args[@]}")
 }
 
+# Runs a forge script that only prints (no --broadcast, no keystore) and prints what it logged.
+# $1: script name, $2: --sig value, $3..: the script arguments. The log line hides the RPC URL.
+plan_forge() {
+  local name="$1" sig="$2"
+  shift 2
+  echo "planning: forge script script/$name.s.sol --rpc-url <HEDERA_JSON_RPC_URL> --sig $sig $*" >&2
+  (cd "$root/contracts" && forge script "script/$name.s.sol" --rpc-url "$HEDERA_JSON_RPC_URL" --sig "$sig" "$@")
+}
+
+# Reads a field from a JSON receipt.
+# $1: receipt JSON
+# $2: field name
+# Output: Prints the field value.
+# Error: Exits if status is not success.
+receipt_field() {
+  python3 -c '
+import json, sys
+r = json.loads(sys.argv[1])
+if str(r.get("status")) not in ("0x1", "1", "True", "true"):
+    sys.exit("transaction failed: status " + str(r.get("status")))
+print(r[sys.argv[2]])' "$1" "$2"
+}
+
+# Prints the address a forge broadcast file recorded in the receipt of the last CREATE of a
+# contract. The receipt comes from the chain. The "contractAddress" of the transaction is a local
+# guess and is not used. $1: broadcast file, $2: contract name.
+broadcast_address() {
+  [[ -f "$1" ]] || return 1
+  python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+hashes = [t["hash"] for t in d["transactions"] if t.get("transactionType") == "CREATE" and t.get("contractName") == sys.argv[2]]
+for r in d["receipts"]:
+    if hashes and r["transactionHash"] == hashes[-1] and str(r.get("status")) in ("0x1", "1"):
+        print(r["contractAddress"])' "$1" "$2"
+}
+
+# Sends one transaction with cast, which estimates gas on the Hedera relay where HTS and HSS are
+# real. Without --execute it prints the command and sends nothing. The RPC URL is hidden in the
+# log. Prints the receipt JSON with --execute.
+# $1: to, or "--create", $2: value in wei ("0" for none), $3: call data or creation code.
+send_tx() {
+  local to="$1" value="$2" data="$3"
+  local args=(send --rpc-url "$HEDERA_JSON_RPC_URL" --json)
+  [[ -n "$account" ]] && args+=(--account "$account")
+  [[ "$value" != 0 ]] && args+=(--value "$value")
+  if [[ "$to" == --create ]]; then args+=(--create "$data"); else args+=("$to" --data "$data"); fi
+  local shown=("${args[@]}") i
+  for i in "${!shown[@]}"; do
+    if [[ "${shown[i]}" == --rpc-url ]]; then shown[i + 1]="<HEDERA_JSON_RPC_URL>"; fi
+    if [[ "${shown[i]}" == "$data" && ${#data} -gt 140 ]]; then shown[i]="<${#data} hex characters>"; fi
+  done
+  if ((execute)); then
+    echo "executing: cast ${shown[*]}" >&2
+    cast "${args[@]}"
+  else
+    echo "dry run (nothing is sent): cast ${shown[*]}" >&2
+  fi
+}
+
 # Runs the merc binary from agent/, because the paths in deploy/.env (PROMPTS_DIR=../prompts)
 # are relative to that folder. $@: its arguments.
 merc() {
@@ -130,6 +199,8 @@ shift
 execute=0 mainnet=0 demo=0 role="" step="" amount="" min_out=""
 account="${MERC_FORGE_ACCOUNT:-}"
 env_file="${MERC_ENV_FILE:-$root/deploy/.env}"
+broadcast_dir="${MERC_BROADCAST_DIR:-$root/contracts/broadcast}"
+chain_id=""
 extra=()
 # Flags that the script itself adds (for the testnet scripts: --skip-simulation).
 fixed=()
@@ -198,6 +269,7 @@ check_chain() {
   case "$network" in mainnet) want=295 ;; testnet) want=296 ;; *) want=297 ;; esac
   got="$(cast chain-id --rpc-url "$HEDERA_JSON_RPC_URL" 2>/dev/null)" || die "cannot read the chain id from HEDERA_JSON_RPC_URL"
   [[ "$got" == "$want" ]] || die "chain id $got does not match HEDERA_NETWORK=$network (expected $want)"
+  chain_id="$got"
 }
 
 # The forge commands need an RPC URL, and --execute needs a keystore. With --execute the chain
@@ -221,15 +293,50 @@ export DATABASE_URL="${DATABASE_URL:-postgres://merc:${POSTGRES_PASSWORD:-}@127.
 case "$cmd" in
   deploy)
     need_forge
+    # Phase 1, forge: the libraries and the implementation. Neither reaches HTS.
+    broadcast_file="$broadcast_dir/Deploy.s.sol/$chain_id/run-latest.json"
+    if ((execute)); then rm -f "$broadcast_file"; fi
     run_forge Deploy "" ""
+    # Phase 2: the implementation address comes from the chain receipt, never from the local run.
+    if ((execute)); then
+      impl="$(broadcast_address "$broadcast_file" MercVault)" || impl=""
+      [[ "$impl" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "no successful MercVault receipt in $broadcast_file"
+      echo "MercVault implementation (from the receipt): $impl"
+    else
+      impl="0x0000000000000000000000000000000000000001" # placeholder: the dry run sends nothing
+      echo "dry run: the implementation address is a placeholder"
+    fi
+    # Phase 3, cast: the proxy. initialize associates the position NFT through HTS (0x167).
+    creation="$(plan_forge Deploy "printProxyCreationCode(address)" "$impl" | awk '$1 == "PROXY_CREATION_CODE" { print $2 }')"
+    [[ "$creation" =~ ^0x[0-9a-fA-F]+$ ]] || die "Deploy.s.sol printed no proxy creation code"
+    receipt="$(send_tx --create 0 "$creation")"
+    if ((execute)); then
+      proxy="$(receipt_field "$receipt" contractAddress)" || die "the proxy creation failed"
+      [[ "$proxy" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "the proxy creation receipt has no contract address"
+      echo "MercVault proxy (VAULT_ADDRESS, from the receipt): $proxy"
+    fi
     ;;
   configure)
     need_forge
     case "$role" in
-      guardian) run_forge Configure "runGuardian()" "${GUARDIAN_EVM_ADDRESS:-}" ;;
-      agent) run_forge Configure "runAgent()" "${AGENT_EVM_ADDRESS:-}" ;;
+      guardian) sig="printGuardianCalls()" ;;
+      agent) sig="printAgentCalls()" ;;
       *) die "configure needs --role guardian or --role agent" ;;
     esac
+    # Forge only plans: it prints one "CALL <to> <value> <data>" line per call and sends nothing.
+    # Cast sends each call, because setTokenConfig, createShareToken, heartbeat and watchdog reach
+    # HTS (0x167) or HSS (0x16b), which have no code on forge's local EVM.
+    plan="$(plan_forge Configure "$sig")"
+    grep -vE '^[[:space:]]*CALL ' <<<"$plan" | sed 's/^/  /' || true
+    mapfile -t planned < <(awk '$1 == "CALL" { print $2 " " $3 " " $4 }' <<<"$plan")
+    ((${#planned[@]})) || die "Configure.s.sol planned no call"
+    for line in "${planned[@]}"; do
+      read -r call_to call_value call_data <<<"$line"
+      [[ "$call_to" =~ ^0x[0-9a-fA-F]{40}$ && "$call_value" =~ ^[0-9]+$ && "$call_data" =~ ^0x[0-9a-fA-F]+$ ]] \
+        || die "Configure.s.sol printed a call line that is not valid"
+      receipt="$(send_tx "$call_to" "$call_value" "$call_data")"
+      if ((execute)); then receipt_field "$receipt" transactionHash >/dev/null || die "a configure call failed: stopping"; fi
+    done
     ;;
   upgrade)
     need_forge
