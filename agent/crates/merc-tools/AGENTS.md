@@ -32,6 +32,7 @@ The tools models call, the receipts they leave, Guard's receipt check, and the l
 - Changing `canonical_json` breaks every stored receipt. `receipt_hash_is_stable` pins one hash.
 - Write `u128` and `i128` money in tool JSON with `num::nat` / `num::int` or `#[serde(with = "crate::num::dec")]`, never with `json!` on a domain unit: `json!` panics above `u64::MAX`.
 - A snapshot read or simulate resolution must stay a pure function of the input and the snapshot (`read::snapshot_read`, `compute::resolve_from_snapshot`). Guard re-runs both.
+- `cap_band` is a pure compute tool that Plan runs in code (`merc-graph` `bands.rs`). It is in `CATALOG` and `PURE_TOOLS` but not in `prompts/tools/scopes.json`, so no model can call it. Guard re-runs it like any pure tool.
 - `backtest` and `ratio_forecast_inputs` return `ToolError::Unavailable` until M4.
 
 ## Test

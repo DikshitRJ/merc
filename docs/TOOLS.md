@@ -115,6 +115,7 @@ Feeds return headlines first. The LLM calls `read_feed_item` to read more. This 
 | `avg_fill(a, b)` | p̄ = √(a·b) | up for buy, down for sell |
 | `range_amounts(L, a, b)` | Δx = L(1/√a − 1/√b), Δy = L(√b − √a) | Δx down, Δy up |
 | `fill_profit(side, a, b, value, q)` | buy: q·(V − p̄); sell: q·(p̄ − V); minus fees c; `pct_bps` = profit / (q·p̄) | down |
+| `cap_band(side, a, b, pool_price)` | buy: b' = min(b, P); sell: a' = max(a, P + 1); empty if a' ≥ b'. A band must lie on one side of the pool price P (issue 75). Plan runs it in code for every band. It is not in a model scope | exact |
 | `expected_value(p, Π, L, C)` | EV = p·Π − (1 − p)·L − C | down |
 | `min_confidence(Π, L)` | p* = L / (Π + L) | up, to a step of 0.0001 |
 | `kelly_size(p, Π, L, f_max, nav)` | f = min(½(p/L − (1−p)/Π), f_max); size = f·nav | down |
@@ -143,6 +144,9 @@ Feeds return headlines first. The LLM calls `read_feed_item` to read more. This 
 
 | Tool | Inputs | Expected |
 |---|---|---|
+| `cap_band` | HBARX buy 127_000_000 to 128_500_000, pool 128_100_000 | 127_000_000 to 128_100_000 |
+| `cap_band` | the same band as a sell band | 128_100_001 to 128_500_000 |
+| `cap_band` | HBARX buy 129_000_000 to 130_000_000, pool 128_100_000 | empty |
 | `min_confidence` | Π = 1.76%, L = 5% | p* = 0.7397 (up from 0.739645) |
 | `expected_value` | p = 0.956, Π = 1.76%, L = 5%, C = 0, size 10,000 HBAR | 146.256 HBAR (14_625_600_000 tinybars) |
 | `kelly_size` | p = 0.956, Π = 1.76%, L = 5%, f_max = 30%, NAV = 121,200 | raw f = 8.31, cap binds: 36,360 HBAR |

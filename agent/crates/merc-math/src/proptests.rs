@@ -9,10 +9,10 @@
 use proptest::prelude::*;
 
 use crate::{
-    Amount, Bps, Price, Prob, Reserves, Resolved, Side, Token, avg_fill, calibrate, div_down,
-    div_up, exit_loss_bound, exit_within_cap, expected_value, fill_profit, isqrt, isqrt_up, kappa,
-    kelly_size, loss_bps, min_confidence, mul_div_down, mul_div_up, range_amounts, ratio_forecast,
-    rfq_bound, simulate_swap, slippage_bps,
+    Amount, Bps, Price, Prob, Reserves, Resolved, Side, Token, avg_fill, calibrate, cap_band,
+    div_down, div_up, exit_loss_bound, exit_within_cap, expected_value, fill_profit, isqrt,
+    isqrt_up, kappa, kelly_size, loss_bps, min_confidence, mul_div_down, mul_div_up, range_amounts,
+    ratio_forecast, rfq_bound, simulate_swap, slippage_bps,
 };
 
 /// A realistic 1e8-scaled price: 0.0001 to 100,000.
@@ -50,6 +50,24 @@ proptest! {
 }
 
 proptest! {
+    // Issue 75: a capped band lies on its side of the pool price and inside the original band.
+    #[test]
+    fn cap_band_keeps_the_band_on_its_side(
+        a in price(), width in 0_u128..1_000_000_000, pool in price(), buy in any::<bool>()
+    ) {
+        let (lo, hi) = (Price::new(a), Price::new(a + width));
+        let side = if buy { Side::Buy } else { Side::Sell };
+        if let Some((l, u)) = cap_band(side, lo, hi, Price::new(pool)).unwrap() {
+            prop_assert!(l < u);
+            prop_assert!(lo <= l && u <= hi);
+            if buy {
+                prop_assert!(u.get() <= pool);
+            } else {
+                prop_assert!(l.get() > pool);
+            }
+        }
+    }
+
     #[test]
     fn avg_fill_rounds_against_merc(a in price(), width in 0_u128..1_000_000_000) {
         let b = a + width;

@@ -15,6 +15,7 @@ The tick graph and the RFQ graph on graph-flow: Postgres session storage, Guard,
 | `observe.rs` | 1 Observe: rates, pools, swaps, keys, code hashes; watchdog on a change |
 | `think.rs` | 2 Triage, 3 Investigate, Second look, 4 Judge, 4b Gate |
 | `plan.rs` | 5 Plan, 6 Prove (lean-checker) |
+| `bands.rs` | band side rule: Plan caps each band at the pool price with the `cap_band` tool; Execute re-reads the pool and stops if the price moved onto a band |
 | `guard.rs` | 7 Guard (receipts, limits, guardian threshold), 9 Learn |
 | `execute.rs` | 8 Execute, Pull, heartbeat, watchdog, every HCS post |
 | `rfq.rs` | RFQ types, `Desk` trait, negotiation rules (`opening_offer`, `next_move`) |
@@ -29,6 +30,7 @@ The tick graph and the RFQ graph on graph-flow: Postgres session storage, Guard,
 - Negotiation is code. The offer never passes the bound. Seller text is stored and never read as an instruction.
 - `sign_quote` runs only after the quote is on HCS, with the proof hash of the Lean check at the agreed price.
 - Only `execute.rs` builds `LockedTools`. A test fails if another file does. Other steps call methods of `Env` from `execute.rs`.
+- A band lies on one side of the pool price: a buy band ends at or below it, a sell band starts above it (issue 75). Plan cuts or drops bands in code, so the new edges cite the `cap_band` receipt. Execute checks the price again and rejects the tick instead of cutting a band, because the proof hash and the HCS record belong to the capped edges.
 - Commit before execute: Execute posts the card, plan and proof hash and waits for consensus, then sends. A resumed session reuses the stored message.
 - Every action goes through `begin_action` and `finish_action`. The key is (session, step, call), so a resumed session never sends twice. A resumed Execute that first chose `ScheduleGuardian` keeps that path.
 - `reply_rfq` refuses a session older than `RFQ_SESSION_TTL_SECS` and marks it `expired`. A failed `start_rfq` setup declines the RFQ, so the seller is not blocked.

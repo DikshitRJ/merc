@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 merc-domain.workspace = true
+merc-math.workspace = true
 # Only this crate may turn on the `locked` feature (a unit test in merc-tools checks it).
 merc-tools = { workspace = true, features = ["locked"] }
 merc-chain.workspace = true

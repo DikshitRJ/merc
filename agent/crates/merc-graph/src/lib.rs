@@ -11,11 +11,13 @@
 //! Execute and Learn. Negotiate waits for the seller. Guard and Execute of both graphs take the
 //! same Postgres inventory lock. See `docs/CODEBASE.md` and `agent/crates/merc-graph/AGENTS.md`.
 //!
-//! Imports: `graph-flow`, `merc-tools`, `merc-chain`, `merc-store`, `merc-models`, `merc-domain`.
+//! Imports: `graph-flow`, `merc-tools`, `merc-chain`, `merc-store`, `merc-models`, `merc-domain`,
+//! `merc-math`.
 //! Exports: [`Engine`], [`TickReport`], [`Env`], [`Chain`], [`GraphConfig`], [`Target`],
 //! [`Topics`], [`OffchainLimits`], [`RfqConfig`], [`Step`], [`TickState`], [`GraphError`], and the
 //! RFQ desk: [`Desk`], [`DeskStatus`], [`RfqRequest`], [`RfqError`].
 
+mod bands;
 mod budget;
 mod config;
 mod engine;

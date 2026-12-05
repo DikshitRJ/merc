@@ -11,9 +11,9 @@
 #![allow(clippy::unwrap_used)]
 
 use merc_math::{
-    Amount, Bps, Pnl, Price, Prob, Reserves, Side, Token, avg_fill, calibrate, exit_loss_bound,
-    expected_value, fill_profit, kappa, kelly_size, min_confidence, ratio_forecast, rfq_bound,
-    simulate_swap, slippage_bps,
+    Amount, Bps, Pnl, Price, Prob, Reserves, Side, Token, avg_fill, calibrate, cap_band,
+    exit_loss_bound, expected_value, fill_profit, kappa, kelly_size, min_confidence,
+    ratio_forecast, rfq_bound, simulate_swap, slippage_bps,
 };
 
 /// One HBAR (or HBARX) in base units.
@@ -192,6 +192,34 @@ fn ratio_forecast_golden() {
     assert_eq!(f.mid, Price::new(112_156_250));
     assert_eq!(f.low, Price::new(112_156_250));
     assert_eq!(f.high, Price::new(112_156_250));
+}
+
+#[test]
+fn cap_band_golden() {
+    let p = Price::new;
+    // TOOLS.md cap_band: a buy band ends at the pool price, a sell band starts above it.
+    assert_eq!(
+        cap_band(Side::Buy, p(127_000_000), p(128_500_000), p(128_100_000)).unwrap(),
+        Some((p(127_000_000), p(128_100_000)))
+    );
+    assert_eq!(
+        cap_band(Side::Sell, p(127_000_000), p(128_500_000), p(128_100_000)).unwrap(),
+        Some((p(128_100_001), p(128_500_000)))
+    );
+    // A band that is already on its side stays as it is.
+    assert_eq!(
+        cap_band(Side::Buy, p(127_000_000), p(128_000_000), p(128_100_000)).unwrap(),
+        Some((p(127_000_000), p(128_000_000)))
+    );
+    // A buy band above the price and a sell band below it have no room.
+    assert_eq!(
+        cap_band(Side::Buy, p(129_000_000), p(130_000_000), p(128_100_000)).unwrap(),
+        None
+    );
+    assert_eq!(
+        cap_band(Side::Sell, p(120_000_000), p(128_000_000), p(128_100_000)).unwrap(),
+        None
+    );
 }
 
 #[test]

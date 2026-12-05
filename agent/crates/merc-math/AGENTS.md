@@ -5,7 +5,7 @@ Pure fixed-point math for Merc. Every number a plan uses comes from a function h
 ## Public interface
 - Units: `Price` (1e8), `Amount` (base units), `Pnl` (signed base units), `Prob` (ppm), `Bps`, `Side`, `Token`, `MathError`.
 - Rounding: `div_down`, `div_up`, `mul_div_down`, `mul_div_up`, `isqrt`, `isqrt_up`.
-- Range: `avg_fill`, `range_amounts`, `fill_profit`.
+- Range: `avg_fill`, `range_amounts`, `fill_profit`, `cap_band` (cuts a band to its side of the pool price; `Edges` is its result).
 - Decision: `expected_value`, `min_confidence`, `kelly_size`, `calibrate`, `brier`, `kappa`.
 - Forecast: `ratio_forecast`, `rfq_bound`.
 - Simulate: `simulate_swap` (x·y = k), `slippage_bps`, `exit_loss_bound`, `exit_within_cap`, `loss_bps`.

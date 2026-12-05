@@ -222,6 +222,17 @@ where
                 return Ok(Next::To(Step::Learn));
             }
             needs_guardian |= big;
+            // The pool price moves between Plan and Execute. The edges are proved and posted, so
+            // a band that now crosses the price stops the tick; the next tick plans again.
+            if let Some(reason) = self.band_side_problem(&plan).await? {
+                tracing::warn!(%reason, "execute stopped: a band crosses the pool price");
+                if let Some(guard) = state.guard.as_mut() {
+                    guard.limits_ok = false;
+                    guard.reason = Some(reason);
+                }
+                state.outcome = TickOutcome::Rejected;
+                return Ok(Next::To(Step::Learn));
+            }
         }
         let token = self
             .config

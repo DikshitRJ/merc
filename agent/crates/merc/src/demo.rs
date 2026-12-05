@@ -111,7 +111,7 @@ fn plan_script() -> PlanScript {
         calls: vec![
             (
                 "fill_profit".to_owned(),
-                json!({"side": "buy", "lower": "127000000", "upper": "128500000",
+                json!({"side": "buy", "lower": "120000000", "upper": "123500000",
                        "value": "130000000", "filled": "1000000000000", "fees": "0"}),
             ),
             (
@@ -127,8 +127,8 @@ fn plan_script() -> PlanScript {
                 "pool": POOL,
                 "bands": [{
                     "side": "buy",
-                    "lower": {"value": 127000000, "receipt": fp.receipt_id},
-                    "upper": {"value": 128500000, "receipt": fp.receipt_id},
+                    "lower": {"value": 120000000, "receipt": fp.receipt_id},
+                    "upper": {"value": 123500000, "receipt": fp.receipt_id},
                     "amount": {"value": 1000000000000_u64, "receipt": fp.receipt_id}
                 }],
                 "expected_profit": {"value": num(&fp.output["profit"]), "receipt": fp.receipt_id},
