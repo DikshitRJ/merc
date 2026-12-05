@@ -82,14 +82,17 @@ flowchart TB
     end
     BIN -- "sqlx, scram-sha-256<br/>(internal network 'db')" --> PG
     BIN -- "HTTP POST /check<br/>(internal network 'lean')" --> LC
-    BIN -- ":8080 MCP, A2A, read API, UCP" --> OUT["API_PUBLISH<br/>(127.0.0.1:8080 by default)"]
+      CF["tunnel<br/>cloudflared, no port"]
+    CF -- "http://agent:8080<br/>(network 'edge')" --> BIN
+    NETC["Cloudflare edge<br/>TLS on your hostname"] -- "outbound tunnel" --- CF
     BIN -- "network 'egress'" --> NET["Hedera, models, Base, Sepolia"]
 ```
 
 - `agent` reads prompts, skills and feeds from mounted folders. Editing a file on the host and sending `SIGHUP` reloads them.
 - `lean-checker` sits on the internal `lean` network. It can answer the agent and nothing else.
 - `postgres` sits on the internal `db` network. Only the agent reaches it, with a password (scram-sha-256). It has no host port and no internet.
-- Only the agent publishes a port, on `API_PUBLISH` (`127.0.0.1:8080` by default). It alone joins `egress` for outbound calls.
+- No container publishes a host port. Clients reach the agent through the Cloudflare Tunnel, which ends TLS at Cloudflare. For local use without the tunnel, `deploy/docker-compose.local.yml` publishes the agent on `API_PUBLISH` (`127.0.0.1:8080`).
+- The agent alone joins `egress` for outbound calls. Only the tunnel shares `edge` with it.
 - Models are the only service outside the machine (Cloudflare).
 
 ---
@@ -671,11 +674,14 @@ See ADR [0036](adr/0036-internal-networks-and-tls-front.md).
 | Network | Internal | Members | Purpose |
 |---|---|---|---|
 | `egress` | no | agent | Hedera, models, Base, Sepolia |
+| `edge` | no | agent, tunnel | Cloudflare Tunnel to `http://agent:8080` |
 | `db` | yes | agent, postgres | SQL, scram-sha-256 |
 | `lean` | yes | agent, lean-checker | `POST /check` |
 
 - Public routes on 8080: `/mcp`, `/a2a`, `/.well-known/agent-card.json`, `/.well-known/agent-registration.json`, `/.well-known/ucp`, `/ucp/checkout`, `/v1/*`, `/openapi.json`. Nothing else listens.
-- TLS ends in front of the agent. Use a Cloudflare Tunnel (`cloudflared`, outbound only, no open port) or Caddy with automatic HTTPS. Keep `API_PUBLISH` on localhost.
+- TLS ends at Cloudflare. The `tunnel` service (profile `tunnel`, `cloudflared` pinned by digest) keeps an outbound connection and forwards to `http://agent:8080`. The host opens no port.
+- The tunnel token lives in `deploy/.env.tunnel` (`TUNNEL_TOKEN=...`, git-ignored). Only the tunnel container loads it. `ops.sh run` starts the tunnel when that file exists.
+- Setup: Cloudflare Zero Trust, Networks, Tunnels, create a tunnel, copy its token, add a public hostname with service `http://agent:8080`. Set `API_PUBLIC_URL=https://<hostname>`.
 - A `.eth` name gets no CA certificate. Serve HTTPS on a DNS name and point the ENS records (`url` text record, agent card, ERC-8004 registration) at that URL.
 - Host-side tests reach Postgres and lean-checker only through `deploy/docker-compose.test.yml`.
 - `ops.sh status` runs the live config check inside the agent container, because Postgres has no host port.

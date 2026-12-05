@@ -650,6 +650,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `deploy/.env.example`
 - `deploy/Dockerfile.agent`
+- `deploy/docker-compose.local.yml`
 - `deploy/docker-compose.test.yml`
 - `deploy/docker-compose.yml`
 

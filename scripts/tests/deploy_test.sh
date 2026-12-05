@@ -154,16 +154,30 @@ elif what == "isolated":
     assert set(pg["networks"]) == {"db"}, f"postgres networks: {list(pg['networks'])}"
     assert nets["db"].get("internal") is True, "the db network must be internal"
     assert not pg.get("ports"), "postgres must not publish ports"
-    assert set(agent["networks"]) == {"egress", "db", "lean"}, f"agent networks: {list(agent['networks'])}"
+    assert set(agent["networks"]) == {"egress", "db", "lean", "edge"}, f"agent networks: {list(agent['networks'])}"
     for name, svc in cfg["services"].items():
-        if name != "agent":
-            assert not svc.get("ports"), f"{name} publishes a port; only the agent may"
+        assert not svc.get("ports"), f"{name} publishes a port; the main compose file publishes none"
+elif what == "local":
     ports = agent.get("ports", [])
     assert len(ports) == 1 and ports[0]["target"] == 8080, f"agent ports: {ports}"
-    assert ports[0].get("host_ip") == "127.0.0.1", f"agent binds {ports[0].get('host_ip')!r} by default, not 127.0.0.1"
+    assert ports[0].get("host_ip") == "127.0.0.1", f"the local override binds {ports[0].get('host_ip')!r}, not 127.0.0.1"
 elif what == "public":
     ip = agent["ports"][0].get("host_ip")
     assert ip == "0.0.0.0", f"API_PUBLISH=0.0.0.0:8080 gave host_ip {ip!r}"
+elif what == "tunnel":
+    t, nets = cfg["services"]["tunnel"], cfg["networks"]
+    assert "@sha256:" in t["image"], f"tunnel image not pinned by digest: {t['image']}"
+    assert set(t["networks"]) == {"edge"}, f"tunnel networks: {list(t['networks'])}"
+    assert nets["edge"].get("internal") is not True, "the tunnel must reach Cloudflare: edge cannot be internal"
+    assert not t.get("ports"), "the tunnel must not publish ports"
+    assert t.get("read_only") is True and t.get("cap_drop") == ["ALL"], "tunnel is not locked down"
+    assert "no-new-privileges:true" in t.get("security_opt", []), "tunnel lacks no-new-privileges"
+    assert "ready" in t["healthcheck"]["test"], f"tunnel health check: {t['healthcheck']['test']}"
+    assert t["environment"].get("TUNNEL_TOKEN") == "tok-marker", "the tunnel did not load its token file"
+    assert "TUNNEL_TOKEN" not in agent.get("environment", {}), "the agent container sees the tunnel token"
+    assert t["depends_on"]["agent"]["condition"] == "service_healthy", "the tunnel starts before the agent is healthy"
+    for name, svc in cfg["services"].items():
+        assert not svc.get("ports"), f"{name} publishes a port with the tunnel profile"
 elif what == "tmpfs":
     for name, svc in cfg["services"].items():
         for t in svc.get("tmpfs", []):
@@ -178,12 +192,22 @@ PY
   check "the agent waits longer for lean-checker than the Lean run limit" cfg_check "$tmp/example.json" timeouts
   check "the agent starts after lean-checker is healthy" cfg_check "$tmp/example.json" healthy
   check "lean-checker stays read-only, internal and unpublished" cfg_check "$tmp/example.json" locked
-  check "postgres sits only on the internal db network and only the agent publishes a port, on 127.0.0.1" cfg_check "$tmp/example.json" isolated
+  check "postgres sits only on the internal db network and the main compose file publishes no port" cfg_check "$tmp/example.json" isolated
   check "every tmpfs is noexec, nosuid and nodev" cfg_check "$tmp/example.json" tmpfs
   check "postgres host connections use scram-sha-256" cfg_check "$tmp/example.json" scram
+  # Generates a JSON configuration file from docker compose.
+  # $1: Path to an environment file.
+  # Output: JSON configuration data.
+  local_json() { MERC_ENV_FILE="$1" docker compose -f "$root/deploy/docker-compose.yml" -f "$root/deploy/docker-compose.local.yml" --env-file "$1" config --format json; }
+  local_json "$tmp/example.env" >"$tmp/local.json" 2>/dev/null
+  check "the local override publishes the agent on 127.0.0.1:8080 only" cfg_check "$tmp/local.json" local
   printf 'API_PUBLISH=0.0.0.0:8080\n' >>"$tmp/marker.env"
-  compose_json "$tmp/marker.env" >"$tmp/public.json" 2>/dev/null
+  local_json "$tmp/marker.env" >"$tmp/public.json" 2>/dev/null
   check "API_PUBLISH opens the API on every interface when asked" cfg_check "$tmp/public.json" public
+  printf 'TUNNEL_TOKEN=tok-marker\n' >"$tmp/tunnel.env"
+  MERC_ENV_FILE="$tmp/example.env" MERC_TUNNEL_ENV_FILE="$tmp/tunnel.env" docker compose -f "$root/deploy/docker-compose.yml" --profile tunnel --env-file "$tmp/example.env" config --format json >"$tmp/tunnel.json" 2>"$tmp/tunnel.err"
+  check "the tunnel profile is pinned, locked down, on edge only, and keeps its token from the agent" cfg_check "$tmp/tunnel.json" tunnel
+  check "compose works without a tunnel token file when the profile is off" test -s "$tmp/example.json"
   # The test override is the only file that opens Postgres and lean-checker to the host.
   MERC_ENV_FILE="$tmp/example.env" docker compose -f "$root/deploy/docker-compose.yml" -f "$root/deploy/docker-compose.test.yml" --env-file "$tmp/example.env" config --format json >"$tmp/test.json" 2>/dev/null
   # Verifies that postgres and lean-checker services use port 5432 and 8090 on 127.0.0.1.

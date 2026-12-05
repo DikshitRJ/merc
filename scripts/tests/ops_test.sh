@@ -165,6 +165,13 @@ check "run checks the config first, offline" called "merc check-config --offline
 check "run is a dry run by default" not_called "docker compose"
 ops_run run --env-file "$E" --execute
 check "run --execute starts the stack" called "up -d --build"
+check "run without a tunnel token file publishes the API on localhost only" called "docker-compose.local.yml"
+check "run without a tunnel token file starts no tunnel" not_called "--profile tunnel"
+printf 'TUNNEL_TOKEN=tok-secret-value\n' >"$tmp/tunnel.env"
+MERC_TUNNEL_ENV_FILE="$tmp/tunnel.env" ops_run run --env-file "$E" --execute
+check "run with a tunnel token file starts the tunnel profile" called "--profile tunnel"
+check "run with the tunnel publishes no host port" not_called "docker-compose.local.yml"
+check "run never prints the tunnel token" not_said tok-secret-value
 STUB_EXIT=1 ops_run run --env-file "$E" --execute
 check "run stops when check-config fails" failed
 ops_run run --env-file "$E" --demo
