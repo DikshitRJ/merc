@@ -12,11 +12,19 @@
 #   upgrade                     forge script Upgrade.s.sol (as the guardian)
 #   run [--demo]                merc check-config, then start the stack; --demo runs one fake tick
 #   status                      read-only: config, containers, agent account and vault on the mirror node
+#   testnet-setup --step S      testnet stand-ins (testnet only): S is stader (Stader stand-in and its HBARX
+#                               token), liquidity (HBARX/WHBAR pool and position) or env (read-only: prints
+#                               the deploy/.env lines). Run the steps in that order
+#   sim-sell --amount N         testnet only: sell N whole test HBARX through the SaucerSwap V2 router
+#   topics                      testnet only: merc topics create (the five HCS topics); --execute confirms
 # Options:
 #   --execute        send transactions (forge --broadcast) or start the stack
 #   --account NAME   forge keystore name (or MERC_FORGE_ACCOUNT); needed with --execute
 #   --mainnet        allow HEDERA_NETWORK=mainnet; refused on any other network
 #   --env-file PATH  settings file (default deploy/.env, or MERC_ENV_FILE)
+#   --step S         testnet-setup step: stader, liquidity or env
+#   --amount N       sim-sell: whole HBARX to sell (a positive integer)
+#   --min-out N      sim-sell: least WHBAR to accept, in base units (default 0)
 # Environment: MERC_BIN overrides the merc command (default: merc on PATH, else cargo run).
 # The settings file that passes the checks below is also the file the agent container loads:
 # the script exports MERC_ENV_FILE and docker-compose.yml reads it.
@@ -36,7 +44,9 @@
 # - run_forge: executes a forge script
 # - merc: runs the merc binary
 # - mirror_value: returns a value from the mirror node
+# - check_chain: checks the RPC chain id against HEDERA_NETWORK
 # - need_forge: checks if forge is required
+# - need_testnet: refuses every network but testnet
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -80,6 +90,7 @@ run_forge() {
   [[ -n "$3" ]] && args+=(--sender "$3")
   [[ -n "$account" ]] && args+=(--account "$account")
   ((execute)) && args+=(--broadcast)
+  ((${#fixed[@]})) && args+=("${fixed[@]}")
   ((${#extra[@]})) && args+=("${extra[@]}")
   # The RPC URL can carry an API key, so the log line shows a placeholder.
   local shown=("${args[@]}") i
@@ -116,10 +127,12 @@ mirror_value() {
 cmd="$1"
 shift
 
-execute=0 mainnet=0 demo=0 role=""
+execute=0 mainnet=0 demo=0 role="" step="" amount="" min_out=""
 account="${MERC_FORGE_ACCOUNT:-}"
 env_file="${MERC_ENV_FILE:-$root/deploy/.env}"
 extra=()
+# Flags that the script itself adds (for the testnet scripts: --skip-simulation).
+fixed=()
 while (($#)); do
   case "$1" in
     --execute) execute=1 ;;
@@ -128,6 +141,9 @@ while (($#)); do
     --account) [[ $# -ge 2 ]] || die "--account needs a name"; account="$2"; shift ;;
     --role) [[ $# -ge 2 ]] || die "--role needs guardian or agent"; role="$2"; shift ;;
     --env-file) [[ $# -ge 2 ]] || die "--env-file needs a path"; env_file="$2"; shift ;;
+    --step) [[ $# -ge 2 ]] || die "--step needs stader, liquidity or env"; step="$2"; shift ;;
+    --amount) [[ $# -ge 2 ]] || die "--amount needs a number"; amount="$2"; shift ;;
+    --min-out) [[ $# -ge 2 ]] || die "--min-out needs a number"; min_out="$2"; shift ;;
     --private-key*|--mnemonic*) die "never pass a key to this script: use a forge keystore (--account NAME)" ;;
     -h|--help) usage; exit 0 ;;
     --) shift; check_extra "$@"; extra=("$@"); break ;;
@@ -137,7 +153,7 @@ while (($#)); do
 done
 
 case "$cmd" in
-  deploy|configure|upgrade|run|status) ;;
+  deploy|configure|upgrade|run|status|testnet-setup|sim-sell|topics) ;;
   -h|--help|help) usage; exit 0 ;;
   *) usage >&2; die "unknown command: $cmd" ;;
 esac
@@ -175,17 +191,27 @@ if [[ "$cmd" != status ]]; then
   fi
 fi
 
+# Stops unless the chain id of the RPC node matches HEDERA_NETWORK (mainnet 295, testnet 296,
+# previewnet 297). Reads $network and $HEDERA_JSON_RPC_URL.
+check_chain() {
+  local want got
+  case "$network" in mainnet) want=295 ;; testnet) want=296 ;; *) want=297 ;; esac
+  got="$(cast chain-id --rpc-url "$HEDERA_JSON_RPC_URL" 2>/dev/null)" || die "cannot read the chain id from HEDERA_JSON_RPC_URL"
+  [[ "$got" == "$want" ]] || die "chain id $got does not match HEDERA_NETWORK=$network (expected $want)"
+}
+
 # The forge commands need an RPC URL, and --execute needs a keystore. With --execute the chain
-# id the RPC node reports must match HEDERA_NETWORK (mainnet 295, testnet 296, previewnet 297).
+# id the RPC node reports must match HEDERA_NETWORK.
 need_forge() {
   [[ -n "${HEDERA_JSON_RPC_URL:-}" ]] || die "HEDERA_JSON_RPC_URL is not set in $env_file"
   if ((execute)) && [[ -z "$account" ]]; then die "--execute needs a forge keystore: --account NAME"; fi
-  if ((execute)); then
-    local want got
-    case "$network" in mainnet) want=295 ;; testnet) want=296 ;; *) want=297 ;; esac
-    got="$(cast chain-id --rpc-url "$HEDERA_JSON_RPC_URL" 2>/dev/null)" || die "cannot read the chain id from HEDERA_JSON_RPC_URL"
-    [[ "$got" == "$want" ]] || die "chain id $got does not match HEDERA_NETWORK=$network (expected $want)"
-  fi
+  if ((execute)); then check_chain; fi
+}
+
+# The testnet stand-ins never run on another network, even with --mainnet. The chain id check
+# (296) follows with --execute, in need_forge or in the topics command.
+need_testnet() {
+  [[ "$network" == testnet ]] || die "$cmd runs on testnet only (HEDERA_NETWORK is $network)"
 }
 
 # Host-side default. Postgres has no host port in docker-compose.yml, so this only works with
@@ -208,6 +234,47 @@ case "$cmd" in
   upgrade)
     need_forge
     run_forge Upgrade "" "${GUARDIAN_EVM_ADDRESS:-}"
+    ;;
+  testnet-setup)
+    need_testnet
+    case "$step" in
+      stader) sig="deployStader()" ;;
+      liquidity) sig="addLiquidity()" ;;
+      env) sig="printEnv()"; execute=0; account="" ;; # reads the chain, never sends
+      *) die "testnet-setup needs --step stader, liquidity or env" ;;
+    esac
+    need_forge
+    # Forge runs the script on a local EVM where HTS has no code, so the script sends its
+    # system-contract calls as low-level calls, and the on-chain simulation is skipped.
+    fixed=(--skip-simulation)
+    run_forge TestnetSetup "$sig" ""
+    ;;
+  sim-sell)
+    need_testnet
+    [[ "$amount" =~ ^[1-9][0-9]*$ ]] || die "sim-sell needs --amount N (whole HBARX, a positive integer)"
+    [[ -z "$min_out" || "$min_out" =~ ^[0-9]+$ ]] || die "--min-out must be a whole number of base units"
+    need_forge
+    export SELL_HBARX="$amount"
+    if [[ -n "$min_out" ]]; then export SELL_MIN_WHBAR_OUT="$min_out"; fi
+    fixed=(--skip-simulation)
+    run_forge TestnetSell "" ""
+    ;;
+  topics)
+    need_testnet
+    # merc signs with HEDERA_AGENT_PRIVATE_KEY from the settings file, as the agent does. The key
+    # is never printed. With --execute the RPC node must be testnet (chain id 296).
+    if ((execute)); then
+      [[ -n "${HEDERA_JSON_RPC_URL:-}" ]] || die "HEDERA_JSON_RPC_URL is not set in $env_file"
+      check_chain
+    fi
+    topics_args=(topics create)
+    if ((execute)); then
+      topics_args+=(--confirm)
+      echo "executing: merc ${topics_args[*]}"
+    else
+      echo "dry run (nothing is sent): merc ${topics_args[*]}"
+    fi
+    merc "${topics_args[@]}"
     ;;
   run)
     if ((demo)); then

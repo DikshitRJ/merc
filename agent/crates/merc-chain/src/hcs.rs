@@ -4,13 +4,20 @@
 //! holds the sequence number and consensus time of the last chunk, which is when the whole
 //! message is on the topic.
 //!
-//! Imports: `hiero-sdk` (client, operator key, `TopicMessageSubmitTransaction`), `chrono`.
+//! `HieroHcs::create_topic` makes a topic whose submit key is the operator key, so only the
+//! agent can write to it.
+//!
+//! Imports: `hiero-sdk` (client, operator key, `TopicCreateTransaction`,
+//! `TopicMessageSubmitTransaction`), `chrono`.
 //! Exports: [`HieroHcs`].
 
 use std::str::FromStr;
 
 use chrono::DateTime;
-use hiero_sdk::{AccountId, Client, PrivateKey, TopicId, TopicMessageSubmitTransaction};
+use hiero_sdk::{
+    AccountId, Client, PrivateKey, PublicKey, TopicCreateTransaction, TopicId,
+    TopicMessageSubmitTransaction,
+};
 
 use crate::ChainError;
 use crate::net::{Timeouts, within};
@@ -20,6 +27,7 @@ use crate::types::HcsReceipt;
 /// Publishes to HCS with the agent's operator account.
 pub struct HieroHcs {
     client: Client,
+    submit_key: PublicKey,
     timeouts: Timeouts,
 }
 
@@ -45,9 +53,11 @@ impl HieroHcs {
             .map_err(|_| ChainError::InvalidInput("operator account id"))?;
         let key = PrivateKey::from_str_ecdsa(ecdsa_key.trim())
             .map_err(|_| ChainError::Signer("invalid operator key".into()))?;
+        let submit_key = key.public_key();
         client.set_operator(account, key);
         Ok(Self {
             client,
+            submit_key,
             timeouts: Timeouts::default(),
         })
     }
@@ -57,6 +67,40 @@ impl HieroHcs {
     pub const fn with_timeouts(mut self, timeouts: Timeouts) -> Self {
         self.timeouts = timeouts;
         self
+    }
+
+    /// Creates a topic with `memo`. The operator key is the submit key, so only the agent can
+    /// post. Returns the topic id as `0.0.n`. A create never retries: a retry could make a
+    /// second topic.
+    ///
+    /// # Errors
+    /// Returns [`ChainError::Hedera`] when the network refuses the transaction or the receipt
+    /// has no topic id, and a timeout error when the network does not answer in time.
+    pub async fn create_topic(&self, memo: &str) -> Result<String, ChainError> {
+        // Boxed: the hiero transaction future is large (clippy::large_futures).
+        let response = within(
+            self.timeouts.send,
+            Box::pin(async {
+                TopicCreateTransaction::new()
+                    .topic_memo(memo)
+                    .submit_key(self.submit_key)
+                    .execute(&self.client)
+                    .await
+                    .map_err(|e| ChainError::Hedera(e.to_string()))
+            }),
+        )
+        .await?;
+        let receipt = within(self.timeouts.confirm, async {
+            response
+                .get_receipt(&self.client)
+                .await
+                .map_err(|e| ChainError::Hedera(e.to_string()))
+        })
+        .await?;
+        receipt
+            .topic_id
+            .map(|id| id.to_string())
+            .ok_or_else(|| ChainError::Hedera("the receipt has no topic id".into()))
     }
 }
 

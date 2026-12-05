@@ -32,6 +32,7 @@ for tool in forge merc docker curl cast; do
 #!/usr/bin/env bash
 echo "$(basename "$0") $*" >>"$STUB_LOG"
 if [[ "$(basename "$0")" == docker ]]; then echo "env MERC_ENV_FILE=${MERC_ENV_FILE:-}" >>"$STUB_LOG"; fi
+if [[ "$(basename "$0")" == forge ]]; then echo "env SELL_HBARX=${SELL_HBARX:-} SELL_MIN_WHBAR_OUT=${SELL_MIN_WHBAR_OUT:-}" >>"$STUB_LOG"; fi
 if [[ "$(basename "$0")" == docker && "$*" == *"ps --status running --services"* ]]; then printf '%s' "${STUB_RUNNING:-}"; fi
 if [[ "$(basename "$0")" == curl ]]; then echo '{"balance":{"balance":42},"contract_id":"0.0.7"}'; fi
 if [[ "$(basename "$0")" == cast ]]; then echo "${STUB_CHAIN_ID:-296}"; fi
@@ -218,6 +219,87 @@ grep -v '^HEDERA_MIRROR_REST_URL=' "$tmp/testnet.env" >"$tmp/nomirror.env"
 ops_run status --env-file "$tmp/nomirror.env"
 check "status without a mirror url says unavailable" said "unavailable"
 check "status without a mirror url has no shell error" not_said "unbound"
+
+# ---- testnet stand-ins: testnet-setup, sim-sell, topics (issue 69)
+ops_run testnet-setup --env-file "$E"
+check "testnet-setup without --step fails" failed
+check "testnet-setup without --step runs no tool" not_called "forge"
+ops_run testnet-setup --env-file "$E" --step bogus
+check "testnet-setup with an unknown step fails" failed
+
+ops_run testnet-setup --env-file "$E" --step stader
+check "testnet-setup stader runs TestnetSetup.s.sol" called "script/TestnetSetup.s.sol"
+check "testnet-setup stader runs deployStader()" called "--sig deployStader()"
+check "testnet-setup is a dry run by default" not_called "--broadcast"
+check "testnet-setup skips the local simulation (HTS has no code there)" called "--skip-simulation"
+ops_run testnet-setup --env-file "$E" --step liquidity --execute
+check "testnet-setup --execute without an account fails" failed
+check "testnet-setup --execute without an account sends nothing" not_called "forge"
+ops_run testnet-setup --env-file "$E" --step liquidity --execute --account deployer
+check "testnet-setup liquidity --execute broadcasts" called "--broadcast"
+check "testnet-setup liquidity runs addLiquidity()" called "--sig addLiquidity()"
+check "testnet-setup passes the keystore name" called "--account deployer"
+ops_run testnet-setup --env-file "$E" --step env --execute
+check "testnet-setup env needs no keystore" succeeded
+check "testnet-setup env runs printEnv()" called "--sig printEnv()"
+check "testnet-setup env never broadcasts" not_called "--broadcast"
+ops_run testnet-setup --env-file "$E" --step stader --private-key 0xabc
+check "testnet-setup refuses a private key" failed
+check "testnet-setup refused key is not echoed" not_said 0xabc
+ops_run testnet-setup --env-file "$tmp/mainnet.env" --step stader --mainnet
+check "testnet-setup refuses a mainnet env even with --mainnet" failed
+check "testnet-setup mainnet refusal runs no tool" not_called "forge"
+ops_run testnet-setup --env-file "$tmp/mainnet.env" --step stader
+check "testnet-setup refuses a mainnet env" failed
+STUB_CHAIN_ID=295 ops_run testnet-setup --env-file "$E" --step stader --execute --account deployer
+check "testnet-setup refuses a chain id that is not 296" failed
+check "testnet-setup chain id refusal sends nothing" not_called "forge"
+ops_run testnet-setup --env-file "$tmp/rpc_mainnet.env" --step stader
+check "testnet-setup refuses a mainnet RPC URL on a testnet env" failed
+ops_run testnet-setup --env-file "$E" --step stader -- --broadcast
+check "testnet-setup refuses --broadcast after --" failed
+
+ops_run sim-sell --env-file "$E" --amount 25
+check "sim-sell runs TestnetSell.s.sol" called "script/TestnetSell.s.sol"
+check "sim-sell hands the amount to the script" called "env SELL_HBARX=25 "
+check "sim-sell is a dry run by default" not_called "--broadcast"
+check "sim-sell skips the local simulation" called "--skip-simulation"
+ops_run sim-sell --env-file "$E" --amount 25 --min-out 3000000000
+check "sim-sell hands the minimum out to the script" called "SELL_MIN_WHBAR_OUT=3000000000"
+ops_run sim-sell --env-file "$E" --amount 25 --execute --account seller
+check "sim-sell --execute broadcasts with the keystore" called "--broadcast"
+ops_run sim-sell --env-file "$E" --amount 25 --execute
+check "sim-sell --execute without an account fails" failed
+for bad in "" 0 -5 1.5 abc "1;rm"; do
+  ops_run sim-sell --env-file "$E" --amount "$bad"
+  check "sim-sell refuses the amount '$bad'" failed
+  check "sim-sell amount '$bad' reaches no tool" not_called "forge"
+done
+ops_run sim-sell --env-file "$E"
+check "sim-sell without --amount fails" failed
+ops_run sim-sell --env-file "$E" --amount 25 --min-out x
+check "sim-sell refuses a minimum that is not a number" failed
+ops_run sim-sell --env-file "$tmp/mainnet.env" --amount 25 --mainnet
+check "sim-sell refuses mainnet" failed
+check "sim-sell mainnet refusal runs no tool" not_called "forge"
+STUB_CHAIN_ID=295 ops_run sim-sell --env-file "$E" --amount 25 --execute --account seller
+check "sim-sell refuses a chain id that is not 296" failed
+
+ops_run topics --env-file "$E"
+check "topics is a dry run by default" called "merc topics create"
+check "topics dry run does not confirm" not_called "--confirm"
+ops_run topics --env-file "$E" --execute
+check "topics --execute confirms" called "merc topics create --confirm"
+check "topics checks the chain id first" called "cast chain-id"
+check "topics never prints the operator key" not_said secret-key-value
+STUB_CHAIN_ID=295 ops_run topics --env-file "$E" --execute
+check "topics refuses a chain id that is not 296" failed
+check "topics chain id refusal creates nothing" not_called "merc topics"
+ops_run topics --env-file "$tmp/mainnet.env" --mainnet --execute
+check "topics refuses mainnet" failed
+check "topics mainnet refusal creates nothing" not_called "merc topics"
+ops_run topics --env-file "$E" --private-key 0xabc
+check "topics refuses a private key flag" failed
 
 ops_run
 check "no command prints usage and fails" failed

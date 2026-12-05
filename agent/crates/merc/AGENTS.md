@@ -12,6 +12,7 @@ merc [--demo] [--fake-models] <command>
   heartbeat           send one vault heartbeat
   identity print      print the registration file, merc.eth records, HCS-11 profile and UAID
   identity publish    --ens and/or --register; sends transactions only with --confirm (the human runs it)
+  topics create       make the five HCS topics and print their HCS_TOPIC_* lines; --confirm sends (the human runs it)
 ```
 - `--demo`: fake chain, fake models, fake lean-checker. Needs only `DATABASE_URL`.
 - `--fake-models`: a live tick with the fake models. Test runs only. Without it, a live `tick` or `run` uses the real models and needs the `LLM_*`, `DECISION_*`, `EMBEDDING_*`, `X402_*`, `BUDGET_*` and `MODE_*` variables. One error lists every missing name.
@@ -26,6 +27,7 @@ merc [--demo] [--fake-models] <command>
 | `live.rs` | `LiveChain`: vault (alloy), mirror, HCS (hiero) and quote signer in one value. `DepositSide`: vault reads and scheduled deposits for the UCP checkout |
 | `front.rs` | the public server parts besides the desk: `StoreReads`, deposits, the registration file, the pay settings |
 | `identity_cmd.rs` | `merc identity`: print or publish the identity records |
+| `topics_cmd.rs` | `merc topics create`: the five HCS topics (names and memos in `TOPICS`). `main` runs it before the full settings load, so it needs only `OperatorSettings` (network, account, key) |
 | `demo.rs` | the demo chain, scripted models and the fake lean-checker |
 
 ## Rules
@@ -34,7 +36,7 @@ merc [--demo] [--fake-models] <command>
 - The budget day resets at 00:00 UTC. At start the spend is read from the `payments` table.
 - `LiveChain` returns `Unsupported` for pool reads and guardian schedules until those clients exist.
 - `run` serves `merc_api::app`. It fails at start when `READ_API_PAY_TO` or `X402_FACILITATOR_URL` is wrong. `--demo` runs the checkout on a fake chain.
-- `merc identity publish` never sends without `--confirm`. Agents do not run it.
+- `merc identity publish` and `merc topics create` never send without `--confirm`. Agents do not run them.
 - A new variable goes into `deploy/.env.example` in the same change.
 
 ## Test

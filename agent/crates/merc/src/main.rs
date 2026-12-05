@@ -5,9 +5,10 @@
 //! Postgres. A live tick uses the real models (Cloudflare AI Gateway, paid with x402) unless
 //! the test flag `--fake-models` is set.
 //!
-//! Commands: `migrate`, `check-config`, `tick`, `run`, `heartbeat`, `identity`.
+//! Commands: `migrate`, `check-config`, `tick`, `run`, `heartbeat`, `identity`, `topics`.
+//! `topics` needs only the operator variables, so it runs before the full settings load.
 //!
-//! Imports: `settings`, `live`, `demo`, `models`, `front`, `identity_cmd`, `runner`.
+//! Imports: `settings`, `live`, `demo`, `models`, `front`, `identity_cmd`, `topics_cmd`, `runner`.
 //! Functions: `main`.
 
 mod demo;
@@ -17,6 +18,7 @@ mod live;
 mod models;
 mod runner;
 mod settings;
+mod topics_cmd;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -63,6 +65,12 @@ enum Command {
         #[command(subcommand)]
         action: IdentityCommand,
     },
+    /// Create the HCS topics of `deploy/.env`. Needs only the operator account and key.
+    Topics {
+        /// What to do.
+        #[command(subcommand)]
+        action: TopicsCommand,
+    },
 }
 
 /// What `merc identity` can do.
@@ -78,6 +86,18 @@ enum IdentityCommand {
         /// Register the agent in the ERC-8004 identity registry on Hedera.
         #[arg(long)]
         register: bool,
+        /// Really send the transactions. Without it the command prints a dry run.
+        #[arg(long)]
+        confirm: bool,
+    },
+}
+
+/// What `merc topics` can do.
+#[derive(Debug, Subcommand)]
+enum TopicsCommand {
+    /// Create the five HCS topics and print their `HCS_TOPIC_*` lines. Costs HBAR: the human
+    /// runs it.
+    Create {
         /// Really send the transactions. Without it the command prints a dry run.
         #[arg(long)]
         confirm: bool,
@@ -104,6 +124,9 @@ impl From<Command> for runner::Action {
                     confirm,
                 },
             }),
+            Command::Topics { action } => Self::Topics(match action {
+                TopicsCommand::Create { confirm } => topics_cmd::TopicsAction::Create { confirm },
+            }),
         }
     }
 }
@@ -116,12 +139,11 @@ async fn main() -> Result<()> {
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
     let cli = Cli::parse();
+    let action: runner::Action = cli.command.into();
+    // Topics come before the full settings: the topic ids are what the settings still lack.
+    if let runner::Action::Topics(topics) = action {
+        return topics_cmd::run(topics).await;
+    }
     let settings = settings::Settings::from_env(cli.demo)?;
-    Box::pin(runner::run(
-        cli.demo,
-        cli.fake_models,
-        cli.command.into(),
-        settings,
-    ))
-    .await
+    Box::pin(runner::run(cli.demo, cli.fake_models, action, settings)).await
 }

@@ -70,6 +70,7 @@ merc/
 │   │   ├── MercVault.sol, MercVaultStorage.sol
 │   │   ├── interfaces/          IMercVault (ABI source of truth), protocol and Hedera interfaces
 │   │   ├── adapters/            Stader, Infinity Pool, SaucerSwap V2 (external libraries)
+│   │   ├── testnet/             TestnetStader: Stader stand-in on HTS, testnet only (ADR 0037)
 │   │   └── libraries/           FixedPoint, RangeMath, HederaTokens, HederaSchedule, Nav
 │   ├── script/                  Deploy.s.sol, Upgrade.s.sol, Configure.s.sol
 │   ├── test/
@@ -92,7 +93,7 @@ merc/
 │   ├── postgres/init.sql        enables pgvector
 │   └── .env.example             every runtime setting
 │
-├── scripts/                     operator scripts: ops.sh (deploy, configure, upgrade, run, status); planned: create topics, measure flow, fund Base
+├── scripts/                     operator scripts: ops.sh (deploy, configure, upgrade, run, status, testnet-setup, sim-sell, topics)
 │
 └── docs/                        this documentation
     ├── README.md                index
@@ -136,6 +137,7 @@ merc/
 | `forge script script/Deploy.s.sol` | deploy MercVault and adapters |
 | `docker compose -f deploy/docker-compose.yml up` | full local stack |
 | `scripts/ops.sh <deploy\|configure\|upgrade\|run\|status>` | operator wrapper for the two lines above and the `merc` binary; dry run unless `--execute` |
+| `scripts/ops.sh testnet-setup --step stader\|liquidity\|env`, `sim-sell --amount N`, `topics` | testnet stand-ins, demo seller and HCS topics (testnet only, [scripts/README.md](../scripts/README.md)) |
 
 ---
 
@@ -514,6 +516,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/crates/merc/src/models.rs`
 - `agent/crates/merc/src/runner.rs`
 - `agent/crates/merc/src/settings.rs`
+- `agent/crates/merc/src/topics_cmd.rs`
 
 **`agent/crates/merc/tests/`**
 
@@ -567,7 +570,11 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `contracts/script/Configure.s.sol`
 - `contracts/script/Deploy.s.sol`
+- `contracts/script/ISaucerTestnet.sol`
 - `contracts/script/MercScript.sol`
+- `contracts/script/TestnetBase.sol`
+- `contracts/script/TestnetSell.s.sol`
+- `contracts/script/TestnetSetup.s.sol`
 - `contracts/script/Upgrade.s.sol`
 
 **`contracts/src/`**
@@ -600,6 +607,10 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/src/libraries/Pooling.sol`
 - `contracts/src/libraries/RangeMath.sol`
 
+**`contracts/src/testnet/`**
+
+- `contracts/src/testnet/TestnetStader.sol`
+
 **`contracts/test/fork/`**
 
 - `contracts/test/fork/Hedging.fork.t.sol`
@@ -618,6 +629,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `contracts/test/mocks/LayoutProbe.sol`
 - `contracts/test/mocks/MercVaultNext.sol`
+- `contracts/test/mocks/MockCallRecorder.sol`
 - `contracts/test/mocks/MockERC20.sol`
 - `contracts/test/mocks/MockHSS.sol`
 - `contracts/test/mocks/MockHTS.sol`
@@ -641,6 +653,9 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/test/unit/MercVault.Upgrade.t.sol`
 - `contracts/test/unit/Nav.t.sol`
 - `contracts/test/unit/RangeMath.t.sol`
+- `contracts/test/unit/TestnetScripts.t.sol`
+- `contracts/test/unit/TestnetStader.Vault.t.sol`
+- `contracts/test/unit/TestnetStader.t.sol`
 
 **`contracts/test/utils/`**
 
