@@ -544,6 +544,35 @@ contract MercVaultBooksTest is VaultTestBase {
         assertApproxEqAbs(bob.balance - before, 28_000e8, 2e6, "the fee was paid");
     }
 
+    /// Review of PR 35, major: shares that a holder moved out by HTS transfer no longer count
+    /// toward the entry price. A later deposit does not blend the old, higher price in.
+    function test_settle_sharesTransferredAwayLeaveNoPhantomEntryPrice() external {
+        address carol = makeAddr("carol");
+        _allow(carol);
+        _deposit(alice, 10_000e8);
+        vm.deal(address(vault), address(vault).balance + 10_000e8); // price 2.00
+        _deposit(bob, 20_000e8); // 10000 shares, entry 2.00
+        vm.deal(address(vault), 20_000e8); // price 1.00
+        uint256 moved = IERC20(token).balanceOf(bob);
+        vm.prank(bob);
+        IERC20(token).transfer(carol, moved);
+        _requestAll(carol);
+        vm.prank(agent);
+        vault.settle(); // carol leaves at 1.00 and pays no fee
+        assertEq(IERC20(token).balanceOf(bob), 0, "bob holds nothing");
+
+        uint256 shares = _deposit(bob, 10_000e8); // price 1.00: entry 1.00
+        vm.deal(address(vault), IERC20(token).totalSupply() * 2); // price 2.00
+        _requestAll(bob);
+        (uint256 gross, uint256 fee) = Nav.payout(shares, 2e8, 1e8, 2000);
+        assertEq(fee, 2000e8, "20% of the whole 1.00 gain");
+        vm.warp(block.timestamp + 1 days);
+        vm.expectEmit(address(vault));
+        emit IMercVault.WithdrawPaid(bob, 2, gross - fee, fee);
+        vm.prank(agent);
+        vault.settle();
+    }
+
     /// Review major 2: a holder that refuses HBAR and cannot take the shares back keeps the
     /// request. The shares stay locked and come back at a later settle.
     function test_settle_sharesOfAHolderWhoLostKycAreNotTrapped() external {

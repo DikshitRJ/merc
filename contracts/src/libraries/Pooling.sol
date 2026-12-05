@@ -133,7 +133,8 @@ library Pooling {
     /// `(supply * price) + deposit`, may not exceed `depositCap`. The first deposit must be at
     /// least `MIN_FIRST_DEPOSIT`, and `DEAD_SHARES` of it stay in the vault for good. Then it
     /// mints to the vault (treasury), sends the shares to the depositor and records the weighted
-    /// entry price over the shares that the depositor bought.
+    /// entry price over the shares that the depositor bought and still holds (balance plus
+    /// locked shares).
     /// @param depositor The depositor.
     /// @param value The deposit, tinybars.
     /// @return shares mHBAR sent to the depositor.
@@ -165,11 +166,15 @@ library Pooling {
         uint256 outside = FixedPoint.mulDivUp(supply, price, FixedPoint.PRICE_SCALE) + value;
         if (outside > s.limits.depositCap) revert IMercVault.DepositNotAllowed(depositor);
 
-        // The entry price covers only shares that the holder bought here. Shares that arrive by
-        // HTS transfer carry no entry price (see `_payQueue`).
-        s.entryPrice[depositor] =
-            Nav.blendEntry(s.entryShares[depositor], s.entryPrice[depositor], shares, price);
-        s.entryShares[depositor] += shares;
+        // The entry price covers only shares that the holder bought here and still holds. An HTS
+        // transfer out does not call the vault, so the recorded amount may exceed the holdings.
+        // Cut it to the holdings before it blends with the new shares. Shares that arrive by HTS
+        // transfer carry no entry price (see `_payQueue`).
+        uint256 kept = s.entryShares[depositor];
+        uint256 held = IERC20(token).balanceOf(depositor) + s.lockedShares[depositor];
+        if (kept > held) kept = held;
+        s.entryPrice[depositor] = Nav.blendEntry(kept, s.entryPrice[depositor], shares, price);
+        s.entryShares[depositor] = kept + shares;
         // The loss basis grows with the deposit; the first deposit starts it.
         s.dayStartNav = s.dayStartNav == 0 ? v.nav : s.dayStartNav + value;
         HederaTokens.mint(token, minted);
