@@ -143,36 +143,31 @@ struct CappedSelector {
 
 impl PaymentSelector for CappedSelector {
     fn select<'a>(&self, candidates: &'a [PaymentCandidate]) -> Option<&'a PaymentCandidate> {
-        let state = self.budget.state();
-        let chosen = candidates.iter().find(|c| {
-            let Ok(micros) = u64::try_from(c.amount) else {
-                return false;
-            };
-            c.asset.eq_ignore_ascii_case(&self.config.asset)
+        // Check and book in one step: parallel calls must not read the same balance.
+        let chosen = candidates.iter().find_map(|c| {
+            let micros = u64::try_from(c.amount).ok()?;
+            let allowed = c.asset.eq_ignore_ascii_case(&self.config.asset)
                 && self
                     .config
                     .networks
                     .iter()
                     .any(|n| *n == c.chain_id.to_string())
-                && micros <= self.config.max_micros_per_call
-                && state.can_afford(micros)
+                && micros <= self.config.max_micros_per_call;
+            (allowed && self.budget.try_reserve(micros)).then_some((c, micros))
         });
-        let Some(candidate) = chosen else {
+        let Some((candidate, micros)) = chosen else {
             tracing::warn!(
                 offers = candidates.len(),
-                mode = state.mode.as_str(),
+                mode = self.budget.state().mode.as_str(),
                 "x402 payment refused: over the cap, wrong asset or network, or no budget"
             );
             return None;
         };
-        // The filter above proved the amount fits in u64.
-        let micros = u64::try_from(candidate.amount).unwrap_or(u64::MAX);
         let ctx = CALL.try_with(Clone::clone).unwrap_or_else(|_| CallContext {
             kind: PaymentKind::Data,
             model: candidate.pay_to.clone(),
             tick_id: None,
         });
-        self.budget.record_spend(micros);
         self.log.push(Payment {
             id: Uuid::now_v7(),
             tick_id: ctx.tick_id,

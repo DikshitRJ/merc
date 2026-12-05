@@ -10,7 +10,7 @@ Model providers behind traits, the real clients, the capped x402 payer, the budg
 - `ModelError`.
 - `CloudflareLlm` (Investigate, Second look, Plan), `JevClient` (Triage, Judge), `CloudflareEmbedder`. They all send requests through `Gateway`, which pays with x402.
 - `X402Payer`, `PayerConfig`, `PaymentLog`, `ledger_batches`: the capped payer and the payment record.
-- `BudgetTracker`, `BudgetMode`: Healthy, Frugal, Survival, Wind-down. `models_allowed()` is false in the last two.
+- `BudgetTracker`, `BudgetMode`: Healthy, Frugal, Survival, Wind-down. `models_allowed()` is false in the last two. `try_reserve(micros)` checks and books a payment under one lock. Use it, not `state()` then `record_spend()`.
 - `PromptStore`, `PromptSet`: the prompt loader. `reload_on_sighup` keeps the old set when a new one is bad.
 
 ## Rules

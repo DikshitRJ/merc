@@ -207,6 +207,26 @@ impl BudgetTracker {
         )
     }
 
+    /// Checks that a call costing `micros` fits and books it in one step, under one lock.
+    ///
+    /// Returns false, and books nothing, when the mode forbids models or `micros` is more than
+    /// what is left. Use this instead of `state` followed by `record_spend`: two callers can
+    /// otherwise both read the same balance and both pay.
+    #[must_use]
+    pub fn try_reserve(&self, micros: u64) -> bool {
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = self.config.state(
+            inner.net_profit_7d_micros,
+            inner.spent_micros,
+            inner.wind_down,
+        );
+        if !state.can_afford(micros) {
+            return false;
+        }
+        inner.spent_micros = inner.spent_micros.saturating_add(micros);
+        true
+    }
+
     /// Books a payment of `micros` against today.
     pub fn record_spend(&self, micros: u64) {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);

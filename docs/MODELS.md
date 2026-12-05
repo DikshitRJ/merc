@@ -232,7 +232,7 @@ All amounts are integer micro-USD (1e-6 USD). There are no floats.
 | Wind-down | NAV is below the vault's wind-down floor | none. Sell side only |
 
 - `BudgetTracker` is shared by the x402 payer, which books each payment, and the graph, which reads the mode.
-- Every model client checks the mode itself and returns `ModelError::Budget` in Survival and Wind-down. The graph skips the step before it asks.
+- Every model client checks the mode itself and returns `ModelError::Budget` in Survival and Wind-down. Every graph step that calls a model checks the mode first, so a tick that enters Survival after Triage ends with no trade. An RFQ in Survival is declined, not failed. The x402 payer checks the budget and books the spend in one step (`BudgetTracker::try_reserve`), so parallel calls cannot all pay from the same balance. Payments are stored when a tick or an RFQ ends, also when it fails.
 - Every payment is a row in `payments`. `ledger_batches` groups rows into `merc.payments.v1` messages for the HCS ledger topic.
 
 ---

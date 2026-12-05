@@ -37,6 +37,7 @@ struct DecisionState {
     judges: VecDeque<JudgeAnswer>,
     triage_calls: usize,
     judge_calls: usize,
+    judge_snapshots: Vec<Value>,
 }
 
 /// A decision model with fixed answers. Judge answers come from a queue; the last one
@@ -60,6 +61,7 @@ impl FakeDecisionModel {
                 judges: VecDeque::new(),
                 triage_calls: 0,
                 judge_calls: 0,
+                judge_snapshots: Vec::new(),
             }),
         }
     }
@@ -79,6 +81,30 @@ impl FakeDecisionModel {
             p_raw: prob(p_raw_ppm).expect("p_raw ppm"),
         });
         self
+    }
+
+    /// Queues a Judge answer like [`Self::with_judge`], but the top label has probability
+    /// `label_ppm` instead of 0.9.
+    ///
+    /// # Panics
+    /// Panics when a ppm value is above 1,000,000 (a test bug).
+    #[must_use]
+    #[allow(clippy::expect_used)]
+    pub fn with_judge_confidence(self, label: Label, p_raw_ppm: u32, label_ppm: u32) -> Self {
+        let mut probs = LabelProbs::new();
+        probs.insert(label, prob(label_ppm).expect("label ppm"));
+        lock(&self.state).judges.push_back(JudgeAnswer {
+            label,
+            label_probs: probs,
+            p_raw: prob(p_raw_ppm).expect("p_raw ppm"),
+        });
+        self
+    }
+
+    /// The snapshot that each Judge call received, so a test can see what Jev would read.
+    #[must_use]
+    pub fn judge_snapshots(&self) -> Vec<Value> {
+        lock(&self.state).judge_snapshots.clone()
     }
 
     /// How many times Triage ran.
@@ -105,9 +131,10 @@ impl DecisionModel for FakeDecisionModel {
         })
     }
 
-    async fn judge(&self, _snapshot: &Value, _evidence: &str) -> Result<JudgeAnswer, ModelError> {
+    async fn judge(&self, snapshot: &Value, _evidence: &str) -> Result<JudgeAnswer, ModelError> {
         let mut state = lock(&self.state);
         state.judge_calls = state.judge_calls.saturating_add(1);
+        state.judge_snapshots.push(snapshot.clone());
         let answer = if state.judges.len() > 1 {
             state.judges.pop_front()
         } else {
@@ -145,6 +172,7 @@ struct LlmState {
     investigations: usize,
     plan_attempts: usize,
     plan_contexts: Vec<Value>,
+    look_contexts: Vec<(LlmStep, Value)>,
 }
 
 /// An LLM with scripted tool calls. Plan scripts come from a queue; the last one repeats.
@@ -200,6 +228,12 @@ impl FakeLlm {
         state.investigations.saturating_add(state.plan_attempts)
     }
 
+    /// The step and context of each Investigate and Second look run.
+    #[must_use]
+    pub fn look_contexts(&self) -> Vec<(LlmStep, Value)> {
+        lock(&self.state).look_contexts.clone()
+    }
+
     /// The context of each Plan attempt, so a test can see the lean-checker error fed back.
     #[must_use]
     pub fn plan_contexts(&self) -> Vec<Value> {
@@ -210,13 +244,14 @@ impl FakeLlm {
 impl Llm for FakeLlm {
     async fn investigate<T: ToolCaller>(
         &self,
-        _step: LlmStep,
-        _context: &Value,
+        step: LlmStep,
+        context: &Value,
         tools: &T,
     ) -> Result<String, ModelError> {
         let (calls, summary) = {
             let mut state = lock(&self.state);
             state.investigations = state.investigations.saturating_add(1);
+            state.look_contexts.push((step, context.clone()));
             (state.investigate_calls.clone(), state.summary.clone())
         };
         for (name, input) in calls {

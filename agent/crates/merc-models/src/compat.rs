@@ -238,6 +238,11 @@ impl CloudflareLlm {
         let mut tool_rounds = 0_u32;
         let mut retries = 1_u32;
         loop {
+            // A paid round may have used the rest of the budget: check before every request.
+            let mode = self.budget.state().mode;
+            if !mode.models_allowed() {
+                return Err(ModelError::Budget(mode.as_str().to_owned()));
+            }
             let allow_tools = tool_rounds < self.config.max_tool_rounds && !defs.is_empty();
             let mut body = json!({"model": model, "messages": messages});
             if let (true, Some(map)) = (allow_tools, body.as_object_mut()) {
