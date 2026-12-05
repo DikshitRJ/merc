@@ -9,8 +9,10 @@ MercVault: the Hedera smart contract that holds Merc's funds and enforces its li
 - `src/MercVault.sol`, `src/MercVaultStorage.sol`: UUPS implementation and ERC-7201 storage.
 - `src/adapters/`: Stader (rate, stake, unStake, withdraw), Infinity Pool (ratio, enter, leave), SaucerSwap V2 as external linked libraries.
 - `src/libraries/`: FixedPoint, RangeMath, HederaTokens, HederaSchedule, Nav (pure NAV math) and Pooling (external library: share token, deposit, withdraw queue, NAV, settle, snapshot, wind-down, watchdog checks).
+- `src/testnet/`: `TestnetStader.sol`, the Stader stand-in for Hedera testnet (own HTS HBARX token, settable R and delay). Testnet only: never a vault dependency and never deployed on mainnet ([ADR 0037](../docs/adr/0037-testnet-stand-ins.md)).
 - `script/`: `Deploy.s.sol` (libraries, implementation, proxy), `Configure.s.sol` (tokens, first heartbeat and watchdog), `Upgrade.s.sol`, and `MercScript.sol` (env helpers). Steps and env names: [MercVault.md §9](../docs/contracts/MercVault.md#9-deployment).
 - `test/unit`: goldens from TOOLS.md, library tests, and vault suites on `test/utils/VaultTestBase.sol`. `MercVault.Rfq.t.sol` covers `fillQuote` and the EIP-712 vector. `MercVault.Hedging.t.sol` covers `mintAtValue`, `redeem` and `completeWithdrawal`. `MercVault.Pooling.t.sol` covers the share token, `deposit`, `requestWithdraw` and NAV. `MercVault.Books.t.sol` covers `settle`, `snapshot`, `windDown` and the NAV limits. `Nav.t.sol` covers the pure math.
+- `test/unit/TestnetStader.t.sol` and `TestnetStader.Vault.t.sol` cover the stand-in on the mock HTS and one vault redeem through it.
 - `test/mocks`: HTS (with a share token and KYC table) and HSS mocks (etched at 0x167 and 0x16b), Stader and Infinity Pool (they mint, burn and pay), V2 pool and position manager.
 - `test/fork`: few, deterministic checks against Hedera mainnet. System contract and Stader answers come from `eth_call` through the relay, because a Foundry fork cannot run 0x16b and reads native balances in weibars.
 - Pool rules from the PR 31 review ([ADR 0033](../docs/adr/0033-dead-shares-and-entry-shares.md)): the first deposit leaves `DEAD_SHARES` in the vault, the entry price covers `entryShares` only, and a request that cannot pay or return shares goes to the end of the queue.
@@ -38,4 +40,4 @@ forge fmt --check && forge build --sizes && npx --yes solhint@6 --quiet 'src/**/
 ```
 
 ## Links
-[MercVault.md](../docs/contracts/MercVault.md), ADRs [0012](../docs/adr/0012-mercvault-uups-foundry.md), [0013](../docs/adr/0013-roles-agent-guardian.md), [0014](../docs/adr/0014-hedera-schedules.md), [0016](../docs/adr/0016-saucerswap-v2-bands.md), [0027](../docs/adr/0027-scripted-deploy-and-checked-upgrades.md), [0031](../docs/adr/0031-pooling-nav-and-settle.md).
+[MercVault.md](../docs/contracts/MercVault.md), ADRs [0012](../docs/adr/0012-mercvault-uups-foundry.md), [0013](../docs/adr/0013-roles-agent-guardian.md), [0014](../docs/adr/0014-hedera-schedules.md), [0016](../docs/adr/0016-saucerswap-v2-bands.md), [0027](../docs/adr/0027-scripted-deploy-and-checked-upgrades.md), [0031](../docs/adr/0031-pooling-nav-and-settle.md), [0037](../docs/adr/0037-testnet-stand-ins.md).

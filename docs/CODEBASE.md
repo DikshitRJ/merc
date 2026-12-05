@@ -600,6 +600,10 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/src/libraries/Pooling.sol`
 - `contracts/src/libraries/RangeMath.sol`
 
+**`contracts/src/testnet/`**
+
+- `contracts/src/testnet/TestnetStader.sol`
+
 **`contracts/test/fork/`**
 
 - `contracts/test/fork/Hedging.fork.t.sol`
@@ -641,6 +645,8 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `contracts/test/unit/MercVault.Upgrade.t.sol`
 - `contracts/test/unit/Nav.t.sol`
 - `contracts/test/unit/RangeMath.t.sol`
+- `contracts/test/unit/TestnetStader.Vault.t.sol`
+- `contracts/test/unit/TestnetStader.t.sol`
 
 **`contracts/test/utils/`**
 
