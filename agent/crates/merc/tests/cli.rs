@@ -176,3 +176,65 @@ fn identity_publish_names_the_missing_ens_settings() {
         "{err}"
     );
 }
+
+/// Runs `merc topics ...` with only the Hedera operator variables. Topics need no Postgres.
+fn topics(args: &[&str], extra: &[(&str, &str)]) -> Output {
+    let mut all = vec!["topics"];
+    all.extend_from_slice(args);
+    merc(&all, extra)
+}
+
+const TOPIC_NAMES: [&str; 5] = [
+    "HCS_TOPIC_DECISIONS",
+    "HCS_TOPIC_JUDGMENTS",
+    "HCS_TOPIC_LEDGER",
+    "HCS_TOPIC_PLAYBOOK",
+    "HCS_TOPIC_OPS",
+];
+
+#[test]
+fn topics_create_is_a_dry_run_without_confirm() {
+    let out = topics(&["create"], &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let shown = text(&out.stdout);
+    assert!(shown.contains("dry run"), "{shown}");
+    assert!(shown.contains("--confirm"), "{shown}");
+    for name in TOPIC_NAMES {
+        assert!(shown.contains(name), "{name} is missing: {shown}");
+    }
+    assert!(
+        !shown.contains("0.0."),
+        "a dry run prints no topic id: {shown}"
+    );
+}
+
+#[test]
+fn topics_create_confirm_names_every_missing_operator_setting() {
+    let out = topics(&["create", "--confirm"], &[]);
+    assert!(!out.status.success());
+    let err = text(&out.stderr);
+    assert!(
+        err.contains("HEDERA_AGENT_ACCOUNT_ID") && err.contains("HEDERA_AGENT_PRIVATE_KEY"),
+        "{err}"
+    );
+}
+
+#[test]
+fn topics_create_confirm_refuses_a_bad_network_and_a_bad_key_without_echoing_the_key() {
+    let env = [
+        ("HEDERA_AGENT_ACCOUNT_ID", "0.0.1234"),
+        ("HEDERA_AGENT_PRIVATE_KEY", "0xsecret-key-value"),
+    ];
+    let out = topics(&["create", "--confirm"], &env);
+    assert!(!out.status.success());
+    let err = text(&out.stderr);
+    assert!(err.contains("not a valid key"), "{err}");
+    assert!(!err.contains("secret-key-value"), "{err}");
+    assert!(!text(&out.stdout).contains("0.0."));
+
+    let mut bad = env.to_vec();
+    bad.push(("HEDERA_NETWORK", "marker-network"));
+    let out = topics(&["create", "--confirm"], &bad);
+    assert!(!out.status.success());
+    assert!(text(&out.stderr).contains("HEDERA_NETWORK"));
+}

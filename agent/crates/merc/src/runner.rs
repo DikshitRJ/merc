@@ -23,6 +23,7 @@ use tokio::sync::watch;
 use crate::front::{self, AnyDeposits, AnyEmbedder, Front};
 use crate::identity_cmd::{self, IdentityAction};
 use crate::settings::Settings;
+use crate::topics_cmd::TopicsAction;
 use crate::{demo, live, models};
 
 /// A command after parsing.
@@ -46,6 +47,8 @@ pub enum Action {
     Heartbeat,
     /// Print or publish the identity records.
     Identity(IdentityAction),
+    /// Create the HCS topics. `main` runs it before the settings load, so `run` never sees it.
+    Topics(TopicsAction),
 }
 
 /// Runs `action` with `settings`.
@@ -289,7 +292,9 @@ where
             println!("heartbeat {}", tx.tx_id);
             Ok(())
         }
-        Action::Migrate | Action::CheckConfig { .. } | Action::Identity(_) => Ok(()),
+        Action::Migrate | Action::CheckConfig { .. } | Action::Identity(_) | Action::Topics(_) => {
+            Ok(())
+        }
     }
 }
 

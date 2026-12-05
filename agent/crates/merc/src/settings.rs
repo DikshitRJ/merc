@@ -5,8 +5,10 @@
 //! lists every missing name. Error text never contains a value, so keys stay out of logs.
 //!
 //! Imports: `merc-graph` (config types), `merc-domain` (units), `sha2` (prompt hashes).
-//! Exports: [`Settings`], [`LiveSettings`], [`IdentitySettings`], [`long_zero`], [`parse_ppm`].
-//! Functions: [`Settings::from_lookup`], [`Settings::from_env`], [`hash_prompts`].
+//! Exports: [`Settings`], [`LiveSettings`], [`IdentitySettings`], [`OperatorSettings`], [`long_zero`],
+//! [`parse_ppm`].
+//! Functions: [`Settings::from_lookup`], [`Settings::from_env`], [`OperatorSettings::from_lookup`],
+//! [`OperatorSettings::from_env`], [`hash_prompts`].
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -98,6 +100,62 @@ pub struct Settings {
     pub pay: merc_api::PayConfig,
     /// The identity records (merc.eth, ERC-8004).
     pub identity: IdentitySettings,
+}
+
+/// The Hedera operator alone: what `merc topics` needs, before any topic exists.
+#[derive(Clone)]
+pub struct OperatorSettings {
+    /// `testnet` or `mainnet`.
+    pub network: String,
+    /// The operator account, `0.0.n`. It pays the fees and is the submit key owner.
+    pub account: String,
+    /// The operator ECDSA key in hex. Never printed.
+    pub key: String,
+}
+
+impl std::fmt::Debug for OperatorSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OperatorSettings")
+            .field("network", &self.network)
+            .field("account", &self.account)
+            .finish_non_exhaustive()
+    }
+}
+
+impl OperatorSettings {
+    /// Operator settings from the process environment.
+    ///
+    /// # Errors
+    /// Returns one error that names every missing or wrong variable.
+    pub fn from_env() -> Result<Self> {
+        Self::from_lookup(&|name| std::env::var(name).ok())
+    }
+
+    /// Operator settings from a lookup function.
+    ///
+    /// # Errors
+    /// Returns one error that names every missing or wrong variable. It never holds a value.
+    pub fn from_lookup(get: &dyn Fn(&str) -> Option<String>) -> Result<Self> {
+        let mut r = Reader {
+            get,
+            problems: Vec::new(),
+        };
+        let network = r.opt("HEDERA_NETWORK", "testnet");
+        if network != "testnet" && network != "mainnet" {
+            r.problems
+                .push("HEDERA_NETWORK is not testnet or mainnet".to_owned());
+        }
+        let account = r.req("HEDERA_AGENT_ACCOUNT_ID");
+        let key = r.req("HEDERA_AGENT_PRIVATE_KEY");
+        if !r.problems.is_empty() {
+            bail!("bad configuration:\n  {}", r.problems.join("\n  "));
+        }
+        Ok(Self {
+            network,
+            account,
+            key,
+        })
+    }
 }
 
 /// Reads variables and remembers the names that are missing or wrong.
@@ -496,5 +554,41 @@ mod tests {
         let a = long_zero("0.0.834116").unwrap();
         assert_eq!(a.to_string(), "0x00000000000000000000000000000000000cba44");
         assert!(long_zero("834116").is_err());
+    }
+
+    #[test]
+    fn operator_settings_default_to_testnet_and_name_every_problem() {
+        let lookup = |pairs: &'static [(&'static str, &'static str)]| {
+            OperatorSettings::from_lookup(&move |name| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| (*v).to_owned())
+            })
+        };
+        let ok = lookup(&[
+            ("HEDERA_AGENT_ACCOUNT_ID", "0.0.1234"),
+            ("HEDERA_AGENT_PRIVATE_KEY", "0xkey"),
+        ])
+        .unwrap();
+        assert_eq!(ok.network, "testnet");
+        assert_eq!(ok.account, "0.0.1234");
+        let missing = lookup(&[]).unwrap_err().to_string();
+        assert!(
+            missing.contains("HEDERA_AGENT_ACCOUNT_ID")
+                && missing.contains("HEDERA_AGENT_PRIVATE_KEY"),
+            "{missing}"
+        );
+        let bad = lookup(&[
+            ("HEDERA_NETWORK", "previewnet"),
+            ("HEDERA_AGENT_ACCOUNT_ID", "0.0.1"),
+            ("HEDERA_AGENT_PRIVATE_KEY", "0xsecret"),
+        ])
+        .unwrap_err()
+        .to_string();
+        assert!(
+            bad.contains("HEDERA_NETWORK") && !bad.contains("secret"),
+            "{bad}"
+        );
     }
 }
