@@ -176,17 +176,17 @@ pub struct Fill {
     #[schemars(with = "crate::schema_types::SideSchema")]
     pub side: Side,
     /// Token amount in base units.
-    #[schemars(with = "u128")]
+    #[schemars(with = "crate::schema_types::MoneySchema")]
     pub amount: Amount,
     /// Average price, 1e8.
-    #[schemars(with = "u128")]
+    #[schemars(with = "crate::schema_types::MoneySchema")]
     pub avg_price: Price,
     /// Transaction id.
     pub tx_id: String,
     /// Seller label at fill time.
     pub label: Option<Label>,
     /// Realised P&L in base units of the underlying, once closed.
-    #[schemars(with = "Option<i128>")]
+    #[schemars(with = "Option<crate::schema_types::SignedMoneySchema>")]
     pub pnl: Option<Pnl>,
     /// Fill time.
     pub at: DateTime<Utc>,

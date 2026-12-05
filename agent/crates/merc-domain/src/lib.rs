@@ -25,6 +25,8 @@ mod schema_types;
 pub mod serde_util;
 
 #[cfg(test)]
+mod money_tests;
+#[cfg(test)]
 mod schema_tests;
 
 pub use card::{Card, Judgment, Label, LabelProbs};

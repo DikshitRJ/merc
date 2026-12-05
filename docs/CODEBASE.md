@@ -343,6 +343,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/crates/merc-domain/src/hash.rs`
 - `agent/crates/merc-domain/src/history.rs`
 - `agent/crates/merc-domain/src/lib.rs`
+- `agent/crates/merc-domain/src/money_tests.rs`
 - `agent/crates/merc-domain/src/observation.rs`
 - `agent/crates/merc-domain/src/plan.rs`
 - `agent/crates/merc-domain/src/receipt.rs`

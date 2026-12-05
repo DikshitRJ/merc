@@ -55,9 +55,7 @@ expression: schema_for!(Card)
     },
     "r_min": {
       "description": "Lowest redemption value assumed over the horizon, 1e8.",
-      "type": "integer",
-      "format": "uint128",
-      "minimum": 0
+      "$ref": "#/$defs/Money"
     },
     "rfq_id": {
       "description": "The RFQ it prices, if any.",
@@ -129,6 +127,19 @@ expression: schema_for!(Card)
           "description": "Signs the backing is broken.",
           "type": "string",
           "const": "exploit_pattern"
+        }
+      ]
+    },
+    "Money": {
+      "description": "Non-negative integer. Use a decimal string above 18446744073709551615.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9]+$"
         }
       ]
     },

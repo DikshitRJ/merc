@@ -29,7 +29,7 @@ pub struct Observation {
     #[schemars(with = "crate::schema_types::TokenSchema")]
     pub token: Token,
     /// Redemption value R (HBARX) or rho (xSAUCE), 1e8, rounded down.
-    #[schemars(with = "u128")]
+    #[schemars(with = "crate::schema_types::MoneySchema")]
     pub rate: Price,
     /// The main pool of the token.
     pub pool: PoolState,
@@ -50,16 +50,16 @@ pub struct PoolState {
     /// Pool EVM address.
     pub address: String,
     /// Pool price (underlying per token), 1e8.
-    #[schemars(with = "u128")]
+    #[schemars(with = "crate::schema_types::MoneySchema")]
     pub price: Price,
     /// Pool fee in bps.
     #[schemars(with = "u16")]
     pub fee_bps: Bps,
     /// Token reserve in base units (constant-product view).
-    #[schemars(with = "u128")]
+    #[schemars(with = "crate::schema_types::MoneySchema")]
     pub reserve_token: Amount,
     /// Underlying reserve in base units (constant-product view).
-    #[schemars(with = "u128")]
+    #[schemars(with = "crate::schema_types::MoneySchema")]
     pub reserve_underlying: Amount,
 }
 
@@ -86,10 +86,10 @@ pub struct SwapEvent {
     #[schemars(with = "crate::schema_types::SideSchema")]
     pub side: Side,
     /// Token amount in base units.
-    #[schemars(with = "u128")]
+    #[schemars(with = "crate::schema_types::MoneySchema")]
     pub amount: Amount,
     /// Average swap price, 1e8.
-    #[schemars(with = "u128")]
+    #[schemars(with = "crate::schema_types::MoneySchema")]
     pub price: Price,
     /// Consensus time.
     pub at: DateTime<Utc>,

@@ -24,11 +24,14 @@ Types every Merc crate shares. No I/O.
 | `src/records.rs` | stored records and their stable text ids |
 | `src/hash.rs` | `Hash32`, `EvmAddress` |
 | `src/serde_util.rs` | integers as decimal strings |
-| `src/schema_types.rs` | schema-only mirrors of `Token` and `Side` |
+| `src/schema_types.rs` | schema-only mirrors of `Token` and `Side`, and the money schemas |
+| `src/money_tests.rs` | round trips of every money type through `serde_json::Value` |
 | `src/schema_tests.rs`, `src/snapshots/` | insta snapshots of the JSON schemas |
 
 ## Rules
 - No I/O, no async. Money stays in `merc-math` units; no floats.
+- Money fields use the `merc-math` units, which read an integer or a decimal string. Their schema is `MoneySchema` or `SignedMoneySchema` (ADR 0034). Never write `with = "u128"`.
+- `Plan::validate` rejects a zero lower edge, because `avg_fill` rejects it later. `Hash32::parse` accepts hex digits only.
 - Every type has serde and a `schemars` schema. Model-facing types use `deny_unknown_fields`.
 - Text ids (`Label`, `ActionCall`, ...) are stored in the database and named in prompts. Never rename one.
 - A changed schema snapshot is a contract change: update prompts and docs in the same PR, then `cargo insta accept`.

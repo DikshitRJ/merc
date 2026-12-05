@@ -87,11 +87,11 @@ pub struct HistoryQuery {
     pub outcome: Option<HistoryOutcome>,
     /// Minimum amount in base units (fills, RFQs).
     #[serde(default)]
-    #[schemars(with = "Option<u128>")]
+    #[schemars(with = "Option<crate::schema_types::MoneySchema>")]
     pub min_amount: Option<Amount>,
     /// Maximum amount in base units (fills, RFQs).
     #[serde(default)]
-    #[schemars(with = "Option<u128>")]
+    #[schemars(with = "Option<crate::schema_types::MoneySchema>")]
     pub max_amount: Option<Amount>,
     /// Sort order.
     #[serde(default)]

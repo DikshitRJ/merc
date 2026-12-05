@@ -42,23 +42,27 @@ expression: schema_for!(HistoryQuery)
     },
     "max_amount": {
       "description": "Maximum amount in base units (fills, RFQs).",
-      "type": [
-        "integer",
-        "null"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money"
+        },
+        {
+          "type": "null"
+        }
       ],
-      "format": "uint128",
-      "default": null,
-      "minimum": 0
+      "default": null
     },
     "min_amount": {
       "description": "Minimum amount in base units (fills, RFQs).",
-      "type": [
-        "integer",
-        "null"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money"
+        },
+        {
+          "type": "null"
+        }
       ],
-      "format": "uint128",
-      "default": null,
-      "minimum": 0
+      "default": null
     },
     "outcome": {
       "description": "Outcome filter (fills).",
@@ -240,6 +244,19 @@ expression: schema_for!(HistoryQuery)
           "description": "Signs the backing is broken.",
           "type": "string",
           "const": "exploit_pattern"
+        }
+      ]
+    },
+    "Money": {
+      "description": "Non-negative integer. Use a decimal string above 18446744073709551615.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9]+$"
         }
       ]
     },

@@ -40,9 +40,7 @@ expression: schema_for!(Observation)
     },
     "rate": {
       "description": "Redemption value R (HBARX) or rho (xSAUCE), 1e8, rounded down.",
-      "type": "integer",
-      "format": "uint128",
-      "minimum": 0
+      "$ref": "#/$defs/Money"
     },
     "swaps": {
       "description": "Recent swaps in the pool, newest first.",
@@ -75,6 +73,19 @@ expression: schema_for!(Observation)
     "code_hashes"
   ],
   "$defs": {
+    "Money": {
+      "description": "Non-negative integer. Use a decimal string above 18446744073709551615.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        }
+      ]
+    },
     "PoolState": {
       "description": "State of a pool at observation time.",
       "type": "object",
@@ -92,21 +103,15 @@ expression: schema_for!(Observation)
         },
         "price": {
           "description": "Pool price (underlying per token), 1e8.",
-          "type": "integer",
-          "format": "uint128",
-          "minimum": 0
+          "$ref": "#/$defs/Money"
         },
         "reserve_token": {
           "description": "Token reserve in base units (constant-product view).",
-          "type": "integer",
-          "format": "uint128",
-          "minimum": 0
+          "$ref": "#/$defs/Money"
         },
         "reserve_underlying": {
           "description": "Underlying reserve in base units (constant-product view).",
-          "type": "integer",
-          "format": "uint128",
-          "minimum": 0
+          "$ref": "#/$defs/Money"
         }
       },
       "additionalProperties": false,
@@ -143,9 +148,7 @@ expression: schema_for!(Observation)
         },
         "amount": {
           "description": "Token amount in base units.",
-          "type": "integer",
-          "format": "uint128",
-          "minimum": 0
+          "$ref": "#/$defs/Money"
         },
         "at": {
           "description": "Consensus time.",
@@ -154,9 +157,7 @@ expression: schema_for!(Observation)
         },
         "price": {
           "description": "Average swap price, 1e8.",
-          "type": "integer",
-          "format": "uint128",
-          "minimum": 0
+          "$ref": "#/$defs/Money"
         },
         "side": {
           "description": "Trader side: `sell` means the trader sold the token into the pool.",
