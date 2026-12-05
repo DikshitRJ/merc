@@ -4,6 +4,9 @@
 //! payer and a 10-minute expiry, and returns the schedule id. The depositor signs the schedule
 //! to deposit. Merc never holds an unsigned claim on the depositor's HBAR.
 //!
+//! A checkout never sends HBAR. The payer may not be Merc's own account (the chain layer refuses it),
+//! and the amount must fit the room left under the deposit cap.
+//!
 //! Imports: `merc-chain` (`VaultReader`, `DepositScheduler`), `merc-domain` (`EvmAddress`, `Amount`),
 //! `axum`, `chrono`, `serde`, `schemars`.
 //! Exports: [`Deposits`], [`UcpDeposits`], [`NoDeposits`], [`Offer`], [`Checkout`],
@@ -134,10 +137,24 @@ impl<C: VaultReader + DepositScheduler + 'static> Deposits for UcpDeposits<C> {
             ));
         }
         let tinybars = parse_hbar(&args.amount_hbar)?;
+        // A schedule carries the amount as a signed 64-bit number of tinybars.
+        if i64::try_from(tinybars).is_err() {
+            return Err(ApiError::BadInput(
+                "amount_hbar is above the largest amount Hedera accepts".to_owned(),
+            ));
+        }
         let limits = self.chain.limits().await.map_err(|e| internal(&e))?;
         if tinybars > limits.deposit_cap.get() {
             return Err(ApiError::BadInput(
                 "amount_hbar is above the deposit cap".to_owned(),
+            ));
+        }
+        // The vault refuses a deposit that leaves no room under the cap. Refuse it here, so
+        // Merc does not pay the create fee of a schedule that must fail.
+        let nav = self.chain.nav().await.map_err(|e| internal(&e))?;
+        if nav.get().saturating_add(tinybars) > limits.deposit_cap.get() {
+            return Err(ApiError::BadInput(
+                "amount_hbar does not fit in the room left under the deposit cap".to_owned(),
             ));
         }
         let expires_at = Utc::now()
@@ -147,7 +164,7 @@ impl<C: VaultReader + DepositScheduler + 'static> Deposits for UcpDeposits<C> {
             .chain
             .schedule_deposit(&self.vault, depositor, Amount::new(tinybars), expires_at)
             .await
-            .map_err(|e| internal(&e))?;
+            .map_err(|e| schedule_failed(&e))?;
         Ok(Checkout {
             schedule_id: schedule.schedule_id,
             expires_at: schedule.expires_at,
@@ -163,6 +180,15 @@ impl<C: VaultReader + DepositScheduler + 'static> Deposits for UcpDeposits<C> {
 fn internal(error: &merc_chain::ChainError) -> ApiError {
     tracing::error!(%error, "the deposit side failed");
     ApiError::Internal
+}
+
+/// Maps a failed schedule. Input the chain layer refuses (for example a payer that is Merc's own
+/// account) is the caller's error; everything else is hidden as `internal`.
+fn schedule_failed(error: &merc_chain::ChainError) -> ApiError {
+    match error {
+        merc_chain::ChainError::InvalidInput(what) => ApiError::BadInput(format!("invalid {what}")),
+        other => internal(other),
+    }
 }
 
 /// Deposits that are not configured: every call fails with `unavailable`.
@@ -182,13 +208,23 @@ impl Deposits for NoDeposits {
     }
 }
 
-/// True for `shard.realm.num` with decimal digits only.
+/// True for `shard.realm.num` with decimal digits only, as numbers that fit in 64 bits. The account
+/// number is above 0: `0.0.0` is no account.
 fn valid_account(text: &str) -> bool {
-    let parts: Vec<&str> = text.split('.').collect();
-    parts.len() == 3
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && p.len() <= 19 && p.bytes().all(|b| b.is_ascii_digit()))
+    let number = |p: &str| {
+        if p.bytes().all(|b| b.is_ascii_digit()) {
+            p.parse::<u64>().ok()
+        } else {
+            None
+        }
+    };
+    let mut parts = text.split('.');
+    let (Some(shard), Some(realm), Some(num), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    number(shard).is_some() && number(realm).is_some() && number(num).is_some_and(|n| n != 0)
 }
 
 /// Parses a decimal HBAR amount into tinybars. No sign, no exponent, at most 8 decimals, above 0.
@@ -324,7 +360,17 @@ mod tests {
     #[test]
     fn account_ids_are_three_numbers() {
         assert!(valid_account("0.0.1234"));
-        for bad in ["", "0.0", "0.0.x", "0.0.1.2", "0..1", "0.0.-1", "0x1234"] {
+        for bad in [
+            "",
+            "0.0",
+            "0.0.x",
+            "0.0.1.2",
+            "0..1",
+            "0.0.-1",
+            "0x1234",
+            "0.0.0",
+            "0.0.99999999999999999999",
+        ] {
             assert!(!valid_account(bad), "{bad:?}");
         }
     }

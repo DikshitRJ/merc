@@ -27,6 +27,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 const VAULT: &str = "0x1111111111111111111111111111111111111111";
+/// The account of the fake chain's operator (Merc's own account).
+const OPERATOR: &str = "0.0.9999";
 const PAY_TO: &str = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
 
 /// A desk that only knows its status.
@@ -121,11 +123,19 @@ struct Stack {
 /// Starts the full app on a free port. The facilitator URL points to a closed port, so no
 /// payment can ever verify.
 async fn serve() -> Stack {
-    let chain = Arc::new(
+    serve_with(
         FakeChain::new()
             .with_limits(limits())
-            .with_share_price(Price::new(110_000_000)),
-    );
+            .with_nav(Amount::new(1_000_000_000_000))
+            .with_share_price(Price::new(110_000_000))
+            .with_operator(OPERATOR),
+    )
+    .await
+}
+
+/// Like [`serve`], on a given fake chain.
+async fn serve_with(chain: FakeChain) -> Stack {
+    let chain = Arc::new(chain);
     let reads = Arc::new(FakeReads::default());
     let deposits = Arc::new(UcpDeposits::new(
         chain.clone(),
@@ -349,6 +359,85 @@ async fn checkout_refuses_bad_input_and_schedules_nothing() {
         assert_eq!(body["error"], "bad_input", "{case}");
     }
     assert!(stack.chain.calls().is_empty(), "nothing may be scheduled");
+}
+
+/// Posts a checkout and returns the HTTP status and the error code.
+async fn checkout_status(stack: &Stack, case: &Value) -> (u16, Value) {
+    let response = reqwest::Client::new()
+        .post(format!("{}/ucp/checkout", stack.url))
+        .json(case)
+        .send()
+        .await
+        .unwrap();
+    (response.status().as_u16(), response.json().await.unwrap())
+}
+
+/// Review of PR 34, blocker: the operator signs the `ScheduleCreate`, so a schedule with the
+/// operator as payer would run at once with Merc's HBAR. The checkout refuses it.
+#[tokio::test]
+async fn checkout_refuses_the_operator_account_as_payer() {
+    let stack = serve().await;
+    let (status, body) = checkout_status(
+        &stack,
+        &json!({"depositor": OPERATOR, "amount_hbar": "20000"}),
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (400, Some("bad_input")),
+        "{body}"
+    );
+    assert!(stack.chain.calls().is_empty(), "nothing may be scheduled");
+}
+
+/// Review of PR 34, major: `0.0.0` is no account, and an amount above the signed 64-bit range
+/// is a client error, not a 500 from the chain layer.
+#[tokio::test]
+async fn checkout_refuses_a_zero_account_and_an_amount_beyond_i64() {
+    let huge_cap = FakeChain::new()
+        .with_limits(merc_chain::VaultLimits {
+            deposit_cap: Amount::new(u128::MAX / 4),
+            ..limits()
+        })
+        .with_nav(Amount::new(0))
+        .with_share_price(Price::new(110_000_000));
+    let stack = serve_with(huge_cap).await;
+    for case in [
+        json!({"depositor": "0.0.0", "amount_hbar": "100"}),
+        json!({"depositor": "0.0.1234", "amount_hbar": "100000000000"}), // 1e19 tinybars
+    ] {
+        let (status, body) = checkout_status(&stack, &case).await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (400, Some("bad_input")),
+            "{case}"
+        );
+    }
+    assert!(stack.chain.calls().is_empty(), "nothing may be scheduled");
+}
+
+/// Review of PR 34, minor: no schedule for an amount that cannot fit under the cap, since Merc
+/// pays the create fee and the vault would refuse the deposit.
+#[tokio::test]
+async fn checkout_refuses_an_amount_that_leaves_no_room_under_the_cap() {
+    let full = FakeChain::new()
+        .with_limits(limits())
+        .with_nav(Amount::new(4_990_000_000_000)) // cap 5e12: room for 100 HBAR
+        .with_share_price(Price::new(110_000_000));
+    let stack = serve_with(full).await;
+    let (status, _) = checkout_status(
+        &stack,
+        &json!({"depositor": "0.0.1234", "amount_hbar": "101"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert!(stack.chain.calls().is_empty(), "nothing may be scheduled");
+    let (status, _) = checkout_status(
+        &stack,
+        &json!({"depositor": "0.0.1234", "amount_hbar": "100"}),
+    )
+    .await;
+    assert_eq!(status, 200);
 }
 
 #[tokio::test]
