@@ -128,9 +128,9 @@ One ERC-7201 struct at `keccak256(abi.encode(uint256(keccak256("merc.storage.Mer
 | `lockedShares` | `mapping(address => uint256)` | mHBAR each holder has locked in the queue (appended in M6) |
 | `pendingTokens` | `mapping(address => uint256)` | token amount unstaked and not yet collected, valued in NAV (appended in M6) |
 | `saucePool`, `sauceToken` | `address` | SAUCE/WHBAR V2 pool and the SAUCE token it prices (appended in M6) |
-| `entryShares` | `mapping(address => uint256)` | shares each holder bought by deposit and still holds; `entryPrice` covers only these (appended after the PR 31 review) |
 | `settleDeadline` | `uint64` | second of the pending scheduled settle (appended in M6) |
 | `queueHead` | `uint256` | index of the first unpaid request in `withdrawQueue` (appended in M6) |
+| `entryShares` | `mapping(address => uint256)` | shares each holder bought by deposit and still holds; `entryPrice` covers only these; a deposit cuts it to the balance plus locked shares first (appended last, after the PR 31 review) |
 
 ---
 
@@ -191,7 +191,7 @@ stateDiagram-v2
 | `resume` | watchdog passes now, else `InvariantsBroken(reasons)`; agent if buy size ≤ `guardianAbove`, else guardian |
 | `createShareToken` | guardian; no share token yet; HBAR sent for the HTS fee |
 | `setSauceOracle` | guardian; the 30 minute tick average of the pool is readable |
-| `deposit` | not stopped or winding down; amount > 0; share token exists; depositor has KYC on mHBAR (HTS `isKyc`); NAV readable; shares > 0; `supply × price + deposit ≤ depositCap` (a cap of 0 blocks deposits); mints `d × N / NAV` rounded down (1:1 for the first deposit, which must be at least 1 HBAR and leaves 1,000,000 share units, `DEAD_SHARES`, in the vault for good, so the supply never returns to zero; error `DepositTooSmall`); records the weighted entry price over the shares the depositor bought; starts the loss basis at the first deposit and adds the deposit to it later; schedules the first settle |
+| `deposit` | not stopped or winding down; amount > 0; share token exists; depositor has KYC on mHBAR (HTS `isKyc`); NAV readable; shares > 0; `supply × price + deposit ≤ depositCap` (a cap of 0 blocks deposits); mints `d × N / NAV` rounded down (1:1 for the first deposit, which must be at least 1 HBAR and leaves 1,000,000 share units, `DEAD_SHARES`, in the vault for good, so the supply never returns to zero; error `DepositTooSmall`); records the weighted entry price over the shares the depositor bought and still holds (balance plus locked shares); starts the loss basis at the first deposit and adds the deposit to it later; schedules the first settle |
 | `requestWithdraw` | amount > 0; share token exists; the holder approved the vault; moves the shares into the vault and queues the request. Allowed after a stop and in wind-down. The shares stay in the supply, so they stay in the share price until settle burns them |
 | `settle` | agent, guardian or the vault. Collects the fees of the band positions into the vault (the positions stay open). Takes the share price once, from NAV. Pays up to 20 requests in order from `queueHead` at `shares × price` minus `performanceFeeBps` of `shares × (price − entry)` when the price is above the holder's entry price. Stops at the first request that the vault's HBAR cannot pay. A holder that refuses HBAR gets the shares back. If the share transfer fails too (for example the holder lost KYC), the request moves to the end of the queue and the shares stay locked until a later settle succeeds. Burns the paid shares once. Sets the loss basis to the new NAV, increments the day, emits `Settled` and `Snapshot`, starts the wind-down if NAV < `windDownFloor`, and schedules the next settle unless one is pending or the wind-down is done. If NAV cannot be read, it only emits the snapshot and schedules |
 | `snapshot` | agent, guardian or the vault. Emits `Snapshot` |
@@ -265,7 +265,7 @@ Scripts live in `contracts/script/`. They read the deploy/.env names below and n
 
 ```mermaid
 flowchart LR
-    A["Deploy.s.sol<br/>(deployer or guardian key)"] --> B["deploy StaderAdapter,<br/>InfinityPoolAdapter, SaucerV2Adapter"]
+    A["Deploy.s.sol<br/>(deployer or guardian key)"] --> B["deploy StaderAdapter, InfinityPoolAdapter,<br/>SaucerV2Adapter, Pooling"]
     B --> C["deploy MercVault implementation<br/>(linked)"]
     C --> D["deploy ERC1967Proxy<br/>initialize(agent, guardian, limits,<br/>positionManager, positionNft)"]
     D --> G["record VAULT_ADDRESS in deploy/.env"]

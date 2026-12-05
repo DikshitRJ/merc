@@ -11,10 +11,10 @@
 
 ## Decision
 
-- Every paid route carries the `x402-axum` layer (V2 exact scheme, USDC). `/v1/status` and `/openapi.json` are free. A test fails if an unpaid call reaches a handler.
+- Every paid route carries the `x402-axum` layer (V2 exact scheme, USDC). The facilitator client has a 15 second timeout. `/v1/playbook` settles before the handler runs, because it spends Merc's USDC on an embedding call. `/v1/status` and `/openapi.json` are free. A test fails if an unpaid call reaches a handler.
 - The read data comes through a `Reads` trait. `StoreReads` answers it with the existing typed queries of `merc-store`. No new SQL.
 - The checkout is `ScheduleCreate` of `MercVault.deposit()` with the depositor as payer and a 10-minute expiry (`DepositScheduler` in `merc-chain`). The depositor signs it. Merc pays only the create fee.
-- The checkout checks the account id, the amount (positive, at most 8 decimals) and the deposit cap before it calls the chain.
+- The checkout checks the account id, the amount (positive, at most 8 decimals, at most 2^63 - 1 tinybars) and the deposit cap, also the room that is left under it, before it calls the chain. `HieroSchedule` refuses the operator account as payer: the operator signs the create, and Hedera counts that signature on the schedule, so the deposit would run at once with Merc's HBAR.
 - `merc-api` gains the edges to `merc-chain`, `merc-models` and `merc-math`. The chain edge carries the scheduler. The other two carry the embedder and `brier`.
 - Identity records are pure builders in `merc-chain::identity`. Only the human sends them, with `merc identity publish --confirm`.
 - The UCP manifest has Merc's own shape until a stable UCP schema is pinned.

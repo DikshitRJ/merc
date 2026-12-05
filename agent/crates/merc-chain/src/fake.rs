@@ -113,6 +113,7 @@ struct State {
     accounts: HashMap<String, (AccountInfo, Vec<AccountTx>)>,
     contracts: HashMap<String, (ContractInfo, Vec<ContractLog>)>,
     fail_writes: Option<String>,
+    operator: Option<String>,
     clock: Option<DateTime<Utc>>,
 }
 
@@ -154,6 +155,13 @@ impl FakeChain {
     #[must_use]
     pub fn with_nav(self, nav: Amount) -> Self {
         self.state().nav = Some(nav);
+        self
+    }
+
+    /// Sets the operator account. A scheduled deposit with it as payer fails, like on Hedera.
+    #[must_use]
+    pub fn with_operator(self, account: &str) -> Self {
+        self.state().operator = Some(account.to_owned());
         self
     }
 
@@ -276,6 +284,9 @@ impl DepositScheduler for FakeChain {
         amount: Amount,
         expires_at: DateTime<Utc>,
     ) -> Result<ScheduleRef, ChainError> {
+        if self.state().operator.as_deref() == Some(depositor) {
+            return Err(ChainError::InvalidInput("depositor account"));
+        }
         self.write(ChainCall::ScheduleDeposit {
             vault: vault.clone(),
             depositor: depositor.to_owned(),

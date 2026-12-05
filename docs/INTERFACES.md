@@ -100,7 +100,8 @@ All routes return JSON. Unpaid requests get `402 Payment Required` with x402 pay
 | `GET /v1/brier` | Brier score of the last resolved calls, in ppm |
 | `GET /openapi.json` (free) | OpenAPI 3.1 (utoipa) |
 
-- `from` and `to` are RFC 3339 times. `limit` is 1 to 50 (default 20). A bad value gives 400 with `{"error": "bad_input"}`.
+- `from` and `to` are RFC 3339 times, and `from` must be before `to`. `limit` is 1 to 50 (default 20). `page` is 0 to 10000. `q` has at most 512 characters. A bad value, or a query string that does not parse, gives 400 with `{"error": "bad_input"}`.
+- `/v1/playbook` settles the payment before it runs, because it costs Merc an embedding call. A failed call is not refunded. The other paid routes settle after a successful reply. A call to the facilitator times out after 15 seconds.
 - The 402 reply carries the `PAYMENT-REQUIRED` header. The handler never runs before the payment verifies.
 - Not built yet: transaction ids in `/v1/books`, markouts in `/v1/fills`.
 
@@ -124,7 +125,7 @@ sequenceDiagram
     V-->>D: mHBAR
 ```
 
-- `POST /ucp/checkout` takes the same input as the MCP tool, as JSON: `{"depositor": "0.0.1234", "amount_hbar": "20000"}`. It returns 400 for a bad account id, a zero or negative amount, more than 8 decimals, or an amount above the deposit cap.
+- `POST /ucp/checkout` takes the same input as the MCP tool, as JSON: `{"depositor": "0.0.1234", "amount_hbar": "20000"}`. It returns 400 for a bad account id (`0.0.0` and Merc's own operator account included), a zero or negative amount, more than 8 decimals, an amount above 2^63 - 1 tinybars, or an amount that does not fit in the room left under the deposit cap.
 - The schedule value is `amount_hbar` in tinybars (1 HBAR = 1e8). The expiry is 10 minutes after the checkout.
 - `/.well-known/ucp` returns the offer and the checkout URL. The shape is Merc's own: a name, a version, the capability `merc.deposit`, the offer, the endpoints and the tool names.
 - The vault owns all funds and makes every trading decision. A depositor only holds mHBAR.
@@ -160,5 +161,5 @@ Commands (the human runs them; `publish` needs funded keys):
 | `merc identity publish --register --confirm` | registers the agent in the ERC-8004 identity registry and prints the agent id. Put it in `ERC8004_AGENT_ID` |
 
 - Without `--confirm`, `publish` prints a dry run.
-- The UAID is `uaid:aid:<base58 SHA-384 of the canonical agent JSON>;uid=<agent id>;registry=erc8004;proto=a2a;nativeId=merc.eth;domain=<host>`.
+- The UAID is `uaid:aid:<base58 SHA-384 of the canonical agent JSON>;uid=<agent id>;registry=erc8004;proto=a2a;nativeId=merc.eth;domain=<host>`. `<host>` has no scheme, port or path. An agent that is not registered has no `uid=` part.
 - Not built yet: the signed consent in `accounts[296]`, the daily refresh of the `merc.*` stats (the builder `ens_stats` exists), the HCS-11 publish and the HOL Registry Broker listing.

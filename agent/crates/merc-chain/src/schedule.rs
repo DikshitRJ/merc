@@ -2,11 +2,14 @@
 //!
 //! `HieroSchedule` builds the `ScheduleCreate` of a vault `deposit()` for the UCP checkout. The
 //! depositor is the payer of the schedule and signs it with `ScheduleSign`. Merc pays only the
-//! fee of the create transaction.
+//! fee of the create transaction. The payer may never be the operator account: the operator signs
+//! the create, and Hedera counts that signature on the schedule, so the deposit would run at once
+//! with the operator's HBAR.
 //!
 //! Imports: `hiero-sdk` (client, `ScheduleCreateTransaction`, `ContractExecuteTransaction`), `alloy`
 //! (the `deposit()` selector), `time`, `chrono`.
 //! Exports: [`HieroSchedule`], [`deposit_calldata`], [`DEPOSIT_GAS`].
+//! Functions: [`deposit_calldata`], [`refuse_operator`].
 
 use std::str::FromStr;
 
@@ -32,6 +35,20 @@ pub const DEPOSIT_GAS: u64 = 600_000;
 #[must_use]
 pub fn deposit_calldata() -> Vec<u8> {
     IMercVault::depositCall {}.abi_encode()
+}
+
+/// Refuses a payer that is the operator account.
+///
+/// The operator signs the `ScheduleCreate`, and that signature counts on the schedule. A schedule
+/// with the operator as payer therefore has all its signatures and runs at once.
+///
+/// # Errors
+/// Returns [`ChainError::InvalidInput`] when `payer` is `operator`, or when there is no operator.
+pub fn refuse_operator(payer: AccountId, operator: Option<AccountId>) -> Result<(), ChainError> {
+    if operator.is_none_or(|op| op == payer) {
+        return Err(ChainError::InvalidInput("depositor account"));
+    }
+    Ok(())
 }
 
 /// Creates scheduled deposits with the agent's operator account.
@@ -87,6 +104,7 @@ impl DepositScheduler for HieroSchedule {
     ) -> Result<ScheduleRef, ChainError> {
         let payer = AccountId::from_str(depositor)
             .map_err(|_| ChainError::InvalidInput("depositor account id"))?;
+        refuse_operator(payer, self.client.get_operator_account_id())?;
         let contract = ContractId::from_evm_address(0, 0, vault.as_str())
             .map_err(|_| ChainError::InvalidInput("vault address"))?;
         let tinybars =
@@ -154,6 +172,34 @@ mod tests {
             HieroSchedule::new("nonet", "0.0.1234", key),
             Err(ChainError::InvalidInput(_))
         ));
+    }
+
+    #[test]
+    fn the_operator_cannot_be_the_payer() {
+        let op = AccountId::from_str("0.0.1234").unwrap();
+        let other = AccountId::from_str("0.0.5678").unwrap();
+        assert!(matches!(
+            refuse_operator(op, Some(op)),
+            Err(ChainError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            refuse_operator(other, None),
+            Err(ChainError::InvalidInput(_))
+        ));
+        assert!(refuse_operator(other, Some(op)).is_ok());
+    }
+
+    /// The refusal comes before any network call, so this needs no network.
+    #[tokio::test]
+    async fn a_schedule_with_the_operator_as_payer_is_refused() {
+        let key = PrivateKey::generate_ecdsa().to_string_raw();
+        let schedule = HieroSchedule::new("testnet", "0.0.1234", &key).unwrap();
+        let vault = EvmAddress::parse("0x00000000000000000000000000000000000abcde").unwrap();
+        let err = schedule
+            .schedule_deposit(&vault, "0.0.1234", Amount::new(1), Utc::now())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ChainError::InvalidInput(_)), "{err}");
     }
 
     /// Needs a funded testnet operator and a deployed vault. No live network in CI.
