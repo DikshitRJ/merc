@@ -6,8 +6,8 @@ Operator script:
 
 | Script | Does |
 |---|---|
-| `ops.sh deploy` | `forge script Deploy.s.sol` |
-| `ops.sh configure --role guardian\|agent` | `forge script Configure.s.sol` (`runGuardian()` or `runAgent()`) |
+| `ops.sh deploy` | `forge script Deploy.s.sol` (libraries and implementation), then `cast send --create` (the proxy) |
+| `ops.sh configure --role guardian\|agent` | `forge script Configure.s.sol` plans the calls (`printGuardianCalls()` or `printAgentCalls()`), then `cast send` sends each one |
 | `ops.sh upgrade` | `forge script Upgrade.s.sol` as the guardian |
 | `ops.sh run [--demo]` | `merc check-config --offline`, then `docker compose up -d --build`; `--demo` runs one fake tick |
 | `ops.sh status` | read-only: `merc check-config`, `docker compose ps`, agent balance and vault id from the mirror node |
@@ -19,7 +19,9 @@ Options: `--execute`, `--account NAME`, `--mainnet`, `--env-file PATH`, `--step 
 - Without `--execute`, `deploy`, `configure`, `upgrade`, `run`, `testnet-setup`, `sim-sell` and `topics` only print and simulate. Nothing is sent. `testnet-setup --step env` never sends.
 - `--execute` needs a forge keystore (`--account NAME`, made with `cast wallet import`). The script refuses `--private-key`.
 - `HEDERA_NETWORK=mainnet` needs `--mainnet`, and `--mainnet` needs `HEDERA_NETWORK=mainnet`. Use it only with the human's go-ahead.
-- Extra forge args after `--` pass only from a short allow-list (verbosity, `--legacy`, `--slow`, `--skip-simulation`, gas flags with a number). `--broadcast`, key, keystore and RPC flags are refused.
+- `deploy` and `configure` send the calls that reach HTS or HSS with `cast send`, because forge runs them on a local EVM where 0x167 and 0x16b have no code ([ADR 0039](../docs/adr/0039-hts-calls-go-out-with-cast.md)). Forge sends only the libraries and the implementation. Cast reads the same keystore (`--account`), asks for its password once for each transaction, and never gets a private key. Without `--execute`, `ops.sh` prints each cast command and sends nothing.
+- `deploy --execute` reads the implementation address from the receipt in `contracts/broadcast` (`MERC_BROADCAST_DIR` changes the folder) and the proxy address from the cast receipt. It prints the proxy as `VAULT_ADDRESS`. It stops on a failed receipt.
+- Extra forge args after `--` apply to the forge phase of `deploy` only. They pass only from a short allow-list (verbosity, `--legacy`, `--slow`, `--skip-simulation`, gas flags with a number). `--broadcast`, key, keystore and RPC flags are refused.
 - The network name must be `mainnet`, `testnet` or `previewnet`. `HEDERA_JSON_RPC_URL` must not name mainnet on another network, and with `--execute` the node's chain id must match (`cast chain-id`).
 - `merc` runs from `agent/`, so `PROMPTS_DIR=../prompts` resolves. `run` checks the config with `--offline` because Postgres starts after the check.
 - The env file that passes these checks is the file the agent container loads. `ops.sh` exports `MERC_ENV_FILE` (an absolute path) and `deploy/docker-compose.yml` reads it (`env_file`).

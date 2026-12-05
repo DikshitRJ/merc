@@ -261,26 +261,31 @@ Function signatures of 0x16b follow the Hedera docs for HIP-755 and HIP-1215. Ch
 
 ## 9. Deployment
 
-Scripts live in `contracts/script/`. They read the deploy/.env names below and never read a private key. The signer comes from the forge flags (`--account`, `--ledger` or `--private-key`).
+Scripts live in `contracts/script/`. They read the deploy/.env names below and never read a private key. The signer is a Foundry keystore (`--account`). Use `scripts/ops.sh`: it runs the steps below in order ([ADR 0039](../adr/0039-hts-calls-go-out-with-cast.md)).
+
+Forge runs each script call on a local EVM first, and there 0x167 (HTS) and 0x16b (HSS) have no code. So forge sends only the libraries and the implementation. `cast send` sends every call that reaches HTS or HSS: the proxy (its `initialize` associates the position NFT), `setTokenConfig`, `createShareToken`, `heartbeat` and `watchdog`.
 
 ```mermaid
 flowchart LR
-    A["Deploy.s.sol<br/>(deployer or guardian key)"] --> B["deploy StaderAdapter, InfinityPoolAdapter,<br/>SaucerV2Adapter, Pooling"]
+    A["forge: Deploy.s.sol<br/>(deployer or guardian key)"] --> B["deploy StaderAdapter, InfinityPoolAdapter,<br/>SaucerV2Adapter, Pooling"]
     B --> C["deploy MercVault implementation<br/>(linked)"]
-    C --> D["deploy ERC1967Proxy<br/>initialize(agent, guardian, limits,<br/>positionManager, positionNft)"]
-    D --> G["record VAULT_ADDRESS in deploy/.env"]
-    G --> E["Configure.s.sol runGuardian()<br/>setTokenConfig(HBARX)<br/>setTokenConfig(xSAUCE) if its pool is set"]
-    E --> F["Configure.s.sol runAgent()<br/>heartbeat(), watchdog()"]
+    C --> R["read the implementation address<br/>from the broadcast receipt"]
+    R --> D["cast send --create: ERC1967Proxy<br/>initialize(agent, guardian, limits,<br/>positionManager, positionNft)"]
+    D --> G["record VAULT_ADDRESS in deploy/.env<br/>(printed from the cast receipt)"]
+    G --> E["forge plans, cast sends: guardian<br/>setTokenConfig(HBARX), setTokenConfig(xSAUCE),<br/>setSauceOracle, createShareToken"]
+    E --> F["forge plans, cast sends: agent<br/>heartbeat(), watchdog()"]
 ```
 
 Steps (testnet; mainnet needs the human's go-ahead):
 
 1. Fill in deploy/.env. Fund the deployer, the guardian and the agent with HBAR.
-2. `cd contracts && set -a && . ../deploy/.env && set +a`
-3. `forge script script/Deploy.s.sol --rpc-url hedera_testnet --account deployer --broadcast`
-4. Copy the printed proxy address into `VAULT_ADDRESS`, then load deploy/.env again.
-5. `forge script script/Configure.s.sol --sig "runGuardian()" --rpc-url hedera_testnet --account guardian --sender $GUARDIAN_EVM_ADDRESS --broadcast`
-6. `forge script script/Configure.s.sol --sig "runAgent()" --rpc-url hedera_testnet --account agent --sender $AGENT_EVM_ADDRESS --broadcast`. Import the agent key once into a Foundry keystore (`cast wallet import agent --interactive`), so the key never appears on a command line.
+2. Import each key once into a Foundry keystore (`cast wallet import NAME --interactive`), so a key never appears on a command line.
+3. `scripts/ops.sh deploy --execute --account deployer`. Forge deploys the libraries and the implementation. The script reads the implementation address from the broadcast receipt, builds the proxy creation code (`Deploy.printProxyCreationCode`) and sends it with `cast send --create`.
+4. Copy the proxy address that the script prints from the cast receipt into `VAULT_ADDRESS`.
+5. `scripts/ops.sh configure --role guardian --execute --account guardian`. Forge prints the calls (`Configure.printGuardianCalls`). Cast sends each one in order: `setTokenConfig` for HBARX and xSAUCE, `setSauceOracle`, `createShareToken` with `MHBAR_CREATE_FEE` as the value.
+6. `scripts/ops.sh configure --role agent --execute --account agent`. Cast sends `heartbeat()` then `watchdog()`.
+- Every command is a dry run without `--execute`: it prints the cast commands and sends nothing. The dry run of `deploy` uses a placeholder implementation address.
+- The keystore must belong to the role (the deployer, the guardian or the agent). A wrong signer fails at the gas estimate, on the role check.
 7. Check the vault: `cast call $VAULT_ADDRESS "limits()"` and `hasRole` for both roles.
 8. Verify the source on HashScan (Sourcify).
 
@@ -313,12 +318,12 @@ Environment names:
 - Ids can be `0.0.N` (read as the long-zero address) or a 20-byte `0x` address.
 - Configure runs two optional M6 steps. `SAUCERSWAP_V2_POOL_SAUCE_WHBAR` sets the SAUCE price oracle (`setSauceOracle`). `GUARDIAN_KYC_PUBLIC_KEY` (hex, 33 bytes) creates mHBAR with `MHBAR_CREATE_FEE` as the call value, in the unit of the RPC (weibars on the Hedera relay). Both are untested on a live network. A vault with xSAUCE needs the oracle: without it NAV cannot be read.
 - Deploy rejects zero addresses, an agent equal to the guardian, a bps limit above 10000 and a zero time limit before it sends a transaction.
-- `Configure.run()` runs both steps in one forge run. It needs both signers loaded, so use the two-step form above.
+- `Configure` has two plans, `planGuardian()` and `planAgent()`, because the two roles sign with different keys. `createShareToken` is planned only while the vault has no share token, so a second run does not create another.
 
 Upgrades (guardian only; mainnet needs the human's go-ahead):
 
 1. Run the unit tests on a clean build: `forge clean && forge build && forge test --no-match-path 'test/fork/**'`. `MercVault.Upgrade.t.sol` checks the storage slots and runs the OpenZeppelin upgrade-safety check.
-2. `forge script script/Upgrade.s.sol --rpc-url hedera_testnet --account guardian --sender $GUARDIAN_EVM_ADDRESS --broadcast`. It validates, deploys the new implementation with its libraries, calls `upgradeToAndCall`, and checks the ERC-1967 implementation slot.
+2. `forge script script/Upgrade.s.sol --rpc-url hedera_testnet --account guardian --sender $GUARDIAN_EVM_ADDRESS --broadcast` (or `scripts/ops.sh upgrade`). It stays on forge: the implementation constructor and `upgradeToAndCall` with empty data never reach HTS. It validates, deploys the new implementation with its libraries, calls `upgradeToAndCall`, and checks the ERC-1967 implementation slot.
 3. Confirm on the network: `cast storage $VAULT_ADDRESS 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc --rpc-url hedera_testnet` returns the printed implementation. The script's own check reads the forge simulation only.
 4. Post the new implementation address to the HCS ops topic.
 

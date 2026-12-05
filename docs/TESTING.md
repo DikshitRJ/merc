@@ -223,6 +223,19 @@ Stader has no testnet deployment and the testnet HBARX/WHBAR pool is empty, so t
 - [ ] A hedge redeems HBARX at the stand-in, and the HBAR arrives after `TESTNET_STADER_DELAY_SECS`.
 - [ ] Record the transaction ids in the release PR.
 
+### 5.2 Deploy and configure with cast (issue 73)
+
+Forge runs every script call on a local EVM where 0x167 (HTS) and 0x16b (HSS) have no code. So forge sends only the libraries and the implementation, and `cast send` sends the proxy and the configure calls ([ADR 0039](adr/0039-hts-calls-go-out-with-cast.md)).
+
+| Step | Proven now (no key) | Test | Waits for a funded keystore |
+|---|---|---|---|
+| Implementation deploy and proxy creation code | both run with nothing at 0x167 and 0x16b; the proxy creation reverts there, which is why cast sends it | `MercVault.Deploy.t.sol`: `test_forgePhasesRunWithNothingAtTheSystemContracts`, `test_proxyCreationNeedsHts` | the proxy on HashScan |
+| Configure plans | the calls, their order, and the fee on `createShareToken` only; replayed on the mocks they give the old result | `MercVault.Deploy.t.sol`: `test_configure_plansTheGuardianCallsInOrder`, `test_configure_*` | `createShareToken` accepted with the real HTS fee |
+| `ops.sh deploy` and `configure` | order forge then cast; a dry run sends nothing; `--execute` passes `--account` and never a private key; the implementation and proxy addresses come from receipts; a failed receipt stops the run | `scripts/tests/ops_test.sh` (stub `forge` and `cast`) | the same on the live relay |
+
+- [ ] On testnet, `ops.sh deploy --execute` prints a proxy address, and `cast call $VAULT_ADDRESS "limits()"` returns the limits.
+- [ ] The libraries linked into the implementation sit at the addresses forge guessed locally. Check this on the first live run.
+
 ---
 
 ## 6. Scenario → test map

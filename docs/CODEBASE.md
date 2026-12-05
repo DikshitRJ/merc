@@ -134,9 +134,9 @@ merc/
 | `merc check-config` | load env, prompts and feeds; compare off-chain and on-chain limits; exit |
 | `merc tick --once` | run one tick against the current network and print the session |
 | `merc reembed` | re-embed all vectors after an embedding model change |
-| `forge script script/Deploy.s.sol` | deploy MercVault and adapters |
+| `forge script script/Deploy.s.sol` | deploy the adapters and the MercVault implementation; `ops.sh deploy` then sends the proxy with `cast send --create` |
 | `docker compose -f deploy/docker-compose.yml up` | full local stack |
-| `scripts/ops.sh <deploy\|configure\|upgrade\|run\|status>` | operator wrapper for the two lines above and the `merc` binary; dry run unless `--execute` |
+| `scripts/ops.sh <deploy\|configure\|upgrade\|run\|status>` | operator wrapper for the forge scripts, `cast send` (HTS and HSS calls) and the `merc` binary; dry run unless `--execute` |
 | `scripts/ops.sh testnet-setup --step stader\|liquidity\|env`, `sim-sell --amount N`, `topics` | testnet stand-ins, demo seller and HCS topics (testnet only, [scripts/README.md](../scripts/README.md)) |
 
 ---
