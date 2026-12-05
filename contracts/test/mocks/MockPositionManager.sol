@@ -7,7 +7,11 @@ import {FixedPoint} from "src/libraries/FixedPoint.sol";
 import {RangeMath} from "src/libraries/RangeMath.sol";
 
 /// @title MockPositionManager
-/// @notice Position manager stand-in. Liquidity equals the amount put in; removal returns it.
+/// @notice Position manager stand-in. Removal returns what was put in.
+/// @dev Mints follow Uniswap v3: a deposit of token0 only works when the pool tick is below the
+/// range, a deposit of token1 only when the tick is at or above the upper tick. Any other
+/// one-sided deposit gives no liquidity and reverts, as the real pool does. Register each pool
+/// with `setPool`; a pool that is not registered is refused.
 contract MockPositionManager {
     struct Position {
         address owner;
@@ -25,6 +29,7 @@ contract MockPositionManager {
     mapping(uint256 id => uint128) public owed0Of;
     mapping(uint256 id => uint128) public owed1Of;
     uint256 public nextId;
+    mapping(bytes32 key => address pool) public poolOf;
     bool public failing;
     bool public emptyMints;
     Npm.MintParams internal _lastMint;
@@ -53,6 +58,34 @@ contract MockPositionManager {
         return uint128(FixedPoint.mulDivDown(p.amount1Desired, 2 ** 96, b - a));
     }
 
+    /// Test helper: makes `pool` the pool of its token pair and fee tier.
+    function setPool(
+        address pool
+    ) external {
+        poolOf[
+            _key(MockPoolView(pool).token0(), MockPoolView(pool).token1(), MockPoolView(pool).fee())
+        ] = pool;
+    }
+
+    function _key(
+        address t0,
+        address t1,
+        uint24 fee
+    ) private pure returns (bytes32) {
+        return keccak256(abi.encode(t0, t1, fee));
+    }
+
+    /// Reverts like the pool does when the deposit gets no liquidity.
+    function _requireOneSide(
+        Npm.MintParams calldata p
+    ) internal view {
+        address pool = poolOf[_key(p.token0, p.token1, p.fee)];
+        require(pool != address(0), "no pool");
+        (, int24 tick,,,,,) = MockPoolView(pool).slot0();
+        bool ok = p.amount0Desired > 0 ? tick < p.tickLower : p.tickUpper <= tick;
+        require(ok, "no liquidity");
+    }
+
     function setFailing(
         bool f
     ) external {
@@ -75,6 +108,7 @@ contract MockPositionManager {
         require(!failing, "failing");
         require(p.tickLower < p.tickUpper, "ticks");
         require((p.amount0Desired == 0) != (p.amount1Desired == 0), "single-sided");
+        _requireOneSide(p);
         if (p.amount0Desired > 0) {
             IERC20(p.token0).transferFrom(msg.sender, address(this), p.amount0Desired);
         }
@@ -175,4 +209,12 @@ contract MockPositionManager {
         );
         q.burned = true;
     }
+}
+
+/// The reads the mock makes on a pool.
+interface MockPoolView {
+    function token0() external view returns (address);
+    function token1() external view returns (address);
+    function fee() external view returns (uint24);
+    function slot0() external view returns (uint160, int24, uint16, uint16, uint16, uint8, bool);
 }

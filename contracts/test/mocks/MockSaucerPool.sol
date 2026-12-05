@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
+import {RangeMath} from "src/libraries/RangeMath.sol";
+
 /// @title MockSaucerPool
-/// @notice SaucerSwap V2 pool stand-in with a settable sqrt price.
+/// @notice SaucerSwap V2 pool stand-in with a settable sqrt price. `slot0` reports the tick of that
+/// price, like a real pool.
 contract MockSaucerPool {
     address public token0;
     address public token1;
@@ -56,6 +59,7 @@ contract MockSaucerPool {
     }
 
     function slot0() external view returns (uint160, int24, uint16, uint16, uint16, uint8, bool) {
-        return (_sqrtPriceX96, 0, 0, 1, 1, 0, true);
+        int24 tick = _sqrtPriceX96 == 0 ? int24(0) : RangeMath.tickAtSqrtPrice(_sqrtPriceX96);
+        return (_sqrtPriceX96, tick, 0, 1, 1, 0, true);
     }
 }

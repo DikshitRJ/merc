@@ -25,6 +25,18 @@ library SaucerV2Adapter {
     /// @param token The token.
     error SaucerV2AdapterWrongPool(address pool, address token);
 
+    /// @notice The band is not on one side of the pool price, so a one-sided deposit has no
+    /// liquidity.
+    /// @dev A deposit of token1 only needs `tickUpper <= tick`. A deposit of token0 only needs
+    /// `tick < tickLower`. The agent caps the band at the pool price, so this is a second line.
+    /// @param pool The pool.
+    /// @param tick The pool's current tick.
+    /// @param tickLower The band's lower tick.
+    /// @param tickUpper The band's upper tick.
+    error SaucerV2AdapterBandCrossesPrice(
+        address pool, int24 tick, int24 tickLower, int24 tickUpper
+    );
+
     /// @notice The position manager added no liquidity.
     /// @param positionId The position NFT serial.
     error SaucerV2AdapterEmptyPosition(uint256 positionId);
@@ -60,6 +72,7 @@ library SaucerV2Adapter {
             RangeMath.bandTicks(lower, upper, tokenIs0, p.tickSpacing());
         // A buy band puts in the underlying (the other token); a sell band puts in the token.
         bool inputIs0 = isBuy != tokenIs0;
+        _requireOneSide(pool, inputIs0, tickLower, tickUpper);
         IERC20 input = IERC20(inputIs0 ? t0 : t1);
         input.forceApprove(npm, amount);
         uint128 liquidity;
@@ -85,6 +98,26 @@ library SaucerV2Adapter {
         // slither-disable-next-line incorrect-equality
         if (liquidity == 0) revert SaucerV2AdapterEmptyPosition(positionId);
         input.forceApprove(npm, 0);
+    }
+
+    /// @notice Reverts unless a one-sided deposit into `[tickLower, tickUpper)` gets liquidity.
+    /// @dev Uniswap v3 rule: token0 only works when the tick is below the range, token1 only when
+    /// the tick is at or above the upper tick. Reads the tick from the pool's `slot0`.
+    /// @param pool The pool.
+    /// @param inputIs0 True when the deposit is token0.
+    /// @param tickLower The band's lower tick.
+    /// @param tickUpper The band's upper tick.
+    function _requireOneSide(
+        address pool,
+        bool inputIs0,
+        int24 tickLower,
+        int24 tickUpper
+    ) private view {
+        // Only the tick is needed from slot0.
+        // slither-disable-next-line unused-return
+        (, int24 tick,,,,,) = ISaucerV2Pool(pool).slot0();
+        bool ok = inputIs0 ? tick < tickLower : tickUpper <= tick;
+        if (!ok) revert SaucerV2AdapterBandCrossesPrice(pool, tick, tickLower, tickUpper);
     }
 
     /// @notice Removes a position and collects its tokens into the vault; reverts on failure.

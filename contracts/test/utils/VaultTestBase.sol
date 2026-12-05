@@ -73,6 +73,8 @@ abstract contract VaultTestBase is Test {
         saucePool = new MockSaucerPool(address(sauce), address(whbar), 3000, 60);
         saucePool.setTwapTick(SAUCE_TICK);
         npm = new MockPositionManager();
+        npm.setPool(address(hbarxPool));
+        npm.setPool(address(xsaucePool));
 
         vault = _newVault();
 

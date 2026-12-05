@@ -643,6 +643,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `contracts/test/unit/FixedPoint.t.sol`
 - `contracts/test/unit/Golden.t.sol`
+- `contracts/test/unit/MercVault.BandSide.t.sol`
 - `contracts/test/unit/MercVault.Books.t.sol`
 - `contracts/test/unit/MercVault.Deploy.t.sol`
 - `contracts/test/unit/MercVault.Hedging.t.sol`
