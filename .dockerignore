@@ -1,0 +1,6 @@
+# Build context of deploy/Dockerfile.agent is the repository root. Send only what it copies.
+# (proofs/checker has its own context and proofs/.dockerignore.)
+*
+!agent
+!contracts/src/interfaces/IMercVault.sol
+**/target

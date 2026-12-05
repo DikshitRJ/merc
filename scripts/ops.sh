@@ -18,6 +18,8 @@
 #   --mainnet        allow HEDERA_NETWORK=mainnet; refused on any other network
 #   --env-file PATH  settings file (default deploy/.env, or MERC_ENV_FILE)
 # Environment: MERC_BIN overrides the merc command (default: merc on PATH, else cargo run).
+# The settings file that passes the checks below is also the file the agent container loads:
+# the script exports MERC_ENV_FILE and docker-compose.yml reads it.
 #
 # Imports:
 # - none
@@ -76,7 +78,12 @@ run_forge() {
   [[ -n "$account" ]] && args+=(--account "$account")
   ((execute)) && args+=(--broadcast)
   ((${#extra[@]})) && args+=("${extra[@]}")
-  if ((execute)); then echo "executing: forge ${args[*]}"; else echo "dry run (nothing is sent): forge ${args[*]}"; fi
+  # The RPC URL can carry an API key, so the log line shows a placeholder.
+  local shown=("${args[@]}") i
+  for i in "${!shown[@]}"; do
+    if [[ "${shown[i]}" == --rpc-url ]]; then shown[i + 1]="<HEDERA_JSON_RPC_URL>"; fi
+  done
+  if ((execute)); then echo "executing: forge ${shown[*]}"; else echo "dry run (nothing is sent): forge ${shown[*]}"; fi
   (cd "$root/contracts" && forge "${args[@]}")
 }
 
@@ -97,6 +104,7 @@ merc() {
 
 # Prints one value from a mirror node path. $1: path, $2: python expression on "d". Never fails.
 mirror_value() {
+  [[ -n "${HEDERA_MIRROR_REST_URL:-}" ]] || { echo "unavailable"; return 0; }
   curl -fsS --connect-timeout 5 --max-time 15 "$HEDERA_MIRROR_REST_URL/api/v1/$1" 2>/dev/null \
     | python3 -c "import json,sys; d=json.load(sys.stdin); print($2)" 2>/dev/null || echo "unavailable"
 }
@@ -131,7 +139,15 @@ case "$cmd" in
   *) usage >&2; die "unknown command: $cmd" ;;
 esac
 
+# A keystore name never starts with "-": forge would read such a value as another flag.
+if [[ -n "$account" && ! "$account" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+  die "--account must be a forge keystore name (letters, digits, dot, underscore, hyphen; the value is not shown)"
+fi
+
 [[ -f "$env_file" ]] || die "settings file not found: $env_file (copy deploy/.env.example to deploy/.env)"
+# docker-compose.yml loads this same file into the agent container (env_file: MERC_ENV_FILE).
+env_file="$(cd "$(dirname "$env_file")" && pwd)/$(basename "$env_file")"
+export MERC_ENV_FILE="$env_file"
 set -a
 # shellcheck disable=SC1090
 . "$env_file"

@@ -167,7 +167,7 @@ Template kinds. Every hole except `card_id` is a required parameter:
 | `exit` | `value`, `s` (bps), `c`, `lmax` | `hloss : value * s + c * BPS ≤ lmax * BPS` | `t2` (Theorem 2) |
 
 - Every side condition is its own named theorem. The checker maps a Lean error to the theorem name (`hgap`) and returns the values.
-- `decide` on `Nat` comparisons uses the kernel's GMP acceleration, so large numerals are fast. `native_decide` is not allowed.
+- `decide` on `Nat` comparisons uses the kernel's GMP acceleration, so large numerals are fast. `native_decide` and `decide +native` are not allowed.
 
 ---
 
@@ -188,10 +188,10 @@ Registered statements: `stmt_buy_band_v1`, `stmt_sell_band_v1`, `stmt_rfq_v1`, `
 
 Rules the checker enforces:
 - The LLM sends `{ "statement_id": "stmt_buy_band_v1", "body": "<tactics>" }`. It cannot send a statement.
-- Rejected tokens in the body: `sorry`, `admit`, `axiom`, `unsafe`, `implemented_by`, `extern`, `native_decide`, `set_option`, `macro`, `syntax`, `elab`, `import`, `open ... in` with `private`, `#eval`, `#exit`.
+- Rejected tokens in the body: `sorry`, `admit`, `axiom`, `unsafe`, `implemented_by`, `extern`, `native_decide`, `native` (as in `decide +native`), `bv_decide`, `ofReduce`, `trustCompiler`, `set_option`, `macro`, `syntax`, `elab`, `import`, `open ... in` with `private`, `#eval`, `#exit`.
 - The checker also rejects: any `#` command, `run_tac` and other `run_` tactics, `IO`, attributes (`@[`), block comments (`/-`, `-/`), template holes, control characters, and command keywords that add a declaration (`theorem`, `def`, `instance`, `inductive`, `structure`, `class`, `where`, `namespace`, `end` and others). The full list is in `proofs/checker/src/guard.rs`.
 - The body is at most 8192 bytes. Each body line is indented under the statement's `{{PROOF}}` hole.
-- After it compiles, `#print axioms stmt_…` may list only `propext`, `Quot.sound`, `Classical.choice`.
+- After it compiles, `#print axioms stmt_…` may list only `propext`, `Quot.sound`, `Classical.choice`. The checker reads only the reports that Lean prints for its own `#print axioms` lines at the end of the file. A message that the body prints (for example with `trace`) is ignored.
 - Timeout `LEAN_TIMEOUT_SECS` (10 s). The checker kills Lean itself at the timeout. Lean's heartbeat limit also gives `timeout`. Memory and CPU are capped by the container.
 - The template instance check still runs. The LLM proof adds a proof of the general statement; it never replaces the numeric side conditions.
 
@@ -241,7 +241,7 @@ Settings (environment):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LEAN_TIMEOUT_SECS` | 10 | wall-clock limit of one Lean run |
+| `LEAN_TIMEOUT_SECS` | 10 | wall-clock limit of one Lean run. In `docker-compose.yml` it is set from `LEAN_RUN_TIMEOUT_SECS`; the agent's own `LEAN_TIMEOUT_SECS` is its HTTP wait and must be longer (30 in `.env.example`) |
 | `LEAN_MAX_JOBS` | 2 | Lean runs at the same time |
 | `LEAN_CHECKER_ADDR` | `0.0.0.0:8090` | listen address |
 | `MERC_PROOFS_DIR` | `.` | Lean project with the built `Merc` library |

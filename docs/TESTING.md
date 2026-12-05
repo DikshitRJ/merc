@@ -28,6 +28,9 @@ flowchart TB
 | Solidity fork | `contracts/test/fork/` | CI phase 2 | mainnet RPC (Hashio) |
 | Rust integration | `agent/crates/*/tests/` | CI phase 2 | Postgres, lean-checker |
 | Operator scripts | `scripts/tests/ops_test.sh` | CI phase 1, `scripts/verify.sh` | nothing (stub tools) |
+| Deploy files | `scripts/tests/deploy_test.sh` (agent image layout, compose config, `.env.example`) | CI phase 1, `scripts/verify.sh` | `docker compose` (config only, no daemon) |
+| Prompts and config | `scripts/tests/prompts_test.sh` (skill shape, data rule, locked tools, schema refs) | CI phase 1, `scripts/verify.sh` | nothing |
+| Proof gate | `scripts/tests/check_proofs_test.sh` (cheats in a copy of `proofs/`) | CI phase 1, `scripts/verify.sh` | Lean toolchain |
 | Testnet end to end | `agent/crates/merc/tests/testnet_*.rs` (`#[ignore]` by default) | not written yet (task 7.1 follow-up, needs a funded wallet) | testnet account, deployed vault |
 
 ---

@@ -292,7 +292,7 @@ Reference implementation: `contracts/src/interfaces/IMercVault.sol`.
 ## 7. Lean standards
 
 - Core Lean 4 only (`lean-toolchain` pinned). No Mathlib, no Batteries, no `lake` dependencies.
-- [ ] No `sorry`, `admit`, `axiom`, `native_decide`, `unsafe`, `implemented_by` anywhere in `proofs/Merc/` (CI greps for them).
+- [ ] No `sorry`, `admit`, `axiom`, `native_decide`, `decide +native`, `unsafe`, `implemented_by` in `proofs/Merc/` or `proofs/Merc.lean`. `scripts/check_proofs.sh` greps for them and asks Lean for the axioms of every `Merc` declaration (CI and `verify.sh` run it).
 - [ ] `autoImplicit false` (set in `lakefile.toml`). Every variable is declared.
 - [ ] Every theorem has a `/-- ... -/` docstring that states it in words, with units.
 - [ ] Hypothesis names match the docs and the checker's error mapping (`hcost`, `hR`, `hgap`, `hrev`, `hprice`, `hexit`, `hfee`, `hloss`).

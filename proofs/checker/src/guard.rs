@@ -1,7 +1,7 @@
 //! Screens untrusted LLM proof bodies before Lean sees them.
 //!
 //! The list follows docs/PROOFS.md §5, plus every command keyword that could add a
-//! declaration or run code. A body that fails the screen never reaches Lean.
+//! declaration or run code, and the other ways to reach the compiler (`decide +native`). A body that fails the screen never reaches Lean.
 //! Exports: [`check_body`], [`MAX_BODY_BYTES`].
 
 /// Largest accepted proof body, in bytes.
@@ -23,6 +23,11 @@ const FORBIDDEN_IN_WORD: &[&str] = &[
     "run_",
     "unsafeIO",
     "IO.",
+    // `decide +native` is the Lean 4.36 spelling of `native_decide`.
+    "native",
+    "bv_decide",
+    "ofReduce",
+    "trustCompiler",
 ];
 
 /// Rejected as whole words: commands and modifiers that add or change declarations.
@@ -121,6 +126,10 @@ mod tests {
             "implemented_by",
             "extern",
             "native_decide",
+            "decide +native",
+            "bv_decide",
+            "exact Lean.ofReduceBool _ _ rfl",
+            "exact Lean.trustCompiler",
             "set_option",
             "macro",
             "syntax",
