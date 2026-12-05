@@ -4,21 +4,25 @@
 //! local quote signer. Pool reads and guardian schedules have no live client yet, so they return
 //! [`ChainError::Unsupported`]. The graph then fails the step instead of guessing.
 //!
+//! [`DepositSide`] is the small client of the UCP checkout: vault reads and scheduled deposits.
+//!
 //! Imports: `merc-chain` (clients and traits), `merc-domain` (units), `alloy` (provider).
-//! Exports: [`LiveChain`], [`connect`].
+//! Exports: [`LiveChain`], [`connect`], [`DepositSide`], [`deposit_side`].
 
 use std::time::Duration;
 
-use alloy::providers::ProviderBuilder;
+use alloy::providers::{ProviderBuilder, RootProvider};
 use alloy::signers::local::PrivateKeySigner;
 use anyhow::{Context, Result};
+use chrono::{DateTime, Utc};
 use merc_chain::hcs::HieroHcs;
 use merc_chain::mirror::MirrorClient;
+use merc_chain::schedule::HieroSchedule;
 use merc_chain::vault::{AlloyVault, LocalQuoteSigner};
 use merc_chain::{
-    AccountInfo, AccountTx, BandArgs, ChainError, ContractInfo, ContractLog, GuardianScheduler,
-    HcsPublisher, HcsReceipt, MirrorReader, PoolReader, QuoteArgs, QuoteSigner, TokenInfo, TxRef,
-    VaultLimits, VaultReader, VaultWriter,
+    AccountInfo, AccountTx, BandArgs, ChainError, ContractInfo, ContractLog, DepositScheduler,
+    GuardianScheduler, HcsPublisher, HcsReceipt, MirrorReader, PoolReader, QuoteArgs, QuoteSigner,
+    ScheduleRef, TokenInfo, TxRef, VaultLimits, VaultReader, VaultWriter,
 };
 use merc_domain::{Amount, EvmAddress, Hash32, PoolState, Price, SwapEvent};
 
@@ -62,6 +66,64 @@ pub fn connect(
     })
 }
 
+/// The deposit side of the UCP checkout: vault reads without a wallet, and the scheduler.
+#[derive(Debug)]
+pub struct DepositSide {
+    vault: AlloyVault<RootProvider>,
+    schedule: HieroSchedule,
+}
+
+/// Builds the deposit side from the settings.
+///
+/// Call it inside a tokio runtime (the hiero client starts tasks).
+///
+/// # Errors
+/// Returns an error for a bad key, URL or address. The error never contains the key.
+pub fn deposit_side(settings: &Settings, live: &LiveSettings) -> Result<DepositSide> {
+    let url = live
+        .rpc_url
+        .parse()
+        .context("HEDERA_JSON_RPC_URL is not a URL")?;
+    Ok(DepositSide {
+        vault: AlloyVault::new(&settings.graph.vault_address, RootProvider::new_http(url))?,
+        schedule: HieroSchedule::new(&live.network, &live.operator, &live.key)?,
+    })
+}
+
+impl VaultReader for DepositSide {
+    fn rate_of(
+        &self,
+        token: &EvmAddress,
+    ) -> impl Future<Output = Result<Price, ChainError>> + Send {
+        self.vault.rate_of(token)
+    }
+
+    fn limits(&self) -> impl Future<Output = Result<VaultLimits, ChainError>> + Send {
+        self.vault.limits()
+    }
+
+    fn nav(&self) -> impl Future<Output = Result<Amount, ChainError>> + Send {
+        self.vault.nav()
+    }
+
+    fn share_price(&self) -> impl Future<Output = Result<Price, ChainError>> + Send {
+        self.vault.share_price()
+    }
+}
+
+impl DepositScheduler for DepositSide {
+    fn schedule_deposit(
+        &self,
+        vault: &EvmAddress,
+        depositor: &str,
+        amount: Amount,
+        expires_at: DateTime<Utc>,
+    ) -> impl Future<Output = Result<ScheduleRef, ChainError>> + Send {
+        self.schedule
+            .schedule_deposit(vault, depositor, amount, expires_at)
+    }
+}
+
 impl<V: VaultReader> VaultReader for LiveChain<V> {
     fn rate_of(
         &self,
@@ -76,6 +138,10 @@ impl<V: VaultReader> VaultReader for LiveChain<V> {
 
     fn nav(&self) -> impl Future<Output = Result<Amount, ChainError>> + Send {
         self.vault.nav()
+    }
+
+    fn share_price(&self) -> impl Future<Output = Result<Price, ChainError>> + Send {
+        self.vault.share_price()
     }
 }
 

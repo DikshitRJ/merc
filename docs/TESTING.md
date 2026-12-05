@@ -76,7 +76,18 @@ Graph tests (`merc-graph/tests/tick.rs`, M3 task 3.2). They need Postgres (`DATA
 
 Both M4 tests are written: `budget_survival_skips_llm` is in `merc-graph/tests/budget.rs` and `prompt_reload_keeps_old_on_error` is in `merc-models/tests/prompts.rs`. The RFQ tests are in `agent/crates/merc-graph/tests/rfq.rs`. The replay, expired-quote and early-completion contract scenarios are in `MercVault.Rfq.t.sol` (issue #12).
 
-Binary tests (`agent/crates/merc/tests/cli.rs`): `check_config_names_every_missing_variable`, `check_config_accepts_a_full_environment_and_hides_keys`, `check_config_rejects_a_bad_address`, `live_tick_needs_the_model_settings_without_the_fake_models_flag`, `demo_tick_runs_end_to_end` (one whole tick through the binary).
+Binary tests (`agent/crates/merc/tests/cli.rs`): `check_config_names_every_missing_variable`, `check_config_accepts_a_full_environment_and_hides_keys`, `check_config_rejects_a_bad_address`, `live_tick_needs_the_model_settings_without_the_fake_models_flag`, `demo_tick_runs_end_to_end` (one whole tick through the binary), `identity_print_shows_every_record_and_sends_nothing`, `identity_publish_is_a_dry_run_without_confirm`, `identity_publish_names_the_missing_ens_settings`.
+
+OpenSpec scenarios of `m6-pooling-and-identity`, task 6.2 (`agent/crates/merc-api/tests/read_ucp.rs`):
+
+| Scenario | Test |
+|---|---|
+| agent-identity / Paid read API / Unpaid books | `unpaid_books_return_402_with_x402_details`, `every_paid_route_is_gated` |
+| agent-identity / UCP checkout / Checkout | `mcp_deposit_checkout_returns_a_schedule_id_and_an_expiry`, `http_checkout_matches_the_mcp_tool`, `checkout_refuses_bad_input_and_schedules_nothing` |
+| vault-pooling / Share minting / First deposit | task 6.1 (contracts, issue #15), not this task |
+| vault-pooling / Withdrawal at settle / Profit fee | task 6.1 (contracts, issue #15), not this task |
+
+Other task 6.2 tests: `status_and_openapi_are_free`, `ucp_manifest_holds_the_deposit_offer`, `the_registration_file_and_the_card_are_served` (merc-api); `identity::tests` and `schedule::tests` (merc-chain: ERC-8004 conformance, ENS namehash and multicall data, UAID, `deposit()` selector). Live sends (`schedule::tests::schedules_a_deposit_on_testnet`) are `#[ignore]`.
 
 OpenSpec scenarios of `m3-tick-graph`, task 3.2:
 

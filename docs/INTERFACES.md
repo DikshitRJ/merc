@@ -7,8 +7,9 @@ How other agents and people reach Merc. Merc is backend only: there is no web UI
 | MCP server | streamable HTTP at `/mcp` (rmcp) | RFQ free, reads x402 | RFQ desk and reads for LLM agents |
 | A2A endpoint | JSON-RPC 2.0 at `/a2a` | RFQ free, reads x402 | RFQ desk for agent-to-agent clients |
 | Read API | HTTP JSON at `/v1/*` (axum + x402-axum) | x402, `READ_API_PRICE_USD` per call | books, decisions, playbook |
-| UCP | `/.well-known/ucp` + MCP binding | free | deposit offer and checkout |
+| UCP | `/.well-known/ucp`, `POST /ucp/checkout`, MCP tools `deposit_offer` and `deposit_checkout` | free | deposit offer and checkout |
 | Agent card | `/.well-known/agent-card.json` | free | A2A discovery |
+| Registration file | `/.well-known/agent-registration.json` | free | ERC-8004 registration (endpoints, vault, topics, UAID) |
 | MercVault | Hedera EVM | gas | `fillQuote`, `deposit`, `requestWithdraw` ([contracts/ABI.md](contracts/ABI.md)) |
 | HCS topics | Hedera mirror node | free | public decision log and ledger |
 
@@ -37,8 +38,10 @@ flowchart LR
 | `get_status` | none | mode, tokens quoted, current bands, NAV, share price | free |
 | `get_books` | `from`, `to` | daily ledger entries | x402 |
 | `get_decisions` | `from`, `to`, `token?` | cards, labels, proof hashes, HCS sequence numbers | x402 |
-| `deposit_offer` | none | UCP offer: share price, fee, caps, risks | free |
-| `deposit_checkout` | `depositor`, `amount_hbar` | scheduled transaction id, expiry | free |
+| `deposit_offer` | none | UCP offer: `share_price` (1e8), `performance_fee_bps`, `deposit_cap` (tinybars), `share_token`, `risks` | free |
+| `deposit_checkout` | `depositor` (account id `0.0.n`), `amount_hbar` (decimal, at most 8 decimals) | `schedule_id`, `expires_at`, `payer`, `next` | free |
+
+`get_books` and `get_decisions` are not built yet. Use the read API in §3 for paid reads.
 
 ---
 
@@ -49,6 +52,7 @@ flowchart LR
   - `{"type": "rfq.request", "token": "HBARX", "amount": "2500000000000", "seller": "0x..."}`
   - `{"type": "rfq.reply", "rfq_id": "...", "price": "128800000"}`
 - Replies use the same RFQ messages as below. Long negotiations use A2A tasks; each RFQ is one task.
+- The `deposit` skill on the card points to the UCP endpoint and the MCP tools. A2A messages do not start deposits.
 
 ---
 
@@ -88,13 +92,17 @@ All routes return JSON. Unpaid requests get `402 Payment Required` with x402 pay
 
 | Route | Returns |
 |---|---|
-| `GET /v1/status` (free) | mode, bands, NAV, share price, last heartbeat |
-| `GET /v1/books?from&to` | daily ledger entries with transaction ids |
-| `GET /v1/decisions?from&to&token` | cards, labels, p, proof hashes |
-| `GET /v1/fills?from&to&token&label` | fills with markouts |
+| `GET /v1/status` (free) | mode, tokens, rates, NAV, share price (null when deposits are off) |
+| `GET /v1/books?from&to&token` | daily P&L rows by day, token, side and label |
+| `GET /v1/decisions?from&to&token&label&page&limit` | cards, labels, p, proof hashes |
+| `GET /v1/fills?from&to&token&label&page&limit` | fills |
 | `GET /v1/playbook?q` | lessons matching a query (pgvector) |
-| `GET /v1/brier` | calibration history |
+| `GET /v1/brier` | Brier score of the last resolved calls, in ppm |
 | `GET /openapi.json` (free) | OpenAPI 3.1 (utoipa) |
+
+- `from` and `to` are RFC 3339 times. `limit` is 1 to 50 (default 20). A bad value gives 400 with `{"error": "bad_input"}`.
+- The 402 reply carries the `PAYMENT-REQUIRED` header. The handler never runs before the payment verifies.
+- Not built yet: transaction ids in `/v1/books`, markouts in `/v1/fills`.
 
 ---
 
@@ -116,6 +124,9 @@ sequenceDiagram
     V-->>D: mHBAR
 ```
 
+- `POST /ucp/checkout` takes the same input as the MCP tool, as JSON: `{"depositor": "0.0.1234", "amount_hbar": "20000"}`. It returns 400 for a bad account id, a zero or negative amount, more than 8 decimals, or an amount above the deposit cap.
+- The schedule value is `amount_hbar` in tinybars (1 HBAR = 1e8). The expiry is 10 minutes after the checkout.
+- `/.well-known/ucp` returns the offer and the checkout URL. The shape is Merc's own: a name, a version, the capability `merc.deposit`, the offer, the endpoints and the tool names.
 - The vault owns all funds and makes every trading decision. A depositor only holds mHBAR.
 - Profit raises the share price; loss lowers it. Withdrawals pay at the share price of the next settle, minus 20% of profit above the holder's entry price.
 - Hackathon limits: testnet only, KYC allowlist on mHBAR, deposit cap.
@@ -139,3 +150,15 @@ sequenceDiagram
 
 - The agent key edits stats and endpoints (ENSv2 per-record permissions). The owner key keeps identity links.
 - Rust crates: `alloy` for ENS on Sepolia, `erc8004` for the registries, `hiero-sdk` for HCS-11/14 messages.
+
+Commands (the human runs them; `publish` needs funded keys):
+
+| Command | Does |
+|---|---|
+| `merc identity print` | prints the registration file, the merc.eth records, the HCS-11 profile and the UAID. Sends nothing |
+| `merc identity publish --ens --confirm` | sets the merc.eth text records through one `multicall` on Sepolia |
+| `merc identity publish --register --confirm` | registers the agent in the ERC-8004 identity registry and prints the agent id. Put it in `ERC8004_AGENT_ID` |
+
+- Without `--confirm`, `publish` prints a dry run.
+- The UAID is `uaid:aid:<base58 SHA-384 of the canonical agent JSON>;uid=<agent id>;registry=erc8004;proto=a2a;nativeId=merc.eth;domain=<host>`.
+- Not built yet: the signed consent in `accounts[296]`, the daily refresh of the `merc.*` stats (the builder `ens_stats` exists), the HCS-11 publish and the HOL Registry Broker listing.

@@ -36,3 +36,4 @@ Each record explains one decision: the context, what we chose and what follows f
 | [0030](0030-rfq-settlement-and-hedging.md) | RFQ settlement and hedging in native HBAR | Accepted |
 | [0031](0031-pooling-nav-and-settle.md) | Pooling, NAV and settle in a linked library | Accepted |
 | [0032](0032-dead-shares-and-entry-shares.md) | Dead shares and entry shares in the mHBAR pool | Accepted |
+| [0032](0032-read-api-gating-and-ucp-checkout.md) | Read API gating and UCP checkout | Accepted |

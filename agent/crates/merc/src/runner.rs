@@ -1,21 +1,26 @@
 //! Runs a command: wires the dependencies and drives the engine.
 //!
-//! Imports: `merc-graph` (engine), `merc-store`, `crate::live`, `crate::demo`, `crate::models`.
+//! Imports: `merc-graph` (engine), `merc-store`, `crate::live`, `crate::demo`, `crate::models`,
+//! `crate::front`, `crate::identity_cmd`.
 //! Exports: [`Action`], [`run`].
-//! Functions: [`run`], `run_real`, `sync_budget`, `budget_day_loop`, `drive`, `serve_desk`,
-//! `tick_loop`, `heartbeat_loop`.
+//! Functions: [`run`], `run_real`, `make_front`, `sync_budget`, `budget_day_loop`, `drive`,
+//! `serve_desk`, `tick_loop`, `heartbeat_loop`.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use chrono::{NaiveTime, Utc};
+use merc_api::UcpDeposits;
+use merc_domain::Price;
 use merc_graph::{Chain, Engine, Env};
 use merc_models::fake::FakeEmbedder;
 use merc_models::{BudgetTracker, DecisionModel, Embedder, Llm};
 use merc_store::Store;
 use merc_tools::{LeanClient, Scopes};
 
+use crate::front::{self, AnyDeposits, AnyEmbedder, Front};
+use crate::identity_cmd::{self, IdentityAction};
 use crate::settings::Settings;
 use crate::{demo, live, models};
 
@@ -38,6 +43,8 @@ pub enum Action {
     Run,
     /// One heartbeat.
     Heartbeat,
+    /// Print or publish the identity records.
+    Identity(IdentityAction),
 }
 
 /// Runs `action` with `settings`.
@@ -53,6 +60,9 @@ pub async fn run(
     if let Action::CheckConfig { offline: true } = action {
         println!("config ok");
         return Ok(());
+    }
+    if let Action::Identity(identity_action) = action {
+        return identity_cmd::run(identity_action, &settings).await;
     }
     let store = Store::connect(&settings.database_url, 5)
         .await
@@ -70,6 +80,12 @@ pub async fn run(
     if demo_mode {
         let lean = demo::lean_checker().await?;
         let (llm, decision, embedder) = demo::models();
+        let front = make_front(
+            action,
+            &store,
+            AnyEmbedder::Fake(FakeEmbedder::new(1024)),
+            &settings,
+        )?;
         let env = Env::new(
             store,
             demo::chain(),
@@ -81,7 +97,7 @@ pub async fn run(
         )
         .with_lean(LeanClient::new(&lean, Duration::from_secs(5))?);
         let engine = Arc::new(Engine::new(env, &settings.database_url).await?);
-        return drive(&engine, action, &settings).await;
+        return drive(&engine, action, &settings, front).await;
     }
 
     let live_settings = settings
@@ -100,6 +116,12 @@ pub async fn run(
         return run_real(store, chain, lean, scopes, action, &settings).await;
     }
     let (llm, decision, _) = demo::models();
+    let front = make_front(
+        action,
+        &store,
+        AnyEmbedder::Fake(FakeEmbedder::new(1024)),
+        &settings,
+    )?;
     let env = Env::new(
         store,
         chain,
@@ -111,7 +133,41 @@ pub async fn run(
     )
     .with_lean(lean);
     let engine = Arc::new(Engine::new(env, &settings.database_url).await?);
-    drive(&engine, action, &settings).await
+    drive(&engine, action, &settings, front).await
+}
+
+/// Builds the public server parts for `run`. Other actions need none.
+///
+/// Without live settings (`--demo`) the deposits run on a fake chain, so the checkout works
+/// without a network.
+fn make_front(
+    action: Action,
+    store: &Store,
+    embedder: AnyEmbedder,
+    settings: &Settings,
+) -> Result<Option<Front>> {
+    if !matches!(action, Action::Run) {
+        return Ok(None);
+    }
+    let vault = settings.graph.vault_address.clone();
+    let deposits = match &settings.live {
+        Some(live_settings) => AnyDeposits::Live(UcpDeposits::new(
+            Arc::new(live::deposit_side(settings, live_settings)?),
+            vault,
+        )),
+        None => AnyDeposits::Fake(UcpDeposits::new(
+            Arc::new(demo::chain().with_share_price(Price::new(100_000_000))),
+            vault,
+        )),
+    };
+    let address = front::agent_address(settings)?;
+    Ok(Some(Front::new(
+        store.clone(),
+        embedder,
+        deposits,
+        settings,
+        &address,
+    )))
 }
 
 /// Runs ticks with the real models: builds the paying clients, syncs the budget and drives.
@@ -125,6 +181,12 @@ async fn run_real<C: Chain>(
 ) -> Result<()> {
     let model_settings = models::ModelSettings::from_env(settings.graph.judge_horizon_h)?;
     let real = models::build(&model_settings, &settings.prompts_dir)?;
+    let front = make_front(
+        action,
+        &store,
+        AnyEmbedder::Real(real.embedder.clone()),
+        settings,
+    )?;
     tracing::info!(payer = %real.payer_address, "x402 payer ready: top it up with USDC on Base");
     sync_budget(&store, &real.budget).await?;
     tokio::spawn(budget_day_loop(store.clone(), Arc::clone(&real.budget)));
@@ -142,7 +204,7 @@ async fn run_real<C: Chain>(
     .with_lean(lean)
     .with_budget(real.budget, real.payments);
     let engine = Arc::new(Engine::new(env, &settings.database_url).await?);
-    drive(&engine, action, settings).await
+    drive(&engine, action, settings, front).await
 }
 
 /// Starts today's budget from what the `payments` table says was spent since midnight UTC.
@@ -194,6 +256,7 @@ async fn drive<C, L, D, E>(
     engine: &Arc<Engine<C, L, D, E>>,
     action: Action,
     settings: &Settings,
+    front: Option<Front>,
 ) -> Result<()>
 where
     C: Chain,
@@ -207,7 +270,7 @@ where
             tokio::try_join!(
                 tick_loop(engine, settings.tick_secs, false),
                 heartbeat_loop(engine, settings.heartbeat_secs),
-                serve_desk(engine.clone(), settings)
+                serve_desk(engine.clone(), settings, front)
             )?;
             Ok(())
         }
@@ -216,19 +279,33 @@ where
             println!("heartbeat {}", tx.tx_id);
             Ok(())
         }
-        Action::Migrate | Action::CheckConfig { .. } => Ok(()),
+        Action::Migrate | Action::CheckConfig { .. } | Action::Identity(_) => Ok(()),
     }
 }
 
-/// Serves the RFQ desk (MCP at `/mcp`, A2A at `/a2a`, the agent card) until the process ends.
-async fn serve_desk<C, L, D, E>(engine: Arc<Engine<C, L, D, E>>, settings: &Settings) -> Result<()>
+/// Serves the public API until the process ends: the RFQ desk (MCP at `/mcp`, A2A at `/a2a`), the
+/// x402 read API at `/v1/*`, the UCP checkout, the agent card and the registration file.
+async fn serve_desk<C, L, D, E>(
+    engine: Arc<Engine<C, L, D, E>>,
+    settings: &Settings,
+    front: Option<Front>,
+) -> Result<()>
 where
     C: Chain,
     L: Llm + 'static,
     D: DecisionModel + 'static,
     E: Embedder + 'static,
 {
-    let app = merc_api::router(engine, &settings.api);
+    let front = front.context("the public server settings are missing")?;
+    let services = merc_api::Services {
+        desk: engine,
+        reads: front.reads,
+        deposits: front.deposits,
+        registration: front.registration,
+    };
+    let app = merc_api::app(services, &settings.api, &front.pay).context(
+        "cannot build the public server (check READ_API_PAY_TO and X402_FACILITATOR_URL)",
+    )?;
     let listener = tokio::net::TcpListener::bind(&settings.api_bind)
         .await
         .with_context(|| format!("cannot listen on {}", settings.api_bind))?;
