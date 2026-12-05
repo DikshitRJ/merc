@@ -1,0 +1,377 @@
+//! Tests of the paid read API, the UCP deposit checkout and the identity files over real HTTP.
+//!
+//! Scenarios: agent-identity / Paid read API / Unpaid books (402 without payment), and
+//! agent-identity / UCP checkout / Checkout (a schedule id and an expiry for 20000 HBAR).
+//! The chain is `FakeChain`, so no transaction is sent.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unnecessary_wraps,
+    clippy::too_many_lines,
+    clippy::indexing_slicing,
+    clippy::unused_async_trait_impl,
+    clippy::redundant_closure_for_method_calls
+)]
+
+use std::sync::{Arc, Mutex};
+
+use merc_api::{
+    ApiConfig, ApiError, PayConfig, PayNetwork, ReadQuery, Reads, Services, UcpDeposits, app,
+};
+use merc_chain::fake::{ChainCall, FakeChain};
+use merc_domain::{Amount, Bps, EvmAddress, Price, RfqReply, Token};
+use merc_graph::{Desk, DeskStatus, GraphError, RfqError, RfqRequest};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+const VAULT: &str = "0x1111111111111111111111111111111111111111";
+const PAY_TO: &str = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+
+/// A desk that only knows its status.
+struct StatusDesk;
+
+impl Desk for StatusDesk {
+    async fn request_quote(&self, _: RfqRequest) -> Result<RfqReply, GraphError> {
+        Err(RfqError::NotFound.into())
+    }
+
+    async fn reply_quote(
+        &self,
+        _: Uuid,
+        _: Option<Price>,
+        _: Option<String>,
+    ) -> Result<RfqReply, GraphError> {
+        Err(RfqError::NotFound.into())
+    }
+
+    async fn get_quote(&self, _: Uuid) -> Result<RfqReply, GraphError> {
+        Err(RfqError::NotFound.into())
+    }
+
+    async fn status(&self) -> Result<DeskStatus, GraphError> {
+        Ok(DeskStatus {
+            mode: "normal".to_owned(),
+            tokens: vec![Token::Hbarx],
+            rates: vec![(Token::Hbarx, Price::new(129_500_000))],
+            nav: Amount::new(5_000_000_000_000),
+        })
+    }
+}
+
+/// Reads that record the query and answer with a marker row.
+#[derive(Default)]
+struct FakeReads {
+    seen: Mutex<Vec<String>>,
+}
+
+impl FakeReads {
+    fn note(&self, route: &str) -> Result<Value, ApiError> {
+        self.seen.lock().unwrap().push(route.to_owned());
+        Ok(json!({"route": route, "rows": []}))
+    }
+}
+
+impl Reads for FakeReads {
+    async fn books(&self, _: &ReadQuery) -> Result<Value, ApiError> {
+        self.note("books")
+    }
+
+    async fn decisions(&self, _: &ReadQuery) -> Result<Value, ApiError> {
+        self.note("decisions")
+    }
+
+    async fn fills(&self, _: &ReadQuery) -> Result<Value, ApiError> {
+        self.note("fills")
+    }
+
+    async fn playbook(&self, _: &str) -> Result<Value, ApiError> {
+        self.note("playbook")
+    }
+
+    async fn brier(&self) -> Result<Value, ApiError> {
+        self.note("brier")
+    }
+}
+
+fn limits() -> merc_chain::VaultLimits {
+    let bps = |v| Bps::new(v).unwrap();
+    merc_chain::VaultLimits {
+        inventory_nav_bps: bps(3000),
+        daily_loss_bps: bps(200),
+        max_pool_discount_bps: bps(500),
+        performance_fee_bps: bps(2000),
+        min_margin: Price::new(100_000),
+        guardian_above: Amount::new(100_000_000_000),
+        deposit_cap: Amount::new(5_000_000_000_000),
+        wind_down_floor: Amount::new(1_000_000_000_000),
+        heartbeat_timeout: 900,
+        dead_man_delay: 3600,
+        watchdog_interval: 300,
+    }
+}
+
+struct Stack {
+    url: String,
+    chain: Arc<FakeChain>,
+    reads: Arc<FakeReads>,
+}
+
+/// Starts the full app on a free port. The facilitator URL points to a closed port, so no
+/// payment can ever verify.
+async fn serve() -> Stack {
+    let chain = Arc::new(
+        FakeChain::new()
+            .with_limits(limits())
+            .with_share_price(Price::new(110_000_000)),
+    );
+    let reads = Arc::new(FakeReads::default());
+    let deposits = Arc::new(UcpDeposits::new(
+        chain.clone(),
+        EvmAddress::parse(VAULT).unwrap(),
+    ));
+    let services = Services {
+        desk: Arc::new(StatusDesk),
+        reads: reads.clone(),
+        deposits,
+        registration: json!({"type": "registration-v1", "name": "Merc"}),
+    };
+    let pay = PayConfig {
+        facilitator_url: "http://127.0.0.1:9".to_owned(),
+        pay_to: PAY_TO.to_owned(),
+        price_usd: "0.01".to_owned(),
+        network: PayNetwork::BaseSepolia,
+    };
+    let router = app(services, &ApiConfig::default(), &pay).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    Stack { url, chain, reads }
+}
+
+async fn mcp_call(url: &str, name: &str, arguments: Value) -> Value {
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                      "params": {"name": name, "arguments": arguments}});
+    let text = reqwest::Client::new()
+        .post(format!("{url}/mcp"))
+        .header("accept", "application/json, text/event-stream")
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let json: Value = serde_json::from_str(&text).unwrap_or_else(|_| {
+        let line = text.lines().find_map(|l| l.strip_prefix("data:")).unwrap();
+        serde_json::from_str(line.trim()).unwrap()
+    });
+    json["result"].clone()
+}
+
+#[tokio::test]
+async fn unpaid_books_return_402_with_x402_details() {
+    let stack = serve().await;
+    let response = reqwest::get(format!("{}/v1/books?from=2026-12-01T00:00:00Z", stack.url))
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 402);
+    let header = response.headers().get("payment-required").cloned();
+    let body = response.text().await.unwrap();
+    assert!(
+        header.is_some() || body.contains("accepts"),
+        "no x402 details: {body}"
+    );
+    assert!(
+        stack.reads.seen.lock().unwrap().is_empty(),
+        "the handler ran without payment"
+    );
+}
+
+#[tokio::test]
+async fn every_paid_route_is_gated() {
+    let stack = serve().await;
+    for route in [
+        "/v1/books",
+        "/v1/decisions",
+        "/v1/fills",
+        "/v1/playbook?q=panic",
+        "/v1/brier",
+    ] {
+        let status = reqwest::get(format!("{}{route}", stack.url))
+            .await
+            .unwrap()
+            .status()
+            .as_u16();
+        assert_eq!(status, 402, "{route}");
+    }
+    assert!(stack.reads.seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn status_and_openapi_are_free() {
+    let stack = serve().await;
+    let status: Value = reqwest::get(format!("{}/v1/status", stack.url))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status["mode"], "normal");
+    assert_eq!(status["nav"], "5000000000000");
+    assert_eq!(status["share_price"], "110000000");
+
+    let spec: Value = reqwest::get(format!("{}/openapi.json", stack.url))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(spec["openapi"].as_str().unwrap().starts_with("3."));
+    for path in [
+        "/v1/status",
+        "/v1/books",
+        "/v1/decisions",
+        "/v1/fills",
+        "/v1/playbook",
+        "/v1/brier",
+    ] {
+        assert!(spec["paths"][path].is_object(), "missing {path}");
+    }
+    assert!(spec["paths"]["/v1/books"]["get"]["responses"]["402"].is_object());
+}
+
+#[tokio::test]
+async fn ucp_manifest_holds_the_deposit_offer() {
+    let stack = serve().await;
+    let manifest: Value = reqwest::get(format!("{}/.well-known/ucp", stack.url))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(manifest["offer"]["share_price"], "110000000");
+    assert_eq!(manifest["offer"]["performance_fee_bps"], 2000);
+    assert_eq!(manifest["offer"]["deposit_cap"], "5000000000000");
+    assert!(manifest["offer"]["risks"].as_array().unwrap().len() > 1);
+    assert!(
+        manifest["endpoints"]["checkout"]
+            .as_str()
+            .unwrap()
+            .ends_with("/ucp/checkout")
+    );
+}
+
+#[tokio::test]
+async fn mcp_deposit_checkout_returns_a_schedule_id_and_an_expiry() {
+    let stack = serve().await;
+    let result = mcp_call(
+        &stack.url,
+        "deposit_checkout",
+        json!({"depositor": "0.0.1234", "amount_hbar": "20000"}),
+    )
+    .await;
+    assert_ne!(result["isError"], json!(true), "{result}");
+    let checkout = &result["structuredContent"];
+    assert!(
+        checkout["schedule_id"]
+            .as_str()
+            .unwrap()
+            .starts_with("0.0.")
+    );
+    let expires: chrono::DateTime<chrono::Utc> =
+        checkout["expires_at"].as_str().unwrap().parse().unwrap();
+    let ttl = (expires - chrono::Utc::now()).num_seconds();
+    assert!(
+        (590..=600).contains(&ttl),
+        "expiry is 10 minutes out, got {ttl}s"
+    );
+    match stack.chain.calls().as_slice() {
+        [
+            ChainCall::ScheduleDeposit {
+                vault,
+                depositor,
+                amount,
+                expires_at,
+            },
+        ] => {
+            assert_eq!(vault.as_str(), VAULT);
+            assert_eq!(depositor, "0.0.1234");
+            assert_eq!(amount.get(), 2_000_000_000_000, "20000 HBAR in tinybars");
+            assert_eq!(*expires_at, expires);
+        }
+        other => panic!("unexpected calls: {other:?}"),
+    }
+
+    let offer = mcp_call(&stack.url, "deposit_offer", json!({})).await;
+    assert_eq!(offer["structuredContent"]["share_price"], "110000000");
+}
+
+#[tokio::test]
+async fn http_checkout_matches_the_mcp_tool() {
+    let stack = serve().await;
+    let response = reqwest::Client::new()
+        .post(format!("{}/ucp/checkout", stack.url))
+        .json(&json!({"depositor": "0.0.1234", "amount_hbar": "20000.5"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    let body: Value = response.json().await.unwrap();
+    assert!(body["schedule_id"].as_str().is_some());
+    assert!(body["expires_at"].as_str().is_some());
+    assert!(matches!(
+        stack.chain.calls().as_slice(),
+        [ChainCall::ScheduleDeposit { amount, .. }] if amount.get() == 2_000_050_000_000
+    ));
+}
+
+#[tokio::test]
+async fn checkout_refuses_bad_input_and_schedules_nothing() {
+    let stack = serve().await;
+    let cases = [
+        json!({"depositor": "not-an-account", "amount_hbar": "100"}),
+        json!({"depositor": "0.0.1234", "amount_hbar": "0"}),
+        json!({"depositor": "0.0.1234", "amount_hbar": "-5"}),
+        json!({"depositor": "0.0.1234", "amount_hbar": "1.123456789"}),
+        json!({"depositor": "0.0.1234", "amount_hbar": "50001"}),
+    ];
+    for case in cases {
+        let response = reqwest::Client::new()
+            .post(format!("{}/ucp/checkout", stack.url))
+            .json(&case)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 400, "{case}");
+        let body: Value = response.json().await.unwrap();
+        assert_eq!(body["error"], "bad_input", "{case}");
+    }
+    assert!(stack.chain.calls().is_empty(), "nothing may be scheduled");
+}
+
+#[tokio::test]
+async fn the_registration_file_and_the_card_are_served() {
+    let stack = serve().await;
+    let file: Value = reqwest::get(format!("{}/.well-known/agent-registration.json", stack.url))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(file["name"], "Merc");
+    let card: Value = reqwest::get(format!("{}/.well-known/agent-card.json", stack.url))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let ids: Vec<&str> = card["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["rfq", "deposit"]);
+}

@@ -4617,8 +4617,12 @@ name = "merc-api"
 version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
+ "chrono",
+ "merc-chain",
  "merc-domain",
  "merc-graph",
+ "merc-math",
+ "merc-models",
  "merc-store",
  "reqwest 0.13.5",
  "rmcp",
@@ -4628,9 +4632,12 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
  "utoipa",
  "uuid",
  "x402-axum",
+ "x402-chain-eip155",
+ "x402-types",
 ]
 
 [[package]]

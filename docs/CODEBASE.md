@@ -151,7 +151,7 @@ flowchart BT
     models["merc-models"] --> domain
     tools["merc-tools"] --> math & domain & chain & store & models
     mgraph["merc-graph"] --> tools & chain & store & models & domain
-    api["merc-api"] --> mgraph & store & domain
+    api["merc-api"] --> mgraph & store & domain & chain & models & math
     bin["merc"] --> api & mgraph & tools & models & store & chain & domain
 ```
 
@@ -288,11 +288,15 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/crates/merc-api/src/card.rs`
 - `agent/crates/merc-api/src/lib.rs`
 - `agent/crates/merc-api/src/mcp.rs`
+- `agent/crates/merc-api/src/read.rs`
+- `agent/crates/merc-api/src/store_reads.rs`
+- `agent/crates/merc-api/src/ucp.rs`
 - `agent/crates/merc-api/src/wire.rs`
 
 **`agent/crates/merc-api/tests/`**
 
 - `agent/crates/merc-api/tests/desk.rs`
+- `agent/crates/merc-api/tests/read_ucp.rs`
 
 **`agent/crates/merc-chain/`**
 
