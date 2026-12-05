@@ -3,7 +3,7 @@
 
 ## 5. RFQ and hedge
 
-- [ ] 5.1 [feat] fillQuote, mint and redeem with scheduled withdrawal completion (importance: 5) (depends: 3.3) <!-- gh:#12 -->
+- [x] 5.1 [feat] fillQuote, mint and redeem with scheduled withdrawal completion (importance: 5) (depends: 3.3) <!-- gh:#12 -->
   - EIP-712 domain and `quoteDigest`; nonce, expiry, bound and margin checks; inventory and daily loss limits
   - `StaderAdapter` stake, unStake, withdraw; `InfinityPoolAdapter` enter, leave; scheduled `completeWithdrawal`
   - `MercVault.Rfq.t.sol`, `MercVault.Hedging.t.sol`, fork tests for real Stader and Infinity Pool

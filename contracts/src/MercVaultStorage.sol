@@ -62,6 +62,7 @@ library MercVaultStorage {
     /// @param positionManager SaucerSwap V2 NonfungiblePositionManager.
     /// @param positionNft HTS token of the V2 position NFTs (SSV2-LP).
     /// @param watchdogDeadline Second at which the pending watchdog run fires.
+    /// @param withdrawalCount Number of Stader unstakes started; the last id (M5, appended).
     struct Layout {
         IMercVault.Limits limits;
         mapping(address token => IMercVault.TokenConfig) tokens;
@@ -87,6 +88,7 @@ library MercVaultStorage {
         address positionManager;
         address positionNft;
         uint64 watchdogDeadline;
+        uint64 withdrawalCount;
     }
 
     /// @notice The storage pointer.

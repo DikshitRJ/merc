@@ -64,7 +64,7 @@ contract MercVaultDeployTest is Test {
     /// Scenario: local deploy. The proxy reports the agent and guardian roles and the limits.
     function test_deploy_fromEnvSetsRolesAndLimits() external {
         (address proxy, address impl) = deployer.run();
-        MercVault vault = MercVault(proxy);
+        MercVault vault = MercVault(payable(proxy));
 
         assertTrue(vault.hasRole(vault.AGENT_ROLE(), agent));
         assertTrue(vault.hasRole(vault.GUARDIAN_ROLE(), guardian));
@@ -90,7 +90,7 @@ contract MercVaultDeployTest is Test {
         bytes32 slot = vm.load(proxy, ERC1967Utils.IMPLEMENTATION_SLOT);
         assertEq(address(uint160(uint256(slot))), impl);
         vm.expectRevert(Initializable.InvalidInitialization.selector);
-        MercVault(impl).initialize(agent, guardian, l, address(npm), lpNft);
+        MercVault(payable(impl)).initialize(agent, guardian, l, address(npm), lpNft);
         // initialize associated the vault with the position NFT token.
         assertTrue(MockHTS(HTS).associated(proxy, lpNft));
     }
@@ -124,7 +124,7 @@ contract MercVaultDeployTest is Test {
     /// watchdog schedule start.
     function test_configure_configuresTokensAndStartsSafety() external {
         (address proxy,) = deployer.run();
-        MercVault vault = MercVault(proxy);
+        MercVault vault = MercVault(payable(proxy));
         vm.setEnv("VAULT_ADDRESS", vm.toString(proxy));
 
         configure.run();
@@ -145,7 +145,7 @@ contract MercVaultDeployTest is Test {
 
     function test_configure_xsauceWhenPoolIsSet() external {
         (address proxy,) = deployer.run();
-        MercVault vault = MercVault(proxy);
+        MercVault vault = MercVault(payable(proxy));
         MockSaucerPool xsaucePool = new MockSaucerPool(address(sauce), address(xsauce), 1500, 30);
         sauce.mint(address(infinity), 1_120_000e6);
         xsauce.mint(address(0xdead), 1_000_000e6);

@@ -293,9 +293,6 @@ contract MercVaultQuotingTest is VaultTestBase {
     }
 
     function test_laterMilestoneFunctionsRevert() external {
-        IMercVault.Quote memory q;
-        vm.expectRevert(MercVault.NotImplemented.selector);
-        vault.fillQuote(q, "");
         vm.expectRevert(MercVault.NotImplemented.selector);
         vault.nav();
         vm.expectRevert(MercVault.NotImplemented.selector);
