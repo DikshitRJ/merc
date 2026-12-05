@@ -32,6 +32,7 @@ for tool in forge merc docker curl cast; do
 #!/usr/bin/env bash
 echo "$(basename "$0") $*" >>"$STUB_LOG"
 if [[ "$(basename "$0")" == docker ]]; then echo "env MERC_ENV_FILE=${MERC_ENV_FILE:-}" >>"$STUB_LOG"; fi
+if [[ "$(basename "$0")" == docker && "$*" == *"ps --status running --services"* ]]; then printf '%s' "${STUB_RUNNING:-}"; fi
 if [[ "$(basename "$0")" == curl ]]; then echo '{"balance":{"balance":42},"contract_id":"0.0.7"}'; fi
 if [[ "$(basename "$0")" == cast ]]; then echo "${STUB_CHAIN_ID:-296}"; fi
 exit "${STUB_EXIT:-0}"
@@ -172,6 +173,10 @@ check "run --demo starts no stack" not_called "docker"
 
 ops_run status --env-file "$E"
 check "status reads the config" called "merc check-config"
+check "status checks offline when the agent container is down (Postgres has no host port)" called "merc check-config --offline"
+STUB_RUNNING=$'postgres\nagent\n' ops_run status --env-file "$E"
+check "status checks the live config inside the running agent container" called "exec -T agent merc check-config"
+check "status does not reach Postgres from the host when the agent runs" not_called "^merc check-config"
 check "status asks the mirror node about the agent" called "https://mirror.example/api/v1/accounts/0.0.1234"
 check "status shows the balance" said "42"
 check "status never broadcasts or starts anything" bash -c "! grep -qE -- '--broadcast|up -d' '$log'"

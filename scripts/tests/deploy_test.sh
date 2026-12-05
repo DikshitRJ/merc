@@ -149,12 +149,55 @@ elif what == "locked":
     assert set(lean["networks"]) == {"lean"}, f"lean-checker networks: {list(lean['networks'])}"
     assert cfg["networks"]["lean"].get("internal") is True, "the lean network must be internal"
     assert not lean.get("ports"), "lean-checker must not publish ports"
+elif what == "isolated":
+    pg, nets = cfg["services"]["postgres"], cfg["networks"]
+    assert set(pg["networks"]) == {"db"}, f"postgres networks: {list(pg['networks'])}"
+    assert nets["db"].get("internal") is True, "the db network must be internal"
+    assert not pg.get("ports"), "postgres must not publish ports"
+    assert set(agent["networks"]) == {"egress", "db", "lean"}, f"agent networks: {list(agent['networks'])}"
+    for name, svc in cfg["services"].items():
+        if name != "agent":
+            assert not svc.get("ports"), f"{name} publishes a port; only the agent may"
+    ports = agent.get("ports", [])
+    assert len(ports) == 1 and ports[0]["target"] == 8080, f"agent ports: {ports}"
+    assert ports[0].get("host_ip") == "127.0.0.1", f"agent binds {ports[0].get('host_ip')!r} by default, not 127.0.0.1"
+elif what == "public":
+    ip = agent["ports"][0].get("host_ip")
+    assert ip == "0.0.0.0", f"API_PUBLISH=0.0.0.0:8080 gave host_ip {ip!r}"
+elif what == "tmpfs":
+    for name, svc in cfg["services"].items():
+        for t in svc.get("tmpfs", []):
+            for opt in ("noexec", "nosuid", "nodev"):
+                assert opt in t, f"{name}: tmpfs {t!r} lacks {opt}"
+elif what == "scram":
+    args = cfg["services"]["postgres"]["environment"].get("POSTGRES_INITDB_ARGS", "")
+    assert "--auth-host=scram-sha-256" in args, f"POSTGRES_INITDB_ARGS={args!r}"
 PY
   }
   check "the agent container loads the env file that ops.sh checked" cfg_check "$tmp/marker.json" env_file
   check "the agent waits longer for lean-checker than the Lean run limit" cfg_check "$tmp/example.json" timeouts
   check "the agent starts after lean-checker is healthy" cfg_check "$tmp/example.json" healthy
   check "lean-checker stays read-only, internal and unpublished" cfg_check "$tmp/example.json" locked
+  check "postgres sits only on the internal db network and only the agent publishes a port, on 127.0.0.1" cfg_check "$tmp/example.json" isolated
+  check "every tmpfs is noexec, nosuid and nodev" cfg_check "$tmp/example.json" tmpfs
+  check "postgres host connections use scram-sha-256" cfg_check "$tmp/example.json" scram
+  printf 'API_PUBLISH=0.0.0.0:8080\n' >>"$tmp/marker.env"
+  compose_json "$tmp/marker.env" >"$tmp/public.json" 2>/dev/null
+  check "API_PUBLISH opens the API on every interface when asked" cfg_check "$tmp/public.json" public
+  # The test override is the only file that opens Postgres and lean-checker to the host.
+  MERC_ENV_FILE="$tmp/example.env" docker compose -f "$root/deploy/docker-compose.yml" -f "$root/deploy/docker-compose.test.yml" --env-file "$tmp/example.env" config --format json >"$tmp/test.json" 2>/dev/null
+  # Verifies that postgres and lean-checker services use port 5432 and 8090 on 127.0.0.1.
+  # $1: Path to a JSON file.
+  # Output: Exit status 0 if valid, otherwise an assertion error.
+  test_override() { python3 - "$1" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))["services"]
+for name, port in (("postgres", 5432), ("lean-checker", 8090)):
+    ps = s[name].get("ports", [])
+    assert any(p["target"] == port and p.get("host_ip") == "127.0.0.1" for p in ps), f"{name}: {ps}"
+PY
+  }
+  check "the test override publishes postgres and lean-checker on 127.0.0.1 only" test_override "$tmp/test.json"
 else
   echo "skip compose checks (docker compose is not installed)"
 fi
