@@ -85,6 +85,14 @@ abstract contract VaultTestBase is Test {
 
     /// A fresh proxy with the two tokens and the SAUCE oracle configured and no balances.
     function _newVault() internal returns (MercVault fresh) {
+        fresh = _newVaultWithoutOracle();
+        vm.prank(guardian);
+        fresh.setSauceOracle(address(sauce), address(saucePool));
+    }
+
+    /// @notice A fresh proxy with both tokens configured and no SAUCE price oracle.
+    /// @return fresh The vault.
+    function _newVaultWithoutOracle() internal returns (MercVault fresh) {
         MercVault impl = new MercVault();
         bytes memory init =
             abi.encodeCall(MercVault.initialize, (agent, guardian, _limits(), address(npm), lpNft));
@@ -92,7 +100,6 @@ abstract contract VaultTestBase is Test {
         vm.startPrank(guardian);
         fresh.setTokenConfig(address(hbarx), _hbarxConfig());
         fresh.setTokenConfig(address(xsauce), _xsauceConfig());
-        fresh.setSauceOracle(address(sauce), address(saucePool));
         vm.stopPrank();
     }
 

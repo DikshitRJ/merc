@@ -187,6 +187,7 @@ Bit 6 is also set when NAV cannot be read. Bit 7 needs a loss basis, which the f
 | `settle()` | `0x11da60b4` | A, G, V | nonpayable |
 | `snapshot()` | `0x9711715a` | A, G, V | nonpayable |
 
+- The agent may call `settle` only from the second of the pending scheduled run (`SettleNotDue(dueAt)` before it). The guardian and the vault may call it at any time. A settle moves the loss basis to the current NAV, so an early agent call would clear the daily loss limit.
 - `settle` collects pool fees, pays up to 20 queued requests in order, burns the paid shares, resets the loss basis, emits `Settled` and `Snapshot`, starts the wind-down if NAV is below `windDownFloor`, and schedules the next settle one day later. It also works after a stop and during wind-down.
 - `snapshot` emits `Snapshot` for the HCS ledger.
 
@@ -202,7 +203,7 @@ Bit 6 is also set when NAV cannot be read. Bit 7 needs a loss basis, which the f
 | `withdrawalOf(uint256 withdrawalId) returns (Withdrawal)` | `0x65bd09e9` |
 | `heartbeatInfo() returns (uint64 last, uint64 deadline)` | `0x8b1c66f7` |
 
-Inherited from OpenZeppelin (standard selectors): `hasRole`, `grantRole`, `revokeRole`, `renounceRole`, `getRoleAdmin`, `upgradeToAndCall`, `proxiableUUID`, `eip712Domain`.
+Inherited from OpenZeppelin (standard selectors): `hasRole`, `grantRole`, `revokeRole`, `renounceRole`, `getRoleAdmin`, `upgradeToAndCall`, `proxiableUUID`. The vault does not implement EIP-5267 `eip712Domain`: it builds the RFQ domain by hand (section 3), and `quoteDigest` returns the digest that the agent signs.
 
 ---
 
@@ -258,6 +259,8 @@ Inherited from OpenZeppelin (standard selectors): `hasRole`, `grantRole`, `revok
 | `DepositTooSmall(uint256 minimum)` | `0xef36cff9` | the first deposit is below the minimum |
 | `ZeroAmount()` | `0x1f2a2005` | amount is zero |
 | `InvariantsBroken(uint256 reasons)` | `0xc046b8ee` | a watchdog check fails, so buying cannot resume |
+| `SettleNotDue(uint64 dueAt)` | `0x843e6fc2` | the agent called `settle` before the scheduled run is due |
+| `LimitOutOfRange()` | `0x81f396b7` | a bps limit is above 10,000 |
 | `SystemCallReverted(address target, int64 responseCode)` | `0x950e52d0` | HTS (0x167) or schedule service (0x16b) returned an error |
 
 Errors outside the interface, which MercVault calls can bubble up:

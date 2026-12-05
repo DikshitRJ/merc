@@ -117,6 +117,7 @@ contract MercVault is
     /// @param positionManager SaucerSwap V2 NonfungiblePositionManager.
     /// @param positionNft HTS token of the V2 position NFTs (SSV2-LP).
     /// @custom:emits LimitsUpdated
+    /// @custom:reverts LimitOutOfRange
     function initialize(
         address agent,
         address guardian,
@@ -129,11 +130,10 @@ contract MercVault is
         _grantRole(GUARDIAN_ROLE, guardian);
         _grantRole(AGENT_ROLE, agent);
         S.Layout storage s = S.layout();
-        s.limits = initialLimits;
+        _storeLimits(s, initialLimits);
         s.positionManager = positionManager;
         s.positionNft = positionNft;
         HederaTokens.associate(positionNft);
-        emit LimitsUpdated(initialLimits);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -459,8 +459,7 @@ contract MercVault is
     function setLimits(
         Limits calldata newLimits
     ) external onlyRole(GUARDIAN_ROLE) {
-        S.layout().limits = newLimits;
-        emit LimitsUpdated(newLimits);
+        _storeLimits(S.layout(), newLimits);
     }
 
     /// @inheritdoc IMercVault
@@ -546,10 +545,12 @@ contract MercVault is
 
     /// @inheritdoc IMercVault
     /// @dev Agent, guardian or the vault itself (the scheduled run). Works after a stop and
-    /// during wind-down, so queued exits are still paid. See `Pooling.settle`.
+    /// during wind-down, so queued exits are still paid. A settle moves the daily loss basis to
+    /// the current NAV, so the agent may call it only when the scheduled run is due
+    /// (`SettleNotDue`). See `Pooling.settle`.
     function settle() external nonReentrant {
         _checkAgentGuardianOrSelf();
-        Pooling.settle();
+        Pooling.settle(msg.sender != address(this) && !hasRole(GUARDIAN_ROLE, msg.sender));
     }
 
     /// @inheritdoc IMercVault
@@ -796,6 +797,24 @@ contract MercVault is
             return InfinityPoolAdapter.ratio(cfg.stakingTarget, cfg.underlying, token);
         }
         return StaderAdapter.rate(cfg.stakingTarget);
+    }
+
+    /// @notice Stores new limits after a range check and emits `LimitsUpdated`.
+    /// @dev The four bps limits may not exceed 100%: a fee above 100% would make the payout
+    /// underflow and block the queue.
+    /// @param s Storage.
+    /// @param newLimits The limits.
+    function _storeLimits(
+        S.Layout storage s,
+        Limits calldata newLimits
+    ) private {
+        if (
+            newLimits.inventoryNavBps > FixedPoint.BPS || newLimits.dailyLossBps > FixedPoint.BPS
+                || newLimits.maxPoolDiscountBps > FixedPoint.BPS
+                || newLimits.performanceFeeBps > FixedPoint.BPS
+        ) revert LimitOutOfRange();
+        s.limits = newLimits;
+        emit LimitsUpdated(newLimits);
     }
 
     /// @notice Reverts unless the caller is the agent, the guardian or the vault itself.

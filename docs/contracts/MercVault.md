@@ -56,7 +56,7 @@ Depositors hold only mHBAR shares. Their value follows NAV: up with profit, down
 | `emergencyStop`, `setLimits`, `setTokenConfig` | | yes | | |
 | `windDown` | | yes | yes (NAV < floor) | |
 | `deposit`, `requestWithdraw` | | | | yes (KYC on mHBAR, under cap) |
-| `settle` | yes | yes | yes (daily) | |
+| `settle` | yes, when the scheduled run is due | yes | yes (daily) | |
 | `snapshot` | yes | yes | yes (daily) | |
 | `upgradeToAndCall` | | yes | | |
 | withdraw funds to an address | never | only via `windDown` payouts to holders | | |
@@ -193,7 +193,7 @@ stateDiagram-v2
 | `setSauceOracle` | guardian; the 30 minute tick average of the pool is readable |
 | `deposit` | not stopped or winding down; amount > 0; share token exists; depositor has KYC on mHBAR (HTS `isKyc`); NAV readable; shares > 0; `supply × price + deposit ≤ depositCap` (a cap of 0 blocks deposits); mints `d × N / NAV` rounded down (1:1 for the first deposit, which must be at least 1 HBAR and leaves 1,000,000 share units, `DEAD_SHARES`, in the vault for good, so the supply never returns to zero; error `DepositTooSmall`); records the weighted entry price over the shares the depositor bought and still holds (balance plus locked shares); starts the loss basis at the first deposit and adds the deposit to it later; schedules the first settle |
 | `requestWithdraw` | amount > 0; share token exists; the holder approved the vault; moves the shares into the vault and queues the request. Allowed after a stop and in wind-down. The shares stay in the supply, so they stay in the share price until settle burns them |
-| `settle` | agent, guardian or the vault. Collects the fees of the band positions into the vault (the positions stay open). Takes the share price once, from NAV. Pays up to 20 requests in order from `queueHead` at `shares × price` minus `performanceFeeBps` of `shares × (price − entry)` when the price is above the holder's entry price. Stops at the first request that the vault's HBAR cannot pay. A holder that refuses HBAR gets the shares back. If the share transfer fails too (for example the holder lost KYC), the request moves to the end of the queue and the shares stay locked until a later settle succeeds. Burns the paid shares once. Sets the loss basis to the new NAV, increments the day, emits `Settled` and `Snapshot`, starts the wind-down if NAV < `windDownFloor`, and schedules the next settle unless one is pending or the wind-down is done. If NAV cannot be read, it only emits the snapshot and schedules |
+| `settle` | agent (only when the scheduled run is due, else `SettleNotDue`, because a settle resets the loss basis), guardian or the vault. Collects the fees of the band positions into the vault (the positions stay open). Takes the share price once, from NAV. Pays up to 20 requests in order from `queueHead` at `shares × price` minus `performanceFeeBps` of `shares × (price − entry)` when the price is above the holder's entry price. Stops at the first request that the vault's HBAR cannot pay. A holder that refuses HBAR gets the shares back. If the share transfer fails too (for example the holder lost KYC), the request moves to the end of the queue and the shares stay locked until a later settle succeeds. Burns the paid shares once. Sets the loss basis to the new NAV, increments the day, emits `Settled` and `Snapshot`, starts the wind-down if NAV < `windDownFloor`, and schedules the next settle unless one is pending or the wind-down is done. If NAV cannot be read, it only emits the snapshot and schedules |
 | `snapshot` | agent, guardian or the vault. Emits `Snapshot` |
 | `windDown` | guardian or the vault. Once. Removes every band, pauses buying, unstakes or redeems all HBARX and xSAUCE (best effort), blocks deposits and quoting. `settle` and `requestWithdraw` still work |
 
@@ -306,6 +306,9 @@ Environment names:
 | Configure | `STADER_STAKING_CONTRACT`, `INFINITY_POOL_CONTRACT` | issuers |
 | Configure | `SAUCERSWAP_V2_POOL_HBARX_WHBAR` | HBARX band pool |
 | Configure | `SAUCERSWAP_V2_POOL_XSAUCE_SAUCE` | xSAUCE band pool; empty or `0x` skips xSAUCE |
+| Configure | `SAUCERSWAP_V2_POOL_SAUCE_WHBAR` | optional; sets the SAUCE price oracle (reads `SAUCE_TOKEN_ID` too) |
+| Configure | `GUARDIAN_KYC_PUBLIC_KEY` | optional; hex, 33 bytes; creates mHBAR when the vault has no share token |
+| Configure | `MHBAR_CREATE_FEE` | value sent with `createShareToken`, in the unit of the RPC; needed when `GUARDIAN_KYC_PUBLIC_KEY` is set |
 
 - Ids can be `0.0.N` (read as the long-zero address) or a 20-byte `0x` address.
 - Configure runs two optional M6 steps. `SAUCERSWAP_V2_POOL_SAUCE_WHBAR` sets the SAUCE price oracle (`setSauceOracle`). `GUARDIAN_KYC_PUBLIC_KEY` (hex, 33 bytes) creates mHBAR with `MHBAR_CREATE_FEE` as the call value, in the unit of the RPC (weibars on the Hedera relay). Both are untested on a live network. A vault with xSAUCE needs the oracle: without it NAV cannot be read.
@@ -325,7 +328,7 @@ Upgrades (guardian only; mainnet needs the human's go-ahead):
 xSAUCE quoting:
 - The pool for xSAUCE bands is `TokenConfig.pool`. The guardian sets it with `setTokenConfig`, and the vault checks that the pool pairs xSAUCE with SAUCE.
 - No xSAUCE/SAUCE SaucerSwap V2 pool exists on mainnet (fees 100, 500, 1500, 3000 and 10000 checked). Until one exists, leave `SAUCERSWAP_V2_POOL_XSAUCE_SAUCE` empty. Configure then quotes HBARX only.
-- With the pool empty, Configure does not read `XSAUCE_TOKEN_ID`, `SAUCE_TOKEN_ID` or `INFINITY_POOL_CONTRACT`.
+- With the pool empty, Configure does not read `XSAUCE_TOKEN_ID` or `INFINITY_POOL_CONTRACT`. It still reads `SAUCE_TOKEN_ID` when `SAUCERSWAP_V2_POOL_SAUCE_WHBAR` is set, because the SAUCE price oracle needs it.
 - Open: create the pool (it needs SaucerSwap's pool factory and a first liquidity deposit), or choose another venue. Either path is a guardian decision with an ADR.
 
 ---
@@ -345,4 +348,5 @@ xSAUCE quoting:
 - Stader withdrawals depend on Stader staying solvent; Theorem 2 caps the loss only while exits work.
 - The size check counts underlying base units, which undercounts xSAUCE bands in SAUCE. The NAV checks (inventory, daily loss) use the right units.
 - M1: no xSAUCE/SAUCE V2 pool exists on mainnet, so xSAUCE bands need a new pool or another venue (section 9).
+- `setLimits` and `initialize` revert with `LimitOutOfRange` when `inventoryNavBps`, `dailyLossBps`, `maxPoolDiscountBps` or `performanceFeeBps` is above 10,000. A fee above 100% would make the payout underflow and block the queue.
 - `setLimits` does not re-check live bands. If the guardian raises `minMargin`, a live buy band keeps the old margin until the next `setBands` or `recenter`. To apply a new margin at once, pull the buy side first.

@@ -23,7 +23,8 @@ MercVault: the Hedera smart contract that holds Merc's funds and enforces its li
 - Storage only grows; never reorder. A new `Layout` field gets a slot pin in `test/unit/MercVault.Upgrade.t.sol`. Keep each contract under 24 KB.
 - The vault holds native HBAR: it pays HBARX sellers and stakes with it. Keep `receive()`.
 - The RFQ digest follows ABI.md §3. A change to the domain or the Quote type needs a new vector in `openspec/changes/m5-rfq-and-hedge/agents/eip712-quote-vector.json`.
-- Pooling, books and the watchdog checks are in the `Pooling` library, called by DELEGATECALL. Library functions cannot be payable, so the vault passes `msg.sender` and `msg.value` as arguments. A new vault feature goes into a library first: MercVault has about 1.2 KB of room.
+- Pooling, books and the watchdog checks are in the `Pooling` library, called by DELEGATECALL. Library functions cannot be payable, so the vault passes `msg.sender` and `msg.value` as arguments. A new vault feature goes into a library first: MercVault has about 0.7 KB of room.
+- `settle` moves the daily loss basis, so the agent may call it only when the scheduled run is due (`SettleNotDue`). The guardian and the vault may call it at any time. The four bps limits may not exceed 10,000 (`LimitOutOfRange`).
 - NAV uses the issuer rates (never a pool price) and a SAUCE tick average. Every value rounds down.
 - solhint `use-natspec` checks internal and private functions too, so they carry `@notice`.
 - Interface change → regenerate the ABI.md tables in the same PR.

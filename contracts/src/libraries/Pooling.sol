@@ -465,8 +465,16 @@ library Pooling {
     /// request waits (with all later ones) when the vault holds too little HBAR. A holder that
     /// refuses HBAR gets the shares back. If NAV is below `windDownFloor`, the wind-down starts.
     /// If NAV cannot be read, only the scheduling and the snapshot run.
-    function settle() external {
+    /// @param timed True when the caller is the agent: the run must be due then, because a settle
+    /// resets the daily loss basis.
+    /// @custom:reverts SettleNotDue
+    function settle(
+        bool timed
+    ) external {
         S.Layout storage s = S.layout();
+        if (timed && block.timestamp < s.settleDeadline) {
+            revert IMercVault.SettleNotDue(s.settleDeadline);
+        }
         uint256 fees = _collectFees(s);
         Valuation memory v = _valuation(s);
         uint256 supply = _supply(s);

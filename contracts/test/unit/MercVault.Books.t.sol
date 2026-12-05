@@ -83,7 +83,7 @@ contract MercVaultBooksTest is VaultTestBase {
         emit IMercVault.WithdrawPaid(alice, 1, out, fee);
         vm.expectEmit(address(vault));
         emit IMercVault.Settled(1, navAfter, navAfter * 1e8 / DEAD, 0);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
 
         assertEq(alice.balance, 1_000_000e8 - 20_000e8 + out);
@@ -106,7 +106,7 @@ contract MercVaultBooksTest is VaultTestBase {
         assertApproxEqAbs(fee, 800e8, 1e6, "20% of 0.20 * 20000");
         vm.expectEmit(address(vault));
         emit IMercVault.WithdrawPaid(alice, 1, gross - fee, fee);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
     }
 
@@ -116,7 +116,7 @@ contract MercVaultBooksTest is VaultTestBase {
         _requestAll(alice);
         vm.expectEmit(address(vault));
         emit IMercVault.WithdrawPaid(alice, 1, (10_000e8 - DEAD) * 9 / 10, 0);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
     }
 
@@ -128,7 +128,7 @@ contract MercVaultBooksTest is VaultTestBase {
         IERC20(token).approve(address(vault), 4000e8);
         vault.requestWithdraw(4000e8);
         vm.stopPrank();
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         // 4000 * 1.5 = 6000, fee 20% of 2000 = 400
         assertEq(alice.balance, 1_000_000e8 - 10_000e8 + 5600e8);
@@ -143,7 +143,7 @@ contract MercVaultBooksTest is VaultTestBase {
         whbar.mint(address(vault), 18_000e8);
         _requestAll(alice);
         uint256 balance = alice.balance;
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         assertEq(alice.balance, balance, "not paid yet");
         assertEq(IERC20(token).balanceOf(address(vault)), 20_000e8, "still locked");
@@ -152,7 +152,7 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.deal(address(vault), 20_000e8);
         whbar.burn(address(vault), 18_000e8);
         vm.warp(block.timestamp + 1 days);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         assertEq(alice.balance, balance + 20_000e8 - DEAD);
         assertEq(IERC20(token).totalSupply(), DEAD);
@@ -168,14 +168,14 @@ contract MercVaultBooksTest is VaultTestBase {
             vault.deposit{value: 100e8}();
             _requestAll(holder);
         }
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         assertEq(IERC20(token).totalSupply(), 5 * 100e8 + DEAD, "20 paid, 5 wait");
         assertEq(makeAddr("holder0").balance, 100e8 - DEAD, "first in, first paid");
         assertEq(makeAddr("holder19").balance, 100e8);
         assertEq(makeAddr("holder20").balance, 0);
         vm.warp(block.timestamp + 1 days);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         assertEq(IERC20(token).totalSupply(), DEAD);
         assertEq(makeAddr("holder24").balance, 100e8);
@@ -190,7 +190,7 @@ contract MercVaultBooksTest is VaultTestBase {
         r.request(vault, IERC20(token), 1000e8 - DEAD);
         _deposit(alice, 1000e8);
         _requestAll(alice);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         assertEq(IERC20(token).balanceOf(address(r)), 1000e8 - DEAD, "shares returned");
         assertEq(alice.balance, 1_000_000e8, "the next request is still paid");
@@ -219,7 +219,7 @@ contract MercVaultBooksTest is VaultTestBase {
         vault.settle();
         vm.prank(guardian);
         vault.settle();
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         vm.prank(address(vault));
         vault.settle();
@@ -230,11 +230,11 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.deal(address(vault), 900e8);
         vm.expectEmit(address(vault));
         emit IMercVault.Settled(1, 900e8, 0.9e8, 0);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         vm.expectEmit(address(vault));
         emit IMercVault.Settled(2, 900e8, 0.9e8, 0);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
     }
 
@@ -257,7 +257,7 @@ contract MercVaultBooksTest is VaultTestBase {
     function test_settle_byHandDoesNotScheduleASecondRun() external {
         _deposit(alice, 1000e8);
         uint256 count = MockHSS(HSS).count();
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         assertEq(MockHSS(HSS).count(), count, "one run is pending already");
     }
@@ -266,7 +266,37 @@ contract MercVaultBooksTest is VaultTestBase {
         MockHSS(HSS).setScheduleCode(-1);
         vm.expectEmit(address(vault));
         emit IMercVault.SystemCallFailed(HSS, -1);
+        vm.prank(guardian);
+        vault.settle();
+    }
+
+    /// Review finding (vault): the agent could call settle at will, which moved the loss basis to
+    /// the current NAV and so cleared the daily loss limit. The agent may settle only when the
+    /// scheduled run is due.
+    function test_settle_agentCannotResetTheLossBasisBeforeTheRunIsDue() external {
+        _deposit(alice, 10_000e8);
+        uint64 due = uint64(MockHSS(HSS).get(MockHSS(HSS).last()).second);
+        vm.deal(address(vault), 9700e8); // loss 300 > 2% of 10000
+        assertEq(vault.watchdog() & vault.REASON_DAILY_LOSS(), vault.REASON_DAILY_LOSS());
+        vm.expectRevert(abi.encodeWithSelector(IMercVault.SettleNotDue.selector, due));
         vm.prank(agent);
+        vault.settle();
+        assertEq(
+            vault.watchdog() & vault.REASON_DAILY_LOSS(), vault.REASON_DAILY_LOSS(), "still tripped"
+        );
+    }
+
+    function test_settle_agentMaySettleOnceTheRunIsDue() external {
+        _deposit(alice, 10_000e8);
+        vm.warp(MockHSS(HSS).get(MockHSS(HSS).last()).second);
+        vm.prank(agent);
+        vault.settle();
+        assertEq(vault.watchdog() & vault.REASON_DAILY_LOSS(), 0);
+    }
+
+    function test_settle_guardianMaySettleAtAnyTime() external {
+        _deposit(alice, 10_000e8);
+        vm.prank(guardian);
         vault.settle();
     }
 
@@ -288,7 +318,7 @@ contract MercVaultBooksTest is VaultTestBase {
 
         vm.expectEmit(address(vault));
         emit IMercVault.Settled(1, navBefore, 1e8, 50e8 + 13e8); // 10 HBARX * R 1.30
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
 
         assertEq(whbar.balanceOf(address(vault)), whbarBefore + 50e8);
@@ -389,7 +419,7 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.deal(address(vault), 19_700e8); // loss 300 <= 2% of 20000 = 400
         _heartbeat();
         assertEq(vault.watchdog() & vault.REASON_DAILY_LOSS(), 0);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle(); // the loss is booked: the basis is 19700
         vm.deal(address(vault), 19_400e8); // a further 300 > 2% of 19700 = 394? no: 300 < 394
         assertEq(vault.watchdog() & vault.REASON_DAILY_LOSS(), 0);
@@ -457,7 +487,7 @@ contract MercVaultBooksTest is VaultTestBase {
         _requestAll(alice);
         _runSchedule(w.schedule);
         uint256 before = alice.balance;
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         assertGt(alice.balance, before, "paid");
         assertEq(IERC20(token).totalSupply(), DEAD);
@@ -471,7 +501,7 @@ contract MercVaultBooksTest is VaultTestBase {
         vault.setLimits(l);
         vm.expectEmit(address(vault));
         emit IMercVault.WindDownStarted(2);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         vm.expectRevert(IMercVault.VaultStopped.selector);
         vm.prank(bob);
@@ -517,7 +547,7 @@ contract MercVaultBooksTest is VaultTestBase {
         _deposit(alice, 20_000e8);
         vm.deal(address(vault), address(vault).balance + 2000e8); // price 1.10
         _requestAll(alice);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         assertGt(address(vault).balance, 399e8, "the fee stays in the vault");
         uint256 shares = _deposit(bob, 1e8);
@@ -538,7 +568,7 @@ contract MercVaultBooksTest is VaultTestBase {
         IERC20(token).transfer(bob, aliceShares);
         _requestAll(bob);
         uint256 before = bob.balance;
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         // gross 1.5 * 20000 = 30000; fee 20% of the 0.50 gain on alice's shares = 2000
         assertApproxEqAbs(bob.balance - before, 28_000e8, 2e6, "the fee was paid");
@@ -557,7 +587,7 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.prank(bob);
         IERC20(token).transfer(carol, moved);
         _requestAll(carol);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle(); // carol leaves at 1.00 and pays no fee
         assertEq(IERC20(token).balanceOf(bob), 0, "bob holds nothing");
 
@@ -569,7 +599,7 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.warp(block.timestamp + 1 days);
         vm.expectEmit(address(vault));
         emit IMercVault.WithdrawPaid(bob, 2, gross - fee, fee);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
     }
 
@@ -586,7 +616,7 @@ contract MercVaultBooksTest is VaultTestBase {
         r.request(vault, IERC20(token), shares);
         MockHTS(HTS).setKyc(token, address(r), false); // the guardian revokes KYC
 
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         assertEq(IERC20(token).balanceOf(address(r)), 0, "the transfer back failed");
         assertEq(IERC20(token).balanceOf(address(vault)), shares + DEAD, "the shares stay locked");
@@ -594,7 +624,7 @@ contract MercVaultBooksTest is VaultTestBase {
 
         MockHTS(HTS).setKyc(token, address(r), true);
         vm.warp(block.timestamp + 1 days);
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         assertEq(IERC20(token).balanceOf(address(r)), shares, "the request was kept and retried");
     }
@@ -609,7 +639,7 @@ contract MercVaultBooksTest is VaultTestBase {
         vm.prank(guardian);
         vault.setLimits(l);
         vm.recordLogs();
-        vm.prank(agent);
+        vm.prank(guardian);
         vault.settle();
         Vm.Log[] memory logs = vm.getRecordedLogs();
         bool found;

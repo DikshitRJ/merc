@@ -344,6 +344,14 @@ interface IMercVault {
     /// @param reasons Bitmask of `REASON_*` values that failed.
     error InvariantsBroken(uint256 reasons);
 
+    /// @notice The agent called `settle` before the scheduled run is due. Only the guardian and
+    /// the vault itself may settle early, because a settle resets the daily loss basis.
+    /// @param dueAt Second from which the agent may settle.
+    error SettleNotDue(uint64 dueAt);
+
+    /// @notice A bps limit is above 10,000 (100%).
+    error LimitOutOfRange();
+
     /// @notice A Hedera system contract call failed and the action cannot continue.
     /// @param target 0x167 or 0x16b.
     /// @param responseCode The Hedera response code.
@@ -481,7 +489,8 @@ interface IMercVault {
     /// next settle. Guardian, or the vault itself when NAV falls below `windDownFloor`.
     function windDown() external;
 
-    /// @notice Sets the risk limits. Guardian only.
+    /// @notice Sets the risk limits. Guardian only. Reverts with `LimitOutOfRange` when a bps
+    /// limit is above 10,000.
     /// @param limits The new limits.
     function setLimits(
         Limits calldata limits
@@ -550,7 +559,9 @@ interface IMercVault {
     //////////////////////////////////////////////////////////////*/
 
     /// @notice Collects fills and pool fees into the vault, pays queued withdrawals and charges
-    /// performance fees. Scheduled daily by the vault; the agent may also call it.
+    /// performance fees. Scheduled daily by the vault. The guardian may call it at any time; the
+    /// agent only when the scheduled run is due (`SettleNotDue`), because a settle resets the
+    /// daily loss basis.
     function settle() external;
 
     /// @notice Emits `Snapshot` with all balances for the HCS ledger. Agent or the vault itself.
