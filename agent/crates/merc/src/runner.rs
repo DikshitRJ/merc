@@ -2,8 +2,9 @@
 //!
 //! Imports: `merc-graph` (engine), `merc-store`, `crate::live`, `crate::demo`.
 //! Exports: [`Action`], [`run`].
-//! Functions: [`run`], `drive`, `tick_loop`, `heartbeat_loop`.
+//! Functions: [`run`], `drive`, `serve_desk`, `tick_loop`, `heartbeat_loop`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -77,7 +78,7 @@ pub async fn run(
             settings.graph.clone(),
         )
         .with_lean(LeanClient::new(&lean, Duration::from_secs(5))?);
-        let engine = Engine::new(env, &settings.database_url).await?;
+        let engine = Arc::new(Engine::new(env, &settings.database_url).await?);
         return drive(&engine, action, &settings).await;
     }
 
@@ -107,7 +108,7 @@ pub async fn run(
         settings.graph.clone(),
     )
     .with_lean(lean);
-    let engine = Engine::new(env, &settings.database_url).await?;
+    let engine = Arc::new(Engine::new(env, &settings.database_url).await?);
     drive(&engine, action, &settings).await
 }
 
@@ -129,7 +130,7 @@ async fn check_live<C: Chain>(chain: &C, settings: &Settings) -> Result<()> {
 
 /// Runs the engine commands.
 async fn drive<C, L, D, E>(
-    engine: &Engine<C, L, D, E>,
+    engine: &Arc<Engine<C, L, D, E>>,
     action: Action,
     settings: &Settings,
 ) -> Result<()>
@@ -144,7 +145,8 @@ where
         Action::Run => {
             tokio::try_join!(
                 tick_loop(engine, settings.tick_secs, false),
-                heartbeat_loop(engine, settings.heartbeat_secs)
+                heartbeat_loop(engine, settings.heartbeat_secs),
+                serve_desk(engine.clone(), settings)
             )?;
             Ok(())
         }
@@ -155,6 +157,24 @@ where
         }
         Action::Migrate | Action::CheckConfig { .. } => Ok(()),
     }
+}
+
+/// Serves the RFQ desk (MCP at `/mcp`, A2A at `/a2a`, the agent card) until the process ends.
+async fn serve_desk<C, L, D, E>(engine: Arc<Engine<C, L, D, E>>, settings: &Settings) -> Result<()>
+where
+    C: Chain,
+    L: Llm + 'static,
+    D: DecisionModel + 'static,
+    E: Embedder + 'static,
+{
+    let app = merc_api::router(engine, &settings.api);
+    let listener = tokio::net::TcpListener::bind(&settings.api_bind)
+        .await
+        .with_context(|| format!("cannot listen on {}", settings.api_bind))?;
+    tracing::info!(bind = %settings.api_bind, "RFQ desk is listening");
+    axum::serve(listener, app)
+        .await
+        .context("the RFQ desk stopped")
 }
 
 /// Runs a tick now and then every `secs`. A failed tick is logged and the loop goes on, except

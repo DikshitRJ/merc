@@ -168,6 +168,8 @@ flowchart TD
 
 ### 4.2 RFQ graph
 
+Implemented in `merc-graph` (`rfq*.rs`). Negotiate is code: it offers at or below the bound and waits for the seller. A failed Prove declines. An RFQ above the guardian threshold is declined, because a quote cannot wait for a guardian. Guard and Execute of ticks and RFQs share one Postgres advisory lock. LLM-written reply text arrives with the model wiring (#10).
+
 ```mermaid
 flowchart TD
     IN(["RFQ arrives<br/>MCP or A2A"]) --> INT["Intake<br/>validate, rate-limit,<br/>store transcript"]

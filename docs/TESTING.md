@@ -61,12 +61,19 @@ Graph tests (`merc-graph/tests/tick.rs`, M3 task 3.2). They need Postgres (`DATA
 | `guard_routes_big_size_to_guardian` | size > guardianAbove → scheduled transaction, not direct call |
 | `budget_survival_skips_llm` | Survival mode → no model calls, safety jobs still run |
 | `rfq_session_respects_lock` | tick and RFQ never execute at the same time |
-| `rfq_quote_matches_card` | signed quote price ≤ bound ≤ r_min − m |
+| `rfq_quote_matches_card` | agree 1.280, bound 1.290: the quote price is 128000000 with the Lean proof hash; price ≤ bound ≤ r_min − m |
+| `offers_stay_at_or_below_the_bound_and_no_deal_declines` | no offer passes the bound; no deal ends in a decline |
+| `low_confidence_declines_without_a_quote`, `failed_proof_means_no_quote` | Gate or Prove fails → no quote, nothing signed |
+| `intake_limits` | one open RFQ per seller, daily cap, bad input, unknown token; nonces never repeat |
+| `expired_quote_reads_as_expired` | a quote past its expiry reads as `expired` |
+| `desk_status_reads_the_chain` | `get_status` mode, tokens, rates, NAV |
+| `quote_digest_and_signature_match_the_shared_vector` (merc-chain) | `sign_quote` equals the contract EIP-712 digest and signature |
+| merc-api `tests/desk.rs` | MCP and A2A over HTTP with a fake desk: 25000 HBARX gives `rfq_id` and a first reply |
 | `prompt_reload_keeps_old_on_error` | bad prompt file → old prompts stay, error logged |
 | `resumed_execute_does_not_send_twice` | a resumed Execute reuses the stored HCS message and confirmed action, so nothing is sent twice |
 | `locked_tools_are_built_only_in_execute` | only `execute.rs` builds `LockedTools` |
 
-Not written yet: `budget_survival_skips_llm` and `prompt_reload_keeps_old_on_error` wait for M4. The RFQ tests wait for M5.
+Not written yet: `budget_survival_skips_llm` and `prompt_reload_keeps_old_on_error` wait for M4. The RFQ tests are in `agent/crates/merc-graph/tests/rfq.rs`. The replay, expired-quote and early-completion contract scenarios are in `MercVault.Rfq.t.sol` (issue #12).
 
 Binary tests (`agent/crates/merc/tests/cli.rs`): `check_config_names_every_missing_variable`, `check_config_accepts_a_full_environment_and_hides_keys`, `check_config_rejects_a_bad_address`, `live_tick_is_refused_without_the_fake_models_flag`, `demo_tick_runs_end_to_end` (one whole tick through the binary).
 

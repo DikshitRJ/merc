@@ -278,11 +278,20 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-api/`**
 
+- `agent/crates/merc-api/AGENTS.md`
 - `agent/crates/merc-api/Cargo.toml`
 
 **`agent/crates/merc-api/src/`**
 
+- `agent/crates/merc-api/src/a2a.rs`
+- `agent/crates/merc-api/src/card.rs`
 - `agent/crates/merc-api/src/lib.rs`
+- `agent/crates/merc-api/src/mcp.rs`
+- `agent/crates/merc-api/src/wire.rs`
+
+**`agent/crates/merc-api/tests/`**
+
+- `agent/crates/merc-api/tests/desk.rs`
 
 **`agent/crates/merc-chain/`**
 

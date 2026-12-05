@@ -62,6 +62,10 @@ pub struct Settings {
     pub heartbeat_secs: u64,
     /// Live chain settings. `None` when only `--demo` runs.
     pub live: Option<LiveSettings>,
+    /// Address the RFQ desk (MCP and A2A) listens on.
+    pub api_bind: String,
+    /// Public URL and allowed hosts of the desk.
+    pub api: merc_api::ApiConfig,
 }
 
 /// Reads variables and remembers the names that are missing or wrong.
@@ -212,6 +216,16 @@ impl Settings {
         let lean_timeout_secs = r.num("LEAN_TIMEOUT_SECS", 10_u64);
         let tick_secs = r.num("TICK_SECS", 45_u64);
         let heartbeat_secs = r.num("HEARTBEAT_SECS", 300_u64);
+        let api_bind = r.opt("API_BIND", "0.0.0.0:8080");
+        let api = merc_api::ApiConfig {
+            public_url: r.opt("API_PUBLIC_URL", "http://localhost:8080"),
+            allowed_hosts: r
+                .opt("API_ALLOWED_HOSTS", "localhost,127.0.0.1")
+                .split(',')
+                .map(|h| h.trim().to_owned())
+                .filter(|h| !h.is_empty())
+                .collect(),
+        };
 
         let (graph, live) = if demo {
             (crate::demo::graph_config(), None)
@@ -305,6 +319,8 @@ impl Settings {
             tick_secs,
             heartbeat_secs,
             live,
+            api_bind,
+            api,
         })
     }
 }
