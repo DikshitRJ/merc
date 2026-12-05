@@ -5,6 +5,8 @@
 # pass --execute. A mainnet run also needs --mainnet.
 #
 # Usage: scripts/ops.sh <command> [options] [-- extra forge args]
+# Extra forge args are limited to a short allow-list (see check_extra): no key, keystore,
+# broadcast or RPC flag can pass through them.
 #   deploy                      forge script Deploy.s.sol
 #   configure --role R          forge script Configure.s.sol (R is guardian or agent)
 #   upgrade                     forge script Upgrade.s.sol (as the guardian)
@@ -16,6 +18,20 @@
 #   --mainnet        allow HEDERA_NETWORK=mainnet; refused on any other network
 #   --env-file PATH  settings file (default deploy/.env, or MERC_ENV_FILE)
 # Environment: MERC_BIN overrides the merc command (default: merc on PATH, else cargo run).
+#
+# Imports:
+# - none
+# Exports:
+# - PATH: adds foundry and cargo binary paths
+# - DATABASE_URL: sets the postgres connection string
+# Functions:
+# - die: prints an error and exits
+# - usage: prints the help text
+# - check_extra: validates extra forge arguments
+# - run_forge: executes a forge script
+# - merc: runs the merc binary
+# - mirror_value: returns a value from the mirror node
+# - need_forge: checks if forge is required
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,6 +48,25 @@ usage() {
   sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
 }
 
+# Stops unless every extra forge arg is on the allow-list: verbosity (-v..-vvvvv), --legacy,
+# --slow, --skip-simulation, and the gas flags with a number. Anything else could bypass the
+# --execute gate or carry a key. $@: the extra args.
+check_extra() {
+  local arg prev=""
+  for arg in "$@"; do
+    case "$arg" in
+      -v|-vv|-vvv|-vvvv|-vvvvv|--legacy|--slow|--skip-simulation) ;;
+      --gas-estimate-multiplier|--with-gas-price|--priority-gas-price|--gas-limit) ;;
+      *[!0-9]*) die "an extra forge arg is not allowed (the value is not shown; allowed: -v.., --legacy, --slow, --skip-simulation, gas flags)" ;;
+      *) case "$prev" in
+        --gas-estimate-multiplier|--with-gas-price|--priority-gas-price|--gas-limit) ;;
+        *) die "an extra forge arg is not allowed (the value is not shown)" ;;
+      esac ;;
+    esac
+    prev="$arg"
+  done
+}
+
 # Runs a forge script from contracts/. $1: script name, $2: --sig value or "", $3: sender or "".
 # Adds --broadcast only with --execute. Extra forge args come from $extra.
 run_forge() {
@@ -40,25 +75,29 @@ run_forge() {
   [[ -n "$3" ]] && args+=(--sender "$3")
   [[ -n "$account" ]] && args+=(--account "$account")
   ((execute)) && args+=(--broadcast)
-  args+=("${extra[@]}")
+  ((${#extra[@]})) && args+=("${extra[@]}")
   if ((execute)); then echo "executing: forge ${args[*]}"; else echo "dry run (nothing is sent): forge ${args[*]}"; fi
   (cd "$root/contracts" && forge "${args[@]}")
 }
 
-# Runs the merc binary. $@: its arguments.
+# Runs the merc binary from agent/, because the paths in deploy/.env (PROMPTS_DIR=../prompts)
+# are relative to that folder. $@: its arguments.
 merc() {
-  if [[ -n "${MERC_BIN:-}" ]]; then
-    "$MERC_BIN" "$@"
-  elif command -v merc >/dev/null 2>&1; then
-    command merc "$@"
-  else
-    cargo run -q --manifest-path "$root/agent/Cargo.toml" -p merc -- "$@"
-  fi
+  (
+    cd "$root/agent"
+    if [[ -n "${MERC_BIN:-}" ]]; then
+      "$MERC_BIN" "$@"
+    elif command -v merc >/dev/null 2>&1; then
+      command merc "$@"
+    else
+      cargo run -q --manifest-path "$root/agent/Cargo.toml" -p merc -- "$@"
+    fi
+  )
 }
 
 # Prints one value from a mirror node path. $1: path, $2: python expression on "d". Never fails.
 mirror_value() {
-  curl -fsS "$HEDERA_MIRROR_REST_URL/api/v1/$1" 2>/dev/null \
+  curl -fsS --connect-timeout 5 --max-time 15 "$HEDERA_MIRROR_REST_URL/api/v1/$1" 2>/dev/null \
     | python3 -c "import json,sys; d=json.load(sys.stdin); print($2)" 2>/dev/null || echo "unavailable"
 }
 
@@ -80,7 +119,7 @@ while (($#)); do
     --env-file) [[ $# -ge 2 ]] || die "--env-file needs a path"; env_file="$2"; shift ;;
     --private-key*|--mnemonic*) die "never pass a key to this script: use a forge keystore (--account NAME)" ;;
     -h|--help) usage; exit 0 ;;
-    --) shift; extra=("$@"); break ;;
+    --) shift; check_extra "$@"; extra=("$@"); break ;;
     *) die "unknown option: $1" ;;
   esac
   shift
@@ -98,8 +137,17 @@ set -a
 . "$env_file"
 set +a
 
-network="${HEDERA_NETWORK:-testnet}"
+network="$(tr '[:upper:]' '[:lower:]' <<<"${HEDERA_NETWORK:-testnet}")"
+rpc_lower="$(tr '[:upper:]' '[:lower:]' <<<"${HEDERA_JSON_RPC_URL:-}")"
 if [[ "$cmd" != status ]]; then
+  case "$network" in
+    mainnet|testnet|previewnet) ;;
+    *) die "HEDERA_NETWORK must be mainnet, testnet or previewnet, not '$network'" ;;
+  esac
+  # The RPC URL decides where forge sends transactions, so it must agree with HEDERA_NETWORK.
+  if [[ "$network" != mainnet && "$rpc_lower" == *mainnet* ]]; then
+    die "HEDERA_JSON_RPC_URL looks like mainnet but HEDERA_NETWORK is $network: fix $env_file"
+  fi
   if [[ "$network" == mainnet && $mainnet -ne 1 ]]; then
     die "HEDERA_NETWORK is mainnet: pass --mainnet, and only with the human's go-ahead"
   fi
@@ -108,10 +156,17 @@ if [[ "$cmd" != status ]]; then
   fi
 fi
 
-# The forge commands need an RPC URL, and --execute needs a keystore.
+# The forge commands need an RPC URL, and --execute needs a keystore. With --execute the chain
+# id the RPC node reports must match HEDERA_NETWORK (mainnet 295, testnet 296, previewnet 297).
 need_forge() {
   [[ -n "${HEDERA_JSON_RPC_URL:-}" ]] || die "HEDERA_JSON_RPC_URL is not set in $env_file"
   if ((execute)) && [[ -z "$account" ]]; then die "--execute needs a forge keystore: --account NAME"; fi
+  if ((execute)); then
+    local want got
+    case "$network" in mainnet) want=295 ;; testnet) want=296 ;; *) want=297 ;; esac
+    got="$(cast chain-id --rpc-url "$HEDERA_JSON_RPC_URL" 2>/dev/null)" || die "cannot read the chain id from HEDERA_JSON_RPC_URL"
+    [[ "$got" == "$want" ]] || die "chain id $got does not match HEDERA_NETWORK=$network (expected $want)"
+  fi
 }
 
 export DATABASE_URL="${DATABASE_URL:-postgres://merc:${POSTGRES_PASSWORD:-}@127.0.0.1:5432/merc}"
@@ -138,7 +193,7 @@ case "$cmd" in
       merc --demo tick --once
       exit 0
     fi
-    merc check-config
+    merc check-config --offline
     compose=(docker compose -f "$root/deploy/docker-compose.yml" --env-file "$env_file" up -d --build)
     if ((execute)); then
       echo "executing: ${compose[*]}"

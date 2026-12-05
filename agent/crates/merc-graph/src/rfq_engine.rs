@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use chrono::{Duration, Utc};
@@ -93,6 +93,24 @@ where
     Ok(builder.build()?)
 }
 
+/// Above this many gates, the ones that nobody holds are dropped.
+const GATE_PRUNE_ABOVE: usize = 256;
+
+/// The turn lock of one RFQ in `gates`, created on first use.
+///
+/// A gate that only the map holds (strong count 1) has no turn running or waiting, so it can
+/// go without harm. This keeps the map small, whatever ids callers send.
+fn gate_in(
+    gates: &Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
+    rfq_id: Uuid,
+) -> Arc<tokio::sync::Mutex<()>> {
+    let mut gates = gates.lock().unwrap_or_else(PoisonError::into_inner);
+    if gates.len() >= GATE_PRUNE_ABOVE {
+        gates.retain(|_, gate| Arc::strong_count(gate) > 1);
+    }
+    gates.entry(rfq_id).or_default().clone()
+}
+
 /// Lowercase hex of `bytes` with a `0x` prefix.
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().fold(String::from("0x"), |mut s, b| {
@@ -159,6 +177,9 @@ where
         let session_ttl = i64::try_from(config.rfq.session_ttl_secs).unwrap_or(i64::MAX);
         let ago = |d: Duration| now.checked_sub_signed(d).ok_or(GraphError::State("time"));
         let store = &self.env.store;
+        // One intake at a time: the checks and the insert must not interleave with another
+        // request from the same seller.
+        let intake = self.rfq_intake.lock().await;
         if let Some(open) = store
             .open_rfq_of(&seller, ago(Duration::seconds(session_ttl))?)
             .await?
@@ -174,14 +195,16 @@ where
         }
 
         let tick_id = store.start_tick(TickKind::Rfq).await?;
-        let rfq_id = store
+        let inserted = store
             .insert_rfq(&NewRfq {
                 tick_id: Some(tick_id),
                 counterparty: seller,
                 token: request.token,
                 amount: request.amount,
             })
-            .await?;
+            .await;
+        drop(intake);
+        let rfq_id = inserted?;
         let pending = SellerMessage {
             price: request.ask_price,
             text: message,
@@ -227,6 +250,8 @@ where
             return Err(RfqError::BadRequest("the price must be above zero").into());
         }
         let message = checked_message(message)?;
+        // An unknown id must not allocate a gate: the desk is open to anyone.
+        self.rfq_row(rfq_id).await?;
         let gate = self.rfq_gate(rfq_id);
         let _turn = gate.lock().await;
         let row = self.rfq_row(rfq_id).await?;
@@ -258,7 +283,15 @@ where
         session.context.set("state", &state)?;
         self.storage.save(session).await?;
         self.drive_rfq(rfq_id, tick_id).await?;
-        self.get_rfq(rfq_id).await
+        let reply = self.get_rfq(rfq_id).await?;
+        if reply.status != RfqStatus::Offer {
+            // The RFQ takes no more replies: drop its gate.
+            self.rfq_gates
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&rfq_id);
+        }
+        Ok(reply)
     }
 
     /// The latest reply of an RFQ, with the signed quote when there is one. A quote past its
@@ -306,8 +339,14 @@ where
             tokens.push(target.token);
             rates.push((target.token, chain.rate_of(&target.evm).await?));
         }
+        // Without a budget tracker (fake models) the desk is in its normal mode.
+        let mode = self
+            .env
+            .budget
+            .as_ref()
+            .map_or("normal", |b| b.state().mode.as_str());
         Ok(DeskStatus {
-            mode: "normal".to_owned(),
+            mode: mode.to_owned(),
             tokens,
             rates,
             nav: chain.nav().await?,
@@ -316,11 +355,7 @@ where
 
     /// The turn lock of one RFQ, so two replies to the same RFQ run one after the other.
     fn rfq_gate(&self, rfq_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
-        let mut gates: std::sync::MutexGuard<'_, HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>> = self
-            .rfq_gates
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        gates.entry(rfq_id).or_default().clone()
+        gate_in(&self.rfq_gates, rfq_id)
     }
 
     /// Reads an RFQ row; an unknown id is [`RfqError::NotFound`].
@@ -377,6 +412,8 @@ where
         error: GraphError,
     ) -> Result<(), GraphError> {
         tracing::error!(%error, rfq = %rfq_id, "RFQ session failed");
+        // Payments made before the failure are still owed to the `payments` table and the ledger.
+        self.env.flush_payments().await;
         let store = &self.env.store;
         if let Err(e) = store
             .end_tick(tick_id, merc_domain::TickOutcome::Failed)
@@ -428,5 +465,24 @@ where
 
     async fn status(&self) -> Result<DeskStatus, GraphError> {
         self.desk_status().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Many unknown or finished RFQs leave no pile of gates, and a gate in use stays.
+    #[test]
+    fn gates_stay_bounded_and_keep_the_ones_in_use() {
+        let gates = Mutex::new(HashMap::new());
+        let held_id = Uuid::now_v7();
+        let held = gate_in(&gates, held_id);
+        for _ in 0..2_000 {
+            drop(gate_in(&gates, Uuid::now_v7()));
+        }
+        let len = gates.lock().unwrap().len();
+        assert!(len <= GATE_PRUNE_ABOVE + 1, "{len} gates kept");
+        assert!(Arc::ptr_eq(&held, &gate_in(&gates, held_id)));
     }
 }

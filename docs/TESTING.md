@@ -58,6 +58,10 @@ Graph tests (`merc-graph/tests/tick.rs`, M3 task 3.2). They need Postgres (`DATA
 | `second_look_runs_once_and_low_confidence_pulls_buy_side` | p = 0.55 → one second look, then Gate; p below p* → `pull_buy_side`, sell side unchanged |
 | `exploit_label_pulls_now` | top label `exploit_pattern` → pull, no Plan |
 | `lean_fail_retries_then_stops` | 3 failed proofs → no execute, failure on HCS ops topic |
+| `models_receive_r_min_and_the_judgment`, `second_look_receives_the_judgment` | Jev and the LLM steps get `r_min` and the judgment (post-merge review of PR 28) |
+| `second_look_follows_the_raw_p_not_the_calibrated_p`, `low_label_confidence_earns_a_second_look` | second look rule of docs/MODELS.md |
+| `survival_after_triage_ends_the_tick_cleanly`, `a_failed_tick_still_stores_its_payments`, `survival_declines_an_rfq_and_status_shows_the_mode` (`budget.rs`) | budget gate in every model step and the RFQ graph, payment flush on failure |
+| `rfq_quote_matches_card` (oversized RFQ part), `intake_limits` (parallel part) in `rfq.rs` | RFQ size check matches `fillQuote`; intake is serialized. Kept inside existing tests: each test leaks its engine and pools, and more than eight tests in this binary exhaust the CI Postgres connections |
 | `guard_rejects_unreceipted_number` | a plan number without a receipt is rejected |
 | `guard_routes_big_size_to_guardian` | size > guardianAbove → scheduled transaction, not direct call |
 | `budget_survival_skips_llm` | Survival mode → no model calls, safety jobs still run |
@@ -182,7 +186,7 @@ cd proofs && lake build && cd checker && cargo test
 
 Use `scripts/ops.sh` for the steps below ([scripts/README.md](../scripts/README.md)). Run each command without `--execute` first.
 
-- [ ] Deploy the vault from `development` to testnet: `scripts/ops.sh deploy --execute --account deployer`, then `configure --role guardian` and `configure --role agent`.
+- [ ] Deploy the vault from `development` to testnet: `scripts/ops.sh deploy --execute --account deployer`, then `configure --role guardian --execute --account guardian` and `configure --role agent --execute --account agent`.
 - [ ] `scripts/ops.sh status` shows `config ok`, the agent balance and the vault id (`merc check-config`).
 - [ ] Run for one hour: heartbeat, watchdog and switch schedules appear on HashScan.
 - [ ] Simulated seller (scripts/sim_seller) sells into the band; HCS shows card before fill.

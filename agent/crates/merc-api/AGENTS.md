@@ -29,7 +29,8 @@ The public front door of Merc: the RFQ desk (MCP at `/mcp`, A2A at `/a2a`), the 
 - A paid route must sit behind the x402 layer. A test fails if an unpaid call reaches a handler. Add every new paid route to `every_paid_route_is_gated`.
 - A checkout never sends HBAR. It creates a schedule with the depositor as payer. The depositor signs it.
 - The checkout refuses a bad account id, a zero amount, more than 8 decimals and an amount above the deposit cap before it calls the chain.
-- `ApiConfig.allowed_hosts` must list the public host name, or `/mcp` rejects the request.
+- `ApiConfig.allowed_hosts` must list the public host name, or `/mcp` rejects the request. An empty list falls back to the loopback hosts. It never switches the Host check off.
+- Every desk route runs under `request_timeout` (504) and `max_in_flight` (503).
 - `StoreReads` calls only existing store queries. A new query goes into `merc-store` first.
 
 ## Test

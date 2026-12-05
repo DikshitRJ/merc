@@ -5,7 +5,7 @@
 //!
 //! Imports: `merc-models`, the shared mock in `tests/support`.
 //! Functions: `investigate_runs_tools_and_pays`, `frugal_uses_the_cheap_model`,
-//! `survival_makes_no_model_call`, `tool_rounds_are_limited`, `plan_parses_and_retries_once`,
+//! `survival_makes_no_model_call`, `a_tool_round_rechecks_the_budget`, `tool_rounds_are_limited`, `plan_parses_and_retries_once`,
 //! `jev_triage_and_judge_read_probabilities`, `ppm_reading_is_exact`, `embedder_checks_size`.
 #![allow(
     clippy::unwrap_used,
@@ -166,6 +166,30 @@ async fn survival_makes_no_model_call() {
         Err(ModelError::Budget(_))
     ));
     assert!(rig.mock.seen.lock().unwrap().is_empty());
+}
+
+/// Review of PR 28: a paid round can push the budget into Survival. The next round of the same
+/// step must then make no request.
+#[tokio::test]
+async fn a_tool_round_rechecks_the_budget() {
+    let rig = rig(llm_config()).await;
+    // 2.50 USD a day: 0.26 USD left, Frugal. One 0.02 USD call leaves 0.24 USD, Survival.
+    rig.budget.record_spend(2_240_000);
+    *rig.mock.price.lock().unwrap() = Some("20000".to_owned());
+    rig.mock.push(
+        "chat/completions",
+        chat_tool_call("c1", "get_rates", &json!({})),
+    );
+    rig.mock.push("chat/completions", chat_text("done"));
+    let tools = TestTools::new(&["get_rates"], &json!({}));
+    let err = rig
+        .llm
+        .investigate(LlmStep::Investigate, &context(), &tools)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ModelError::Budget(_)), "{err}");
+    assert_eq!(rig.log.drain().len(), 1, "only the first round was paid");
+    assert_eq!(rig.budget.state().mode, BudgetMode::Survival);
 }
 
 #[tokio::test]

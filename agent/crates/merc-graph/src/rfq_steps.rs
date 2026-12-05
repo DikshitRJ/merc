@@ -6,7 +6,8 @@
 //!
 //! Imports: `merc-tools` (`rfq_bound`, `simulate_swap`, `min_confidence`, `lean_check`),
 //! `merc-store`, [`crate::env`], [`crate::rfq`].
-//! Functions: methods of [`Env`]: `rfq_dispatch`, `rfq_say`, `rfq_decline`, `rfq_limits`.
+//! Functions: methods of [`Env`]: `rfq_dispatch`, `rfq_say`, `rfq_decline`, `rfq_limits`;
+//! `quote_value`.
 
 use std::collections::BTreeMap;
 
@@ -25,6 +26,17 @@ use crate::step::{Next, Step};
 
 /// Prices carry 8 decimals.
 const PRICE_SCALE: u128 = 100_000_000;
+
+/// The value of `amount` tokens at `rate` (8 decimals), rounded up.
+///
+/// `MercVault.fillQuote` checks the size the same way, so a quote that passes here cannot
+/// revert on `SizeAboveLimit`. Rounding is always against Merc (docs/TOOLS.md §1).
+pub(crate) fn quote_value(amount: u128, rate: u128) -> Result<u128, GraphError> {
+    amount
+        .checked_mul(rate)
+        .map(|v| v.div_ceil(PRICE_SCALE))
+        .ok_or(GraphError::State("value overflow"))
+}
 
 /// `nav * bps / 10_000`, or a state error on overflow.
 fn share(nav: u128, bps: u16) -> Result<u128, GraphError> {
@@ -49,6 +61,9 @@ where
         match step {
             RfqStep::Observe => self.rfq_observe(state).await,
             RfqStep::Investigate => {
+                if !self.models_allowed() {
+                    return self.rfq_no_budget(state).await;
+                }
                 self.investigate(&mut state.tick).await?;
                 Ok(RfqNext::To(RfqStep::Judge))
             }
@@ -61,6 +76,18 @@ where
             RfqStep::Execute => self.rfq_execute(state).await,
             RfqStep::Learn => self.rfq_learn(state).await,
         }
+    }
+
+    /// Declines the RFQ because the AI budget allows no model call (Survival or Wind-down).
+    /// The seller gets the same polite decline as for any other reason, not an error.
+    async fn rfq_no_budget(&self, state: &mut RfqState) -> Result<RfqNext, GraphError> {
+        self.rfq_decline(
+            state,
+            TickOutcome::NoTrade,
+            "the AI budget allows no model call now",
+        )
+        .await?;
+        Ok(RfqNext::To(RfqStep::Learn))
     }
 
     /// Adds a message of Merc to the transcript and sets the status of the RFQ.
@@ -127,7 +154,12 @@ where
     /// Judge, with the same second look rule as a tick. An exploit label ends the RFQ.
     async fn rfq_judge(&self, state: &mut RfqState) -> Result<RfqNext, GraphError> {
         loop {
+            // The budget can run out between Investigate, Judge and the second look.
+            if !self.models_allowed() {
+                return self.rfq_no_budget(state).await;
+            }
             match self.judge(&mut state.tick).await? {
+                Next::To(Step::Learn) => return self.rfq_no_budget(state).await,
                 Next::To(Step::SecondLook) => {
                     self.second_look(&mut state.tick).await?;
                 }
@@ -394,12 +426,8 @@ where
         if margin < vault.min_margin.get() {
             return Ok(Some("the margin is below the vault minimum".to_owned()));
         }
-        let value = state
-            .amount
-            .get()
-            .checked_mul(price.get())
-            .map(|v| v / PRICE_SCALE)
-            .ok_or(GraphError::State("value overflow"))?;
+        // The vault sizes the quote at the live rate, rounded up (MercVault.fillQuote).
+        let value = quote_value(state.amount.get(), rate)?;
         let nav = self.chain.nav().await?.get();
         let ours = self.config.limits;
         let inventory = share(
@@ -433,6 +461,25 @@ where
             outcome = state.tick.outcome.as_str(),
             "RFQ ended"
         );
+        self.flush_payments().await;
         Ok(RfqNext::End)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quote_value;
+
+    /// The size check uses the rate and rounds up, like the vault.
+    #[test]
+    fn quote_value_rounds_up_at_the_rate() {
+        // The review case: 28,400 tokens at rate 1.30 are above the limit that price 1.28 fits.
+        assert_eq!(
+            quote_value(2_840_000_000_000, 130_000_000).ok(),
+            Some(3_692_000_000_000)
+        );
+        assert_eq!(quote_value(1, 130_000_000).ok(), Some(2));
+        assert_eq!(quote_value(0, 130_000_000).ok(), Some(0));
+        assert!(quote_value(u128::MAX, 2).is_err());
     }
 }

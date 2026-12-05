@@ -2,7 +2,8 @@
 //!
 //! Imports: `merc-models` (budget types).
 //! Functions: `daily_budget_follows_the_formula`, `modes_follow_the_budget_left`,
-//! `budget_survival_blocks_models`, `parse_usd_is_exact`.
+//! `budget_survival_blocks_models`, `parse_usd_is_exact`,
+//! `parallel_reserves_cannot_overspend_into_survival`, `a_refused_reserve_books_nothing`.
 #![allow(clippy::unwrap_used)]
 
 use merc_models::{
@@ -82,4 +83,45 @@ fn parse_usd_is_exact() {
     for bad in ["", "-1", "1.0000001", "a", "1.2.3", ".5"] {
         assert!(parse_usd_micros(bad).is_err(), "{bad}");
     }
+}
+
+/// Blocker of the post-merge review of PR 28: six parallel 402 challenges all read the same
+/// balance and all paid. A reserve checks and books under one lock, so only one passes here.
+#[test]
+fn parallel_reserves_cannot_overspend_into_survival() {
+    let tracker = std::sync::Arc::new(BudgetTracker::new(BudgetConfig {
+        max_micros_day: 500_000,
+        floor_micros_day: 500_000,
+        alpha_bps: 0,
+        frugal_below_micros: 400_000,
+        survival_below_micros: 250_000,
+    }));
+    tracker.record_spend(240_000);
+    let handles: Vec<_> = (0..6)
+        .map(|_| {
+            let t = std::sync::Arc::clone(&tracker);
+            std::thread::spawn(move || t.try_reserve(50_000))
+        })
+        .collect();
+    let paid = handles
+        .into_iter()
+        .map(|h| h.join().unwrap())
+        .filter(|ok| *ok)
+        .count();
+    // 260_000 left: one 50_000 payment leaves 210_000, which is Survival. No second payment.
+    assert_eq!(paid, 1);
+    let state = tracker.state();
+    assert_eq!(state.spent_micros, 290_000);
+    assert_eq!(state.mode, BudgetMode::Survival);
+}
+
+#[test]
+fn a_refused_reserve_books_nothing() {
+    let tracker = BudgetTracker::new(config());
+    // The daily budget is the floor, 500_000.
+    assert!(!tracker.try_reserve(500_001));
+    assert_eq!(tracker.state().spent_micros, 0);
+    assert!(tracker.try_reserve(500_000));
+    tracker.set_wind_down(true);
+    assert!(!tracker.try_reserve(1));
 }

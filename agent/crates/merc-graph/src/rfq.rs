@@ -62,7 +62,8 @@ pub enum RfqError {
 /// What `get_status` returns.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeskStatus {
-    /// Operating mode. `normal` until the AI budget modes arrive.
+    /// Operating mode: the AI budget mode (`healthy`, `frugal`, `survival`, `wind_down`), or
+    /// `normal` when no budget tracker runs (fake models).
     pub mode: String,
     /// Tokens the desk quotes.
     pub tokens: Vec<Token>,

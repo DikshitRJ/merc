@@ -243,3 +243,91 @@ async fn a2a_message_send_runs_an_rfq_and_the_card_lists_the_skill() {
     assert_eq!(card["skills"][0]["id"], "rfq");
     assert!(card["url"].as_str().unwrap().ends_with("/a2a"));
 }
+
+/// A desk that never answers in time, for the timeout test.
+struct SlowDesk;
+
+impl Desk for SlowDesk {
+    async fn request_quote(&self, _request: RfqRequest) -> Result<RfqReply, GraphError> {
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        Err(RfqError::NotFound.into())
+    }
+
+    async fn reply_quote(
+        &self,
+        _rfq_id: Uuid,
+        _price: Option<Price>,
+        _message: Option<String>,
+    ) -> Result<RfqReply, GraphError> {
+        Err(RfqError::NotFound.into())
+    }
+
+    async fn get_quote(&self, _rfq_id: Uuid) -> Result<RfqReply, GraphError> {
+        Err(RfqError::NotFound.into())
+    }
+
+    async fn status(&self) -> Result<DeskStatus, GraphError> {
+        Err(RfqError::NotFound.into())
+    }
+}
+
+/// Starts a router with `config` over `desk`. Returns its base URL.
+async fn serve_with<D: Desk + 'static>(desk: D, config: ApiConfig) -> String {
+    let app = router(Arc::new(desk), &config);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    url
+}
+
+/// One `request_quote` call over HTTP with `host` in the Host header. Returns the status.
+async fn quote_status(url: &str, host: &str) -> reqwest::StatusCode {
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "request_quote", "arguments": {
+            "token": "HBARX", "amount": "2500000000000", "seller": SELLER}}});
+    reqwest::Client::new()
+        .post(format!("{url}/mcp"))
+        .header("accept", "application/json, text/event-stream")
+        .header("host", host)
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .status()
+}
+
+/// An empty host list must not switch the Host check off (post-merge review of PR 29).
+#[tokio::test]
+async fn an_empty_host_list_still_rejects_foreign_hosts() {
+    let config = ApiConfig {
+        allowed_hosts: vec![],
+        ..ApiConfig::default()
+    };
+    let url = serve_with(FakeDesk::default(), config).await;
+    assert_eq!(
+        quote_status(&url, "evil.attacker.example").await,
+        reqwest::StatusCode::FORBIDDEN
+    );
+    assert!(quote_status(&url, "localhost").await.is_success());
+}
+
+/// A stalled desk call ends with 504, and a request over the limit gets 503.
+#[tokio::test]
+async fn a_slow_request_times_out_and_the_limit_sheds_load() {
+    let config = ApiConfig {
+        request_timeout: std::time::Duration::from_millis(300),
+        max_in_flight: 1,
+        ..ApiConfig::default()
+    };
+    let url = serve_with(SlowDesk, config).await;
+    let first = tokio::spawn({
+        let url = url.clone();
+        async move { quote_status(&url, "localhost").await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(
+        quote_status(&url, "localhost").await,
+        reqwest::StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(first.await.unwrap(), reqwest::StatusCode::GATEWAY_TIMEOUT);
+}

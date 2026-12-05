@@ -265,7 +265,12 @@ impl Settings {
                 .map(|h| h.trim().to_owned())
                 .filter(|h| !h.is_empty())
                 .collect(),
+            ..merc_api::ApiConfig::default()
         };
+        if api.allowed_hosts.is_empty() {
+            r.problems
+                .push("API_ALLOWED_HOSTS has no host name".to_owned());
+        }
 
         let network_name = r.opt("X402_NETWORK", "base");
         let pay_network = network_name.parse().unwrap_or_else(|()| {

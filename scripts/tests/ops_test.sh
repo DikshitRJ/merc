@@ -2,6 +2,20 @@
 # Integration test for scripts/ops.sh. It puts stub forge, merc, docker and curl on PATH,
 # runs the real script, and checks which commands it called. No network, no transaction.
 # Usage: scripts/tests/ops_test.sh
+#
+# Imports:
+# - none
+# Exports:
+# - none
+# Functions:
+# - ops_run: Runs the script and captures output and exit code.
+# - check: Validates a command and reports success or failure.
+# - called: Checks if a string exists in the call log.
+# - not_called: Checks if a string does not exist in the call log.
+# - failed: Checks if the exit code is non-zero.
+# - succeeded: Checks if the exit code is zero.
+# - not_said: Checks if a string does not exist in the output.
+# - said: Checks if a string exists in the output.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,11 +27,12 @@ log="$tmp/calls.log"
 fails=0
 
 # One stub per tool: it logs "name args" and exits with $STUB_EXIT (default 0).
-for tool in forge merc docker curl; do
+for tool in forge merc docker curl cast; do
   cat >"$tmp/bin/$tool" <<'STUB'
 #!/usr/bin/env bash
 echo "$(basename "$0") $*" >>"$STUB_LOG"
 if [[ "$(basename "$0")" == curl ]]; then echo '{"balance":{"balance":42},"contract_id":"0.0.7"}'; fi
+if [[ "$(basename "$0")" == cast ]]; then echo "${STUB_CHAIN_ID:-296}"; fi
 exit "${STUB_EXIT:-0}"
 STUB
   chmod +x "$tmp/bin/$tool"
@@ -65,6 +80,10 @@ failed() { [[ $code -ne 0 ]]; }
 # $code: Exit code.
 # Output: Exit status.
 succeeded() { [[ $code -eq 0 ]]; }
+# Checks if a string does not exist in the output variable.
+# $1: String to find.
+# Output: Exit status.
+not_said() { ! grep -q -- "$1" <<<"$out"; }
 # Checks if a string exists in the output variable.
 # $1: String to find.
 # Output: Exit status.
@@ -87,7 +106,7 @@ check "deploy --execute passes the keystore name" called "--account deployer"
 ops_run deploy --env-file "$E" --private-key 0xabc
 check "a private key flag is refused" failed
 check "a private key flag reaches no tool" not_called "forge"
-check "a refused key is not echoed" bash -c "! grep -q 0xabc <<<'$out'"
+check "a refused key is not echoed" not_said 0xabc
 
 ops_run configure --env-file "$E" --role guardian
 check "configure guardian runs runGuardian" called "--sig runGuardian()"
@@ -108,11 +127,39 @@ check "--mainnet on a testnet env is refused" failed
 ops_run deploy --env-file "$tmp/mainnet.env" --mainnet
 check "mainnet dry run with --mainnet is allowed" succeeded
 
+# The bypasses a reviewer found: flags after "--", a mainnet RPC URL, a odd network name.
+for bad in --broadcast --resume --unlocked --private-key=0xabc --private-keys --mnemonics --session-private-key --account --rpc-url -i; do
+  ops_run deploy --env-file "$E" -- "$bad" 0xabc
+  check "extra forge arg $bad is refused" failed
+  check "extra forge arg $bad reaches no tool" not_called "forge"
+  check "extra forge arg $bad is not echoed" not_said 0xabc
+done
+ops_run deploy --env-file "$E" -- -vvv --legacy --gas-estimate-multiplier 130
+check "allowed extra forge args pass" succeeded
+check "allowed extra forge args reach forge" called "--legacy --gas-estimate-multiplier 130"
+ops_run deploy --env-file "$E" -- 130
+check "a bare number after -- is refused" failed
+
+sed 's#^HEDERA_JSON_RPC_URL=.*#HEDERA_JSON_RPC_URL=https://mainnet.hashio.io/api#' "$tmp/testnet.env" >"$tmp/rpc_mainnet.env"
+ops_run deploy --env-file "$tmp/rpc_mainnet.env" --execute --account deployer
+check "a mainnet RPC URL on a testnet env is refused" failed
+check "a mainnet RPC URL refusal sends nothing" not_called "forge"
+sed 's/testnet$/Mainnet/' "$tmp/testnet.env" >"$tmp/caps.env"
+ops_run deploy --env-file "$tmp/caps.env" --execute --account deployer
+check "HEDERA_NETWORK=Mainnet is treated as mainnet" failed
+check "HEDERA_NETWORK=Mainnet refusal sends nothing" not_called "forge"
+sed 's/testnet$/mainet/' "$tmp/testnet.env" >"$tmp/typo.env"
+ops_run deploy --env-file "$tmp/typo.env"
+check "an unknown network name is refused" failed
+STUB_CHAIN_ID=295 ops_run deploy --env-file "$E" --execute --account deployer
+check "a chain id that is not the network is refused" failed
+check "a chain id mismatch sends nothing" not_called "forge"
+
 ops_run deploy --env-file "$tmp/missing.env"
-check "a missing env file is named" bash -c "grep -q missing.env <<<'$out'"
+check "a missing env file is named" said missing.env
 
 ops_run run --env-file "$E"
-check "run checks the config first" called "merc check-config"
+check "run checks the config first, offline" called "merc check-config --offline"
 check "run is a dry run by default" not_called "docker compose"
 ops_run run --env-file "$E" --execute
 check "run --execute starts the stack" called "up -d --build"
@@ -127,7 +174,7 @@ check "status reads the config" called "merc check-config"
 check "status asks the mirror node about the agent" called "https://mirror.example/api/v1/accounts/0.0.1234"
 check "status shows the balance" said "42"
 check "status never broadcasts or starts anything" bash -c "! grep -qE -- '--broadcast|up -d' '$log'"
-check "status never prints the key" bash -c "! grep -q secret-key-value <<<'$out'"
+check "status never prints the key" not_said secret-key-value
 
 ops_run status --env-file "$here/../../deploy/.env.example"
 check "the shipped .env.example loads" succeeded

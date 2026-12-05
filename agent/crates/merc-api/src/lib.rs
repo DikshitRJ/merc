@@ -23,8 +23,13 @@ mod ucp;
 mod wire;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
+use axum::extract::Request;
+use axum::http::StatusCode;
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use merc_graph::Desk;
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
@@ -45,22 +50,54 @@ pub struct ApiConfig {
     /// Public base URL, such as `https://merc.example`. The agent card points to it.
     pub public_url: String,
     /// Hostnames the MCP endpoint accepts in the `Host` header (DNS rebinding guard).
+    /// An empty list is not "allow all": the router then accepts the loopback hosts only.
     pub allowed_hosts: Vec<String>,
+    /// How long one request may run before the server answers 504.
+    pub request_timeout: Duration,
+    /// How many requests may run at once. More get a 503 at once.
+    pub max_in_flight: usize,
 }
 
 impl Default for ApiConfig {
     fn default() -> Self {
         Self {
             public_url: "http://localhost:8080".to_owned(),
-            allowed_hosts: vec!["localhost".to_owned(), "127.0.0.1".to_owned()],
+            allowed_hosts: loopback_hosts(),
+            request_timeout: Duration::from_secs(60),
+            max_in_flight: 64,
         }
+    }
+}
+
+/// The hosts that are always safe to accept: this machine.
+fn loopback_hosts() -> Vec<String> {
+    vec!["localhost".to_owned(), "127.0.0.1".to_owned()]
+}
+
+/// Runs a request under a concurrency limit and a time limit.
+///
+/// The desk is open to anyone and a quote request runs model calls, so a stalled or flooding
+/// client must not hold the server: it gets 503 when `limit` is used up and 504 on a timeout.
+async fn bounded(
+    limit: Arc<tokio::sync::Semaphore>,
+    timeout: Duration,
+    req: Request,
+    next: Next,
+) -> Response {
+    let Ok(_permit) = limit.try_acquire_owned() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match tokio::time::timeout(timeout, next.run(req)).await {
+        Ok(response) => response,
+        Err(_) => StatusCode::GATEWAY_TIMEOUT.into_response(),
     }
 }
 
 /// Builds the router of the RFQ desk: `/mcp`, `/a2a` and `/.well-known/agent-card.json`.
 ///
 /// The MCP endpoint is stateless, so a client needs no session id. Deposit tools answer
-/// `unavailable`. Use [`app`] for the full server.
+/// `unavailable`. Use [`app`] for the full server. Every route runs under the limits of
+/// [`ApiConfig`] (`request_timeout`, `max_in_flight`).
 pub fn router<D: Desk + 'static>(desk: Arc<D>, config: &ApiConfig) -> Router {
     desk_router(desk, Arc::new(NoDeposits), config)
 }
@@ -72,11 +109,20 @@ fn desk_router<D: Desk + 'static, U: Deposits + 'static>(
     config: &ApiConfig,
 ) -> Router {
     let mcp_desk = desk.clone();
+    // An empty list would switch the Host check off in rmcp: keep the loopback hosts instead.
+    let hosts = if config.allowed_hosts.is_empty() {
+        tracing::warn!("no allowed hosts configured: accepting loopback hosts only");
+        loopback_hosts()
+    } else {
+        config.allowed_hosts.clone()
+    };
+    let limit = Arc::new(tokio::sync::Semaphore::new(config.max_in_flight.max(1)));
+    let timeout = config.request_timeout;
     let mcp = StreamableHttpService::new(
         move || Ok(McpDesk::new(mcp_desk.clone(), deposits.clone())),
         Arc::new(NeverSessionManager::default()),
         StreamableHttpServerConfig::default()
-            .with_allowed_hosts(config.allowed_hosts.clone())
+            .with_allowed_hosts(hosts)
             .with_legacy_session_mode(false)
             .with_json_response(true),
     );
@@ -91,6 +137,9 @@ fn desk_router<D: Desk + 'static, U: Deposits + 'static>(
                 async move { axum::Json(card.as_ref().clone()) }
             }),
         )
+        .layer(axum::middleware::from_fn(
+            move |req: Request, next: Next| bounded(limit.clone(), timeout, req, next),
+        ))
 }
 
 /// What the full server needs.

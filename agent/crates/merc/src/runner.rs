@@ -113,7 +113,7 @@ pub async fn run(
         Duration::from_secs(settings.lean_timeout_secs),
     )?;
     if matches!(action, Action::Tick { .. } | Action::Run) && !fake_models {
-        return run_real(store, chain, lean, scopes, action, &settings).await;
+        return Box::pin(run_real(store, chain, lean, scopes, action, &settings)).await;
     }
     let (llm, decision, _) = demo::models();
     let front = make_front(
@@ -133,7 +133,7 @@ pub async fn run(
     )
     .with_lean(lean);
     let engine = Arc::new(Engine::new(env, &settings.database_url).await?);
-    drive(&engine, action, &settings, front).await
+    Box::pin(drive(&engine, action, &settings, front)).await
 }
 
 /// Builds the public server parts for `run`. Other actions need none.
@@ -202,7 +202,8 @@ async fn run_real<C: Chain>(
         settings.graph.clone(),
     )
     .with_lean(lean)
-    .with_budget(real.budget, real.payments);
+    .with_budget(real.budget, real.payments)
+    .with_prompts(real.prompts);
     let engine = Arc::new(Engine::new(env, &settings.database_url).await?);
     drive(&engine, action, settings, front).await
 }
