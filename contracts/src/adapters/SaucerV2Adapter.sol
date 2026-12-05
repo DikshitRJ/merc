@@ -5,6 +5,7 @@ import {INonfungiblePositionManager as Npm} from "../interfaces/INonfungiblePosi
 import {ISaucerV2Pool} from "../interfaces/ISaucerV2Pool.sol";
 import {Nav} from "../libraries/Nav.sol";
 import {RangeMath} from "../libraries/RangeMath.sol";
+import {SaucerMintFee} from "../libraries/SaucerMintFee.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
@@ -13,10 +14,11 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 /// @notice Places and removes single-sided SaucerSwap V2 bands for MercVault.
 /// @dev External library, linked into MercVault and run with DELEGATECALL, so positions and
 /// tokens stay in the vault. Holds no state. The pool and position manager come from the
-/// guardian's token config, never from the agent. A buy band holds only the underlying and sits
-/// below the rate; a sell band holds only the token and sits above it. Edges round inward
-/// (`RangeMath.bandTicks`). Removal uses zero minimums: Hedera orders transactions by
-/// consensus time and has no public mempool, so a removal cannot be sandwiched.
+/// guardian's token config, never from the agent. Every mint pays an HBAR fee (`SaucerMintFee`),
+/// sent with `multicall([mint, refundETH])`, so the vault must hold native HBAR. A buy band holds
+/// only the underlying and sits below the rate; a sell band holds only the token and sits above it.
+/// Edges round inward (`RangeMath.bandTicks`). Removal uses zero minimums: Hedera orders
+/// transactions by consensus time and has no public mempool, so a removal cannot be sandwiched.
 library SaucerV2Adapter {
     using SafeERC20 for IERC20;
 
@@ -36,6 +38,11 @@ library SaucerV2Adapter {
     error SaucerV2AdapterBandCrossesPrice(
         address pool, int24 tick, int24 tickLower, int24 tickUpper
     );
+
+    /// @notice The vault holds less HBAR than a mint needs for its fee.
+    /// @param needed The fee plus margin, in tinybars.
+    /// @param balance The vault's HBAR balance, in tinybars.
+    error SaucerV2AdapterNoHbarForFee(uint256 needed, uint256 balance);
 
     /// @notice The position manager added no liquidity.
     /// @param positionId The position NFT serial.
@@ -75,29 +82,57 @@ library SaucerV2Adapter {
         _requireOneSide(pool, inputIs0, tickLower, tickUpper);
         IERC20 input = IERC20(inputIs0 ? t0 : t1);
         input.forceApprove(npm, amount);
+        // Every mint pays an HBAR fee, or the position manager reverts with "MF".
+        uint256 fee = SaucerMintFee.quote(npm);
+        if (address(this).balance < fee) {
+            revert SaucerV2AdapterNoHbarForFee(fee, address(this).balance);
+        }
         uint128 liquidity;
-        // The amounts used are not needed: a single-sided range takes exactly the input.
-        // slither-disable-next-line unused-return
-        (positionId, liquidity,,) = Npm(npm)
-            .mint(
-                Npm.MintParams({
-                    token0: t0,
-                    token1: t1,
-                    fee: p.fee(),
-                    tickLower: tickLower,
-                    tickUpper: tickUpper,
-                    amount0Desired: inputIs0 ? amount : 0,
-                    amount1Desired: inputIs0 ? 0 : amount,
-                    amount0Min: 0,
-                    amount1Min: 0,
-                    recipient: address(this),
-                    deadline: block.timestamp
-                })
-            );
+        (positionId, liquidity) = _mintWithFee(
+            npm,
+            Npm.MintParams({
+                token0: t0,
+                token1: t1,
+                fee: p.fee(),
+                tickLower: tickLower,
+                tickUpper: tickUpper,
+                amount0Desired: inputIs0 ? amount : 0,
+                amount1Desired: inputIs0 ? 0 : amount,
+                amount0Min: 0,
+                amount1Min: 0,
+                recipient: address(this),
+                deadline: block.timestamp
+            }),
+            fee
+        );
         // Exact check on mint's own return value, not on a balance an attacker can move.
         // slither-disable-next-line incorrect-equality
         if (liquidity == 0) revert SaucerV2AdapterEmptyPosition(positionId);
         input.forceApprove(npm, 0);
+    }
+
+    /// @notice Calls `multicall([mint, refundETH])` with `fee` HBAR, so the excess comes back.
+    /// @dev `refundETH` sends the position manager's whole HBAR balance to the caller (the vault,
+    /// which accepts it in `receive`). A failed mint reverts with the reason of the position
+    /// manager.
+    /// @param npm The position manager.
+    /// @param params The mint arguments.
+    /// @param fee HBAR to send, in tinybars: the mint fee plus the margin.
+    /// @return positionId The new position NFT serial.
+    /// @return liquidity The liquidity added.
+    function _mintWithFee(
+        address npm,
+        Npm.MintParams memory params,
+        uint256 fee
+    ) private returns (uint256 positionId, uint128 liquidity) {
+        bytes[] memory calls = new bytes[](2);
+        calls[0] = abi.encodeCall(Npm.mint, (params));
+        calls[1] = abi.encodeCall(Npm.refundETH, ());
+        // The position manager is the guardian's configured address, never the agent's input.
+        // slither-disable-next-line arbitrary-send-eth
+        bytes[] memory results = Npm(npm).multicall{value: fee}(calls);
+        // The amounts used are not needed: a single-sided range takes exactly the input.
+        (positionId, liquidity,,) = abi.decode(results[0], (uint256, uint128, uint256, uint256));
     }
 
     /// @notice Reverts unless a one-sided deposit into `[tickLower, tickUpper)` gets liquidity.

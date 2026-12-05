@@ -8,6 +8,7 @@ import {IMercVault} from "src/interfaces/IMercVault.sol";
 import {FixedPoint} from "src/libraries/FixedPoint.sol";
 import {RangeMath} from "src/libraries/RangeMath.sol";
 import {MockERC20} from "test/mocks/MockERC20.sol";
+import {MockExchangeRate} from "test/mocks/MockExchangeRate.sol";
 import {MockHSS} from "test/mocks/MockHSS.sol";
 import {MockHTS} from "test/mocks/MockHTS.sol";
 import {MockInfinityPool} from "test/mocks/MockInfinityPool.sol";
@@ -21,6 +22,7 @@ import {MockStader} from "test/mocks/MockStader.sol";
 abstract contract VaultTestBase is Test {
     address internal constant HTS = address(0x167);
     address internal constant HSS = address(0x16b);
+    address internal constant EXCHANGE_RATE = address(0x168);
     uint256 internal constant RATE = 130_000_000; // R = 1.30
     uint256 internal constant RHO = 112_000_000; // rho = 1.12
     bytes32 internal constant PROOF = keccak256("card, plan and Lean result");
@@ -51,6 +53,7 @@ abstract contract VaultTestBase is Test {
         vm.warp(1_765_000_000);
         vm.etch(HTS, address(new MockHTS()).code);
         vm.etch(HSS, address(new MockHSS()).code);
+        vm.etch(EXCHANGE_RATE, address(new MockExchangeRate()).code);
 
         hbarx = new MockERC20("HBARX", 8);
         whbar = new MockERC20("WHBAR", 8);

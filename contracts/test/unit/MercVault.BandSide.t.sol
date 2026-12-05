@@ -79,10 +79,11 @@ contract MercVaultBandSideTest is VaultTestBase {
         _setPoolPrice(hbarxPool, address(hbarx), 128_100_000);
         whbar.mint(address(this), 1e8);
         whbar.approve(address(npm), 1e8);
-        vm.expectRevert();
-        npm.mint(_mint(2400, 2520));
+        vm.deal(address(this), 10e8);
+        vm.expectRevert(bytes("no liquidity"));
+        npm.mint{value: 2e8}(_mint(2400, 2520));
         // Below the price the same deposit works.
-        (uint256 id,,,) = npm.mint(_mint(2100, 2400));
+        (uint256 id,,,) = npm.mint{value: 2e8}(_mint(2100, 2400));
         assertGt(_liquidity(id), 0);
     }
 

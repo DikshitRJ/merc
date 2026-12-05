@@ -157,12 +157,13 @@ contract MercVaultInvariantTest is StdInvariant, VaultTestBase {
     }
 
     /// No call path sends value out: every token stays in the vault or in its positions, and
-    /// the native HBAR balance does not move (the handler never deposits or settles).
+    /// the native HBAR balance falls only by the mint fees the position manager took (the handler
+    /// never deposits or settles).
     function invariant_valueStaysInVaultOrPositions() external view {
         for (uint256 i = 0; i < 4; ++i) {
             assertEq(_held(assets[i]), assetTotals[i]);
         }
-        assertEq(address(vault).balance, nativeStart);
+        assertEq(address(vault).balance + npm.feesPaid(), nativeStart);
     }
 
     function _held(

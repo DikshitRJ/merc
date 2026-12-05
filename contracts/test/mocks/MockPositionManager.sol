@@ -8,6 +8,10 @@ import {RangeMath} from "src/libraries/RangeMath.sol";
 
 /// @title MockPositionManager
 /// @notice Position manager stand-in. Removal returns what was put in.
+/// @dev Like the real SaucerSwap V2 manager, `mint` needs an HBAR fee: the factory's `mintFee`
+/// (tinycents) converted at the exchange rate system contract 0x168, and it reverts with `MF`
+/// when `msg.value` is short. The fee goes to `FEE_SINK`. `multicall` and `refundETH` work as in
+/// Uniswap v3 periphery, so the excess HBAR goes back to the caller. The mock is its own factory.
 /// @dev Mints follow Uniswap v3: a deposit of token0 only works when the pool tick is below the
 /// range, a deposit of token1 only when the tick is at or above the upper tick. Any other
 /// one-sided deposit gives no liquidity and reverts, as the real pool does. Register each pool
@@ -30,6 +34,17 @@ contract MockPositionManager {
     mapping(uint256 id => uint128) public owed1Of;
     uint256 public nextId;
     mapping(bytes32 key => address pool) public poolOf;
+    /// Where the mint fee goes.
+    address public constant FEE_SINK = address(0xFEE);
+    /// The exchange rate system contract.
+    address internal constant EXCHANGE_RATE = address(0x168);
+
+    /// The factory's mint fee in tinycents (about 0.05 US dollars, as on mainnet).
+    uint256 public mintFee = 500_000_000;
+    /// Total HBAR fee received, in tinybars.
+    uint256 public feesPaid;
+    /// Fee of the last mint, in tinybars.
+    uint256 public lastFee;
     bool public failing;
     bool public emptyMints;
     Npm.MintParams internal _lastMint;
@@ -86,6 +101,54 @@ contract MockPositionManager {
         require(ok, "no liquidity");
     }
 
+    /// Test helper: sets the factory's mint fee in tinycents.
+    function setMintFee(
+        uint256 tinycents
+    ) external {
+        mintFee = tinycents;
+    }
+
+    /// The factory is the mock itself.
+    function factory() external view returns (address) {
+        return address(this);
+    }
+
+    /// The mint fee in tinybars at the current exchange rate.
+    function mintFeeTinybars() public returns (uint256) {
+        (bool ok, bytes memory ret) =
+            EXCHANGE_RATE.call(abi.encodeWithSignature("tinycentsToTinybars(uint256)", mintFee));
+        require(ok && ret.length == 32, "rate");
+        return abi.decode(ret, (uint256));
+    }
+
+    /// Runs each call on this contract with the same sender and value, like Uniswap v3 periphery.
+    function multicall(
+        bytes[] calldata data
+    ) external payable returns (bytes[] memory results) {
+        results = new bytes[](data.length);
+        for (uint256 i; i < data.length; ++i) {
+            (bool ok, bytes memory r) = address(this).delegatecall(data[i]);
+            if (!ok) {
+                if (r.length < 68) revert();
+                assembly ("memory-safe") {
+                    r := add(r, 0x04)
+                }
+                revert(abi.decode(r, (string)));
+            }
+            results[i] = r;
+        }
+    }
+
+    /// Sends the HBAR balance to the caller.
+    function refundETH() external payable {
+        if (address(this).balance > 0) {
+            (bool ok,) = msg.sender.call{value: address(this).balance}("");
+            require(ok, "refund");
+        }
+    }
+
+    receive() external payable {}
+
     function setFailing(
         bool f
     ) external {
@@ -106,6 +169,12 @@ contract MockPositionManager {
         Npm.MintParams calldata p
     ) external payable returns (uint256 id, uint128 liquidity, uint256, uint256) {
         require(!failing, "failing");
+        uint256 fee = mintFeeTinybars();
+        require(msg.value >= fee, "MF");
+        feesPaid += fee;
+        lastFee = fee;
+        (bool paid,) = FEE_SINK.call{value: fee}("");
+        require(paid, "fee");
         require(p.tickLower < p.tickUpper, "ticks");
         require((p.amount0Desired == 0) != (p.amount1Desired == 0), "single-sided");
         _requireOneSide(p);

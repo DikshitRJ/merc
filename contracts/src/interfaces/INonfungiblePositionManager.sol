@@ -7,7 +7,8 @@ pragma solidity 0.8.30;
 /// @dev Positions are HTS NFTs of token 0.0.4054027 (SSV2-LP), so the owner must be associated
 /// with that token. Selectors `mint` 0x88316456, `positions` 0x99fbab88,
 /// `decreaseLiquidity` 0x0c49ccbe, `collect` 0xfc6f7865 and `burn` 0x42966c68 exist in the
-/// mainnet bytecode.
+/// mainnet bytecode. `multicall` is 0xac9650d8 and `refundETH` is 0x12210e8a. `mint` and
+/// `increaseLiquidity` need an HBAR fee, or they revert with `MF` ([SaucerMintFee]).
 interface INonfungiblePositionManager {
     /// @notice Arguments of `mint`.
     /// @param token0 The pool's token0.
@@ -73,6 +74,22 @@ interface INonfungiblePositionManager {
         external
         payable
         returns (uint256 tokenId, uint128 liquidity, uint256 amount0, uint256 amount1);
+
+    /// @notice The factory of the pool. It holds the HBAR mint fee (`mintFee()`, US tinycents).
+    /// @return The factory address.
+    function factory() external view returns (address);
+
+    /// @notice Runs several calls on the position manager in one transaction. `msg.value` stays
+    /// available to each call, so a mint fee can be sent once.
+    /// @dev Reverts with the reason of the first failing call.
+    /// @param data The encoded calls, such as `mint` then `refundETH`.
+    /// @return results The return data of each call.
+    function multicall(
+        bytes[] calldata data
+    ) external payable returns (bytes[] memory results);
+
+    /// @notice Sends the manager's HBAR balance to the caller. Despite its name it works in HBAR.
+    function refundETH() external payable;
 
     /// @notice Data of a position.
     /// @param tokenId The position.

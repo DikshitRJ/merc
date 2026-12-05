@@ -23,5 +23,5 @@ A SaucerSwap V2 position that holds one token has liquidity only when its whole 
 - A pool that moves between Execute and the vault call is still refused by the contract.
 - A pool quoted in the other token and a price on a tick boundary can still reach the contract check. The revert is the safety net.
 - `recenter` can revert when the pool moved. The agent must read the price again and retry.
-- The real `mint` asks for an HBAR fee between 1 and 2 HBAR, and the vault sends none. This is a separate defect and stays open.
-- The mainnet fork test proves the missing fee and the adapter's agreement with the live tick. It cannot yet prove a mint with liquidity, because the simulated mint with the fee paid reverts with no reason.
+- The real `mint` asks for an HBAR fee. [ADR 0041](0041-mint-fee-in-hbar.md) fixes it, and explains the earlier "no reason" revert of the simulation.
+- The mainnet fork test proves the missing fee, the adapter's agreement with the live tick, and a mint that passes everything up to the move of the LP NFT.

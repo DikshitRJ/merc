@@ -86,7 +86,7 @@ M6 status: every function works. Pooling, NAV, settle, snapshot and wind-down ar
 
 `setBands`
 - Places or moves both bands. `amount = 0` removes a band.
-- Reverts: `TokenNotEnabled`, `BandWrongSide`, `BuySidePaused`, `SizeAboveLimit`, `VaultStopped`, `SystemCallReverted`, `SaucerV2AdapterEmptyPosition`, `SaucerV2AdapterWrongPool`, `SaucerV2AdapterBandCrossesPrice`, `SaucerV2AdapterRemoveFailed`, `RangeMathPriceOutOfRange`, `RangeMathBandTooNarrow`, `FixedPointOverflow`, `FixedPointDivisionByZero`.
+- Reverts: `TokenNotEnabled`, `BandWrongSide`, `BuySidePaused`, `SizeAboveLimit`, `VaultStopped`, `SystemCallReverted`, `SaucerV2AdapterEmptyPosition`, `SaucerV2AdapterNoHbarForFee`, `SaucerMintFeeUnavailable`, `SaucerV2AdapterWrongPool`, `SaucerV2AdapterBandCrossesPrice`, `SaucerV2AdapterRemoveFailed`, `RangeMathPriceOutOfRange`, `RangeMathBandTooNarrow`, `FixedPointOverflow`, `FixedPointDivisionByZero`.
 - Size is `buy.amount + sell.amount × rate / 1e8`, with the sell value rounded up.
 - The guardian may also call it. Only the guardian may place a size above `guardianAbove`.
 - Emits: `BandsSet`.
@@ -272,6 +272,8 @@ Errors outside the interface, which MercVault calls can bubble up:
 | `SaucerV2AdapterBandCrossesPrice(address pool, int24 tick, int24 tickLower, int24 tickUpper)` | `0xf9369fa2` | SaucerV2Adapter | the pool tick is inside the band, or on the wrong side of it. A buy band that holds token0 needs `tick < tickLower`. A band that holds token1 needs `tickUpper <= tick` |
 | `SaucerV2AdapterRemoveFailed(uint256 positionId)` | `0xff2a249d` | SaucerV2Adapter | an old position could not be removed (`setBands`, `recenter`) |
 | `SaucerV2AdapterEmptyPosition(uint256 positionId)` | `0x86c949cc` | SaucerV2Adapter | the position manager added no liquidity |
+| `SaucerV2AdapterNoHbarForFee(uint256 needed, uint256 balance)` | `0x2bffd2c2` | SaucerV2Adapter | the vault holds less native HBAR than the mint fee plus the 2% margin, in tinybars |
+| `SaucerMintFeeUnavailable(address npm)` | `0x94f3cd5f` | SaucerMintFee | the position manager, its factory or the exchange rate system contract (0x168) did not answer |
 | `RangeMathPriceOutOfRange(uint256 price)` | `0xadc1680d` | RangeMath | a band edge is outside the pool's price range |
 | `RangeMathBandTooNarrow(uint256 lower, uint256 upper)` | `0x5bfcfa8e` | RangeMath | no whole tick spacing fits inside the band |
 | `FixedPointOverflow()` | `0x076d4272` | FixedPoint | a result does not fit in 256 bits |
