@@ -39,3 +39,4 @@ Each record explains one decision: the context, what we chose and what follows f
 | [0033](0033-dead-shares-and-entry-shares.md) | Dead shares and entry shares in the mHBAR pool | Accepted |
 | [0034](0034-money-in-json-as-integer-or-string.md) | Money in JSON: an integer, or a decimal string above 64 bits | Accepted |
 | [0035](0035-hardened-images-on-ghcr.md) | Hardened images published to GHCR | Accepted |
+| [0036](0036-internal-networks-and-tls-front.md) | Internal networks for Postgres and lean-checker; TLS front | Accepted |

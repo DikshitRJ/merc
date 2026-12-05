@@ -1,7 +1,13 @@
-# Test override: publishes lean-checker and Postgres on localhost so host-side
+# Test override: publishes Postgres and lean-checker on localhost so host-side
 # `cargo test --tests` and CI can reach them. Do not use in staging or production.
+# Docker publishes no port for a container that is only on internal networks, so each
+# service also joins the default bridge here.
 #   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.test.yml up -d postgres lean-checker
 services:
+  postgres:
+    networks: [db, default]
+    ports:
+      - "127.0.0.1:5432:5432"
   lean-checker:
     networks: [lean, default]
     ports:

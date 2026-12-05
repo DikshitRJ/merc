@@ -185,6 +185,8 @@ need_forge() {
   fi
 }
 
+# Host-side default. Postgres has no host port in docker-compose.yml, so this only works with
+# deploy/docker-compose.test.yml or a database of your own.
 export DATABASE_URL="${DATABASE_URL:-postgres://merc:${POSTGRES_PASSWORD:-}@127.0.0.1:5432/merc}"
 
 case "$cmd" in
@@ -220,8 +222,15 @@ case "$cmd" in
     ;;
   status)
     status=0
-    merc check-config || status=1
-    docker compose -f "$root/deploy/docker-compose.yml" --env-file "$env_file" ps 2>/dev/null || echo "containers: unavailable"
+    compose=(docker compose -f "$root/deploy/docker-compose.yml" --env-file "$env_file")
+    # Postgres is only on the internal db network, so the live check runs inside the agent container.
+    if "${compose[@]}" ps --status running --services 2>/dev/null | grep -qx agent; then
+      "${compose[@]}" exec -T agent merc check-config || status=1
+    else
+      echo "agent container is not running: offline config check only"
+      merc check-config --offline || status=1
+    fi
+    "${compose[@]}" ps 2>/dev/null || echo "containers: unavailable"
     echo "agent account ${HEDERA_AGENT_ACCOUNT_ID:-unset} balance (tinybars): $(mirror_value "accounts/${HEDERA_AGENT_ACCOUNT_ID:-0}" 'd["balance"]["balance"]')"
     echo "vault ${VAULT_ADDRESS:-unset} contract id: $(mirror_value "contracts/${VAULT_ADDRESS:-0x}" 'd["contract_id"]')"
     exit "$status"

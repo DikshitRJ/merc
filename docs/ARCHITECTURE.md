@@ -77,16 +77,19 @@ flowchart TB
         PR["/app/prompts (read-only mount)"]
         CFG["/app/config (read-only mount)"]
       end
-      PG[("postgres<br/>pgvector/pgvector:0.8.7-pg18")]
-      LC["lean-checker<br/>read-only FS, no network,<br/>2 CPU, 1 GB"]
+      PG[("postgres<br/>internal network 'db', no port")]
+      LC["lean-checker<br/>internal network 'lean', no port,<br/>read-only FS, 2 CPU, 1 GB"]
     end
-    BIN -- "sqlx" --> PG
+    BIN -- "sqlx, scram-sha-256<br/>(internal network 'db')" --> PG
     BIN -- "HTTP POST /check<br/>(internal network 'lean')" --> LC
-    BIN -- ":8080 MCP, A2A, read API" --> OUT["host port 8080"]
+    BIN -- ":8080 MCP, A2A, read API, UCP" --> OUT["API_PUBLISH<br/>(127.0.0.1:8080 by default)"]
+    BIN -- "network 'egress'" --> NET["Hedera, models, Base, Sepolia"]
 ```
 
 - `agent` reads prompts, skills and feeds from mounted folders. Editing a file on the host and sending `SIGHUP` reloads them.
-- `lean-checker` sits on an internal network. It can answer the agent and nothing else.
+- `lean-checker` sits on the internal `lean` network. It can answer the agent and nothing else.
+- `postgres` sits on the internal `db` network. Only the agent reaches it, with a password (scram-sha-256). It has no host port and no internet.
+- Only the agent publishes a port, on `API_PUBLISH` (`127.0.0.1:8080` by default). It alone joins `egress` for outbound calls.
 - Models are the only service outside the machine (Cloudflare).
 
 ---
@@ -659,7 +662,23 @@ flowchart LR
 - Verify a signature: `cosign verify ghcr.io/<owner>/merc-agent@<digest> --certificate-identity-regexp 'https://github.com/<owner>/merc/.github/workflows/images.yml@.*' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
 - Base images and actions are pinned by digest or commit SHA. Bump them by hand.
 - No secret enters an image. `.dockerignore` keeps `.env*`, keys and keystores out of the build context. Trivy and a `docker history` check fail the build if a secret appears.
-- Compose runs every service with a read-only root, `tmpfs`, no capabilities (Postgres keeps five), `no-new-privileges` and a health check. To run a published image, set `MERC_AGENT_IMAGE` or `MERC_LEAN_CHECKER_IMAGE`.
+- Compose runs every service with a read-only root, `tmpfs` (noexec, nosuid, nodev), no capabilities (Postgres keeps five), `no-new-privileges` and a health check. To run a published image, set `MERC_AGENT_IMAGE` or `MERC_LEAN_CHECKER_IMAGE`.
+
+### 10.2 Networks and the public endpoint
+
+See ADR [0036](adr/0036-internal-networks-and-tls-front.md).
+
+| Network | Internal | Members | Purpose |
+|---|---|---|---|
+| `egress` | no | agent | Hedera, models, Base, Sepolia |
+| `db` | yes | agent, postgres | SQL, scram-sha-256 |
+| `lean` | yes | agent, lean-checker | `POST /check` |
+
+- Public routes on 8080: `/mcp`, `/a2a`, `/.well-known/agent-card.json`, `/.well-known/agent-registration.json`, `/.well-known/ucp`, `/ucp/checkout`, `/v1/*`, `/openapi.json`. Nothing else listens.
+- TLS ends in front of the agent. Use a Cloudflare Tunnel (`cloudflared`, outbound only, no open port) or Caddy with automatic HTTPS. Keep `API_PUBLISH` on localhost.
+- A `.eth` name gets no CA certificate. Serve HTTPS on a DNS name and point the ENS records (`url` text record, agent card, ERC-8004 registration) at that URL.
+- Host-side tests reach Postgres and lean-checker only through `deploy/docker-compose.test.yml`.
+- `ops.sh status` runs the live config check inside the agent container, because Postgres has no host port.
 
 ---
 
