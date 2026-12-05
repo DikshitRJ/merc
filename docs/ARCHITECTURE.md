@@ -209,11 +209,11 @@ flowchart TD
 | 3 | Investigate | strong LLM ⟲ read tools | evidence summary, plain text, ≤ 250 words, facts with receipt ids | Judge |
 | 4 | Judge | Jev (`prompts/decisions/judge.json`) | `seller_label` (6 options) and `rate_holds` p; then `calibrate(p)` → p_used. Near 50/50 (`SECOND_LOOK_BAND`) triggers one second look | Gate, Second look, or Pull |
 | 4b | Gate | tool | `min_confidence(Π, L)` → p*. p_used < p*: pull the buy side, keep the sell side | Plan or Pull |
-| 5 | Plan | strong LLM ⟲ compute + simulate tools | plan JSON (bands, size, pool, exit route), every number with a receipt | Prove |
+| 5 | Plan | strong LLM ⟲ compute + simulate tools | plan JSON (bands, size, pool, exit route), every number with a receipt. Plan then cuts each band to its side of the pool price with `cap_band`, and drops a band with no room | Prove |
 | 5b | Negotiate | strong LLM ⟲ tools | counter-offers inside the bound (RFQ graph only) | Prove |
 | 6 | Prove | `lean_check` | template check of Theorems 1 and 2, or the LLM's proof body. Fails go back to Plan, at most `PROVE_MAX_ATTEMPTS` (3) | Guard, Plan, or Learn |
 | 7 | Guard | plain code | re-runs every receipt and compares hashes; checks limits (30% NAV, daily loss) and AI budget. Big moves (`LIMIT_GUARDIAN_ABOVE_HBAR`) create a native scheduled transaction for the guardian and pause the session | Commit, Approval, or Learn |
-| 8 | Commit + Execute | plain code | posts card, plan and proof hash to HCS first (waits for consensus). Then `setBands` / `pullBuySide` / `redeem` / `mintAtValue`, or signs the RFQ quote | Learn |
+| 8 | Commit + Execute | plain code | reads the pool price again and stops if it moved onto a band. Then posts card, plan and proof hash to HCS first (waits for consensus). Then `setBands` / `pullBuySide` / `redeem` / `mintAtValue`, or signs the RFQ quote | Learn |
 | 9 | Learn | tools + cheap LLM | markout, P&L, Brier. Post-mortem and playbook entry only when a fill happened, and only with cited evidence | end |
 
 Running alongside the graph, scheduled on Hedera (not part of graph-flow):

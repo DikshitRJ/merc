@@ -9,9 +9,9 @@
 
 use merc_domain::Observation;
 use merc_math::{
-    Amount, Bps, PRICE_SCALE, Price, Prob, Reserves, Side, avg_fill, calibrate, exit_loss_bound,
-    expected_value, fill_profit, kelly_size, min_confidence, mul_div_up, range_amounts,
-    ratio_forecast, rfq_bound, simulate_swap, slippage_bps,
+    Amount, Bps, PRICE_SCALE, Price, Prob, Reserves, Side, avg_fill, calibrate, cap_band,
+    exit_loss_bound, expected_value, fill_profit, kelly_size, min_confidence, mul_div_up,
+    range_amounts, ratio_forecast, rfq_bound, simulate_swap, slippage_bps,
 };
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
@@ -65,6 +65,26 @@ pub struct AvgFillIn {
     #[serde(with = "crate::num::dec")]
     #[schemars(with = "crate::num::DecSchema")]
     pub upper: u128,
+}
+
+/// `cap_band` input. Prices are 1e8. Plan runs it in code, never the model.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CapBandIn {
+    /// Merc's side.
+    pub side: SideArg,
+    /// Lower edge, 1e8.
+    #[serde(with = "crate::num::dec")]
+    #[schemars(with = "crate::num::DecSchema")]
+    pub lower: u128,
+    /// Upper edge, 1e8.
+    #[serde(with = "crate::num::dec")]
+    #[schemars(with = "crate::num::DecSchema")]
+    pub upper: u128,
+    /// The pool price now, 1e8.
+    #[serde(with = "crate::num::dec")]
+    #[schemars(with = "crate::num::DecSchema")]
+    pub pool_price: u128,
 }
 
 /// `range_amounts` input.
@@ -329,8 +349,9 @@ pub fn resolve_from_snapshot(
 }
 
 /// Names of the tools [`run`] computes. Guard re-runs receipts of these tools.
-pub const PURE_TOOLS: [&str; 11] = [
+pub const PURE_TOOLS: [&str; 12] = [
     "avg_fill",
+    "cap_band",
     "range_amounts",
     "fill_profit",
     "expected_value",
@@ -376,6 +397,18 @@ pub fn run(tool: &str, input: &Value) -> Result<Value, ToolError> {
         "avg_fill" => {
             let i: AvgFillIn = parse(tool, input)?;
             json!({ "avg": nat(avg_fill(Price::new(i.lower), Price::new(i.upper), i.side.into())?.get()) })
+        }
+        "cap_band" => {
+            let i: CapBandIn = parse(tool, input)?;
+            let capped = cap_band(
+                i.side.into(),
+                Price::new(i.lower),
+                Price::new(i.upper),
+                Price::new(i.pool_price),
+            )?;
+            // An empty band keeps its edges, so the receipt still shows what was cut.
+            let (lower, upper) = capped.unwrap_or((Price::new(i.lower), Price::new(i.upper)));
+            json!({ "empty": capped.is_none(), "lower": nat(lower.get()), "upper": nat(upper.get()) })
         }
         "range_amounts" => {
             let i: RangeAmountsIn = parse(tool, input)?;
@@ -556,6 +589,27 @@ mod tests {
         )
         .unwrap();
         assert_eq!(profit["profit"], "2252201000000000000");
+    }
+
+    /// Issue 75: the cap tool gives the capped edges, and flags an empty band.
+    #[test]
+    fn cap_band_cuts_a_buy_band_at_the_pool_price() {
+        let out = run(
+            "cap_band",
+            &json!({"side": "buy", "lower": "127000000", "upper": "128500000",
+                    "pool_price": "128100000"}),
+        )
+        .unwrap();
+        assert_eq!(out["empty"], false);
+        assert_eq!(out["lower"], "127000000");
+        assert_eq!(out["upper"], "128100000");
+        let out = run(
+            "cap_band",
+            &json!({"side": "buy", "lower": "127000000", "upper": "128500000",
+                    "pool_price": "123500000"}),
+        )
+        .unwrap();
+        assert_eq!(out["empty"], true);
     }
 
     #[test]

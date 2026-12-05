@@ -37,6 +37,9 @@ use sqlx::{ConnectOptions, PgPool};
 const TOKEN: &str = "0x00000000000000000000000000000000000cba44";
 const POOL: &str = "0x00000000000000000000000000000000004a3b2c";
 const VAULT: &str = "0x00000000000000000000000000000000004a3b2d";
+/// The default buy band. The pool trades at 1.2350, so the band ends at the price.
+const BUY_LOWER: u64 = 120_000_000;
+const BUY_UPPER: u64 = 123_500_000;
 const SCOPES: &str = include_str!("../../../../prompts/tools/scopes.json");
 
 /// The fakes are leaked, so the engine owns \`&'static\` handles the test can still read.
@@ -116,11 +119,31 @@ fn plan_script(bad_receipt: bool) -> PlanScript {
 
 /// Like [`plan_script`], with the amount the exit loss is computed for and the plan token.
 fn plan_variant(bad_receipt: bool, exit_amount: &'static str, token: &'static str) -> PlanScript {
+    plan_full(
+        bad_receipt,
+        exit_amount,
+        token,
+        (BUY_LOWER, BUY_UPPER),
+        None,
+    )
+}
+
+/// A hook the plan script runs while the model "answers", after Plan read the pool price.
+type Hook = Arc<dyn Fn() + Send + Sync>;
+
+/// The full script: the buy band edges (1e8) and an optional hook for market moves.
+fn plan_full(
+    bad_receipt: bool,
+    exit_amount: &'static str,
+    token: &'static str,
+    (lower, upper): (u64, u64),
+    hook: Option<Hook>,
+) -> PlanScript {
     PlanScript {
         calls: vec![
             (
                 "fill_profit".to_owned(),
-                json!({"side": "buy", "lower": "127000000", "upper": "128500000",
+                json!({"side": "buy", "lower": lower.to_string(), "upper": upper.to_string(),
                        "value": "130000000", "filled": "1000000000000", "fees": "0"}),
             ),
             (
@@ -129,6 +152,9 @@ fn plan_variant(bad_receipt: bool, exit_amount: &'static str, token: &'static st
             ),
         ],
         build: Arc::new(move |r| {
+            if let Some(hook) = &hook {
+                hook();
+            }
             let num = |v: &Value| -> u128 { v.as_str().unwrap().parse().unwrap() };
             let fp = &r[0];
             let exit = &r[1];
@@ -142,8 +168,8 @@ fn plan_variant(bad_receipt: bool, exit_amount: &'static str, token: &'static st
                 "pool": POOL,
                 "bands": [{
                     "side": "buy",
-                    "lower": {"value": 127000000, "receipt": fp.receipt_id},
-                    "upper": {"value": 128500000, "receipt": fp.receipt_id},
+                    "lower": {"value": lower, "receipt": fp.receipt_id},
+                    "upper": {"value": upper, "receipt": fp.receipt_id},
                     "amount": {"value": 1000000000000_u64, "receipt": amount_receipt}
                 }],
                 "expected_profit": {"value": num(&fp.output["profit"]), "receipt": fp.receipt_id},
@@ -309,7 +335,8 @@ async fn big_seller_tick_places_bands(pool: PgPool) {
     else {
         unreachable!()
     };
-    assert_eq!(buy.lower, Price::new(127_000_000));
+    assert_eq!(buy.lower, Price::new(BUY_LOWER.into()));
+    assert_eq!(buy.upper, Price::new(BUY_UPPER.into()));
     assert_eq!(sell, merc_chain::BandArgs::EMPTY);
     // Two checks (buy band and exit) give SHA-256 over their two hashes.
     let one = [0xab_u8; 32];
@@ -334,9 +361,9 @@ async fn big_seller_tick_places_bands(pool: PgPool) {
             .await
             .unwrap()
             .len(),
-        // get_rates, calibrate, min_confidence, fill_profit, exit_loss_bound, avg_fill and
-        // two lean_check calls.
-        8
+        // get_rates, calibrate, min_confidence, fill_profit, exit_loss_bound, cap_band,
+        // avg_fill and two lean_check calls.
+        9
     );
 }
 
@@ -512,6 +539,122 @@ async fn exploit_label_pulls_now(pool: PgPool) {
     assert_eq!(r.llm.plan_attempts(), 0);
     let actions = r.store.actions_for_tick(report.tick_id).await.unwrap();
     assert_eq!(actions[0].call, ActionCall::PullBuySide);
+}
+
+/// Issue 75: a buy band that crosses the pool price is cut at the price. The pool trades at
+/// 1.2350, so the model's band 1.200 to 1.285 goes on chain as 1.200 to 1.2350, and the plan
+/// says so.
+#[sqlx::test(migrations = "../../migrations")]
+async fn plan_caps_a_buy_band_at_the_pool_price(pool: PgPool) {
+    let (url, hits) = checker(true).await;
+    let script = plan_full(
+        false,
+        "1000000000000",
+        "HBARX",
+        (120_000_000, 128_500_000),
+        None,
+    );
+    let r = rig(
+        pool,
+        chain(5_000_000_000_000),
+        big_seller_decision(),
+        script,
+        &url,
+    )
+    .await;
+    let report = r.engine.run_tick().await.unwrap();
+    assert_eq!(report.outcome, TickOutcome::Executed);
+    let ChainCall::SetBands { buy, .. } = r
+        .chain
+        .calls()
+        .into_iter()
+        .find(|c| matches!(c, ChainCall::SetBands { .. }))
+        .expect("setBands")
+    else {
+        unreachable!()
+    };
+    assert_eq!(buy.lower, Price::new(120_000_000));
+    assert_eq!(buy.upper, Price::new(123_500_000));
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        2,
+        "the capped band is the one that is proved"
+    );
+    let actions = r.store.actions_for_tick(report.tick_id).await.unwrap();
+    let plan = r.store.plan(actions[0].plan_id.unwrap()).await.unwrap();
+    assert!(
+        plan.plan.notes.contains("Capped at the pool price"),
+        "{}",
+        plan.plan.notes
+    );
+}
+
+/// Issue 75: a band with no room on its side of the price is dropped, and the tick ends
+/// without a trade. A pool that moves onto a proved band before Execute stops the tick, and
+/// nothing is sent.
+#[sqlx::test(migrations = "../../migrations")]
+async fn bands_that_cross_the_pool_price_do_not_trade(pool: PgPool) {
+    // The whole buy band 1.270 to 1.285 is above the pool price 1.2350: nothing is left.
+    let (url, hits) = checker(true).await;
+    let script = plan_full(
+        false,
+        "1000000000000",
+        "HBARX",
+        (127_000_000, 128_500_000),
+        None,
+    );
+    let r = rig(
+        pool.clone(),
+        chain(5_000_000_000_000),
+        big_seller_decision(),
+        script,
+        &url,
+    )
+    .await;
+    let report = r.engine.run_tick().await.unwrap();
+    assert_eq!(report.outcome, TickOutcome::NoTrade);
+    assert!(!has_call(r.chain, |c| matches!(
+        c,
+        ChainCall::SetBands { .. }
+    )));
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "an empty plan is not proved"
+    );
+
+    // The model plans at 1.2350. Then the pool falls to 1.2200, below the band top.
+    let moving = chain(5_000_000_000_000);
+    let falls: Hook = Arc::new(move || {
+        moving.set_pool(
+            PoolState {
+                address: POOL.to_owned(),
+                price: Price::new(122_000_000),
+                fee_bps: Bps::new(30).unwrap(),
+                reserve_token: Amount::new(100_000_000_000_000),
+                reserve_underlying: Amount::new(122_000_000_000_000),
+            },
+            vec![],
+        );
+    });
+    let script = plan_full(
+        false,
+        "1000000000000",
+        "HBARX",
+        (BUY_LOWER, BUY_UPPER),
+        Some(falls),
+    );
+    let r = rig(pool, moving, big_seller_decision(), script, &url).await;
+    let report = r.engine.run_tick().await.unwrap();
+    assert_eq!(report.outcome, TickOutcome::Rejected);
+    assert!(!has_call(r.chain, |c| matches!(
+        c,
+        ChainCall::SetBands { .. }
+    )));
+    assert!(
+        !has_call(r.chain, |c| on_topic(c, "0.0.1001")),
+        "nothing is posted before the check"
+    );
 }
 
 /// A resumed session finds the confirmed action and the stored card, and sends nothing twice.

@@ -373,6 +373,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`agent/crates/merc-graph/src/`**
 
+- `agent/crates/merc-graph/src/bands.rs`
 - `agent/crates/merc-graph/src/budget.rs`
 - `agent/crates/merc-graph/src/config.rs`
 - `agent/crates/merc-graph/src/engine.rs`
@@ -614,6 +615,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 **`contracts/test/fork/`**
 
 - `contracts/test/fork/Hedging.fork.t.sol`
+- `contracts/test/fork/SaucerBand.fork.t.sol`
 - `contracts/test/fork/SaucerV2.fork.t.sol`
 - `contracts/test/fork/Schedule.fork.t.sol`
 - `contracts/test/fork/Stader.fork.t.sol`
@@ -643,6 +645,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `contracts/test/unit/FixedPoint.t.sol`
 - `contracts/test/unit/Golden.t.sol`
+- `contracts/test/unit/MercVault.BandSide.t.sol`
 - `contracts/test/unit/MercVault.Books.t.sol`
 - `contracts/test/unit/MercVault.Deploy.t.sol`
 - `contracts/test/unit/MercVault.Hedging.t.sol`

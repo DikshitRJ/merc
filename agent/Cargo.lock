@@ -4684,6 +4684,7 @@ dependencies = [
  "graph-flow",
  "merc-chain",
  "merc-domain",
+ "merc-math",
  "merc-models",
  "merc-store",
  "merc-tools",

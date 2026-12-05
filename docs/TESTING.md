@@ -243,6 +243,7 @@ Forge runs every script call on a local EVM where 0x167 (HTS) and 0x16b (HSS) ha
 | Scenario (from ARCHITECTURE and IDEA) | Test |
 |---|---|
 | Big seller hits the pool | `big_seller_tick_places_bands`, fork `SaucerBand.fork.t.sol` |
+| A band crosses the pool price | `plan_caps_a_buy_band_at_the_pool_price`, `bands_that_cross_the_pool_price_do_not_trade`, `MercVault.BandSide.t.sol`, `cap_band_golden` |
 | Assumption breaks (rate falls) | `MercVault.Safety.t.sol::test_watchdogTripsOnRateFall`, invariant rate |
 | Agent dies | `MercVault.Safety.t.sol::test_deadManSwitchPulls`, testnet check |
 | RFQ deal | `rfq_quote_matches_card`, `MercVault.Rfq.t.sol` |

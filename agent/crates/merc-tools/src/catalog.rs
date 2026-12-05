@@ -11,7 +11,7 @@ use schemars::schema_for;
 use serde_json::Value;
 
 use crate::compute::{
-    AvgFillIn, CalibrateIn, ExitLossBoundIn, ExpectedValueIn, FillProfitIn, KellySizeIn,
+    AvgFillIn, CalibrateIn, CapBandIn, ExitLossBoundIn, ExpectedValueIn, FillProfitIn, KellySizeIn,
     MinConfidenceIn, RangeAmountsIn, RatioForecastIn, RfqBoundIn, SimulateSwapIn,
 };
 use crate::learn::{BrierIn, MarkoutIn, PnlIn, ProposeLessonIn};
@@ -121,6 +121,11 @@ pub const CATALOG: &[ToolDef] = &[
         description: "Average fill price sqrt(a*b) of a range, rounded against Merc.",
     },
     ToolDef {
+        name: "cap_band",
+        kind: ToolKind::Compute,
+        description: "Caps a band at the pool price: a buy band ends at it, a sell band starts above it. Plan runs it, not the model.",
+    },
+    ToolDef {
         name: "range_amounts",
         kind: ToolKind::Compute,
         description: "Token and underlying amounts of a range with liquidity L.",
@@ -223,6 +228,7 @@ pub fn parameters(name: &str) -> Option<Value> {
         "playbook_search" => schema_for!(PlaybookSearchIn),
         "query_history" => schema_for!(merc_domain::HistoryQuery),
         "avg_fill" => schema_for!(AvgFillIn),
+        "cap_band" => schema_for!(CapBandIn),
         "range_amounts" => schema_for!(RangeAmountsIn),
         "fill_profit" => schema_for!(FillProfitIn),
         "expected_value" => schema_for!(ExpectedValueIn),

@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::bands::{CAP_NOTE, band_limits};
 use crate::env::{Chain, Env, ScopedTools, code_scope};
 use crate::error::GraphError;
 use crate::state::TickState;
@@ -74,6 +75,7 @@ where
             card
         };
         let attempt = state.prove.attempts.saturating_add(1);
+        let pool_price = self.pool_price(card.token).await?;
         let context = json!({
             "tick_id": state.tick_id,
             "attempt": attempt,
@@ -83,6 +85,7 @@ where
             "gate": state.gate,
             "card": card,
             "r_min": crate::rfq::fmt_price(card.r_min),
+            "band_limits": band_limits(pool_price),
             "lean_error": state.prove.last_error,
             "limits": {
                 "inventory_nav_bps": self.config.limits.inventory_nav_bps,
@@ -97,7 +100,10 @@ where
             session: &session,
             scope: self.scope("plan")?,
         };
-        let plan = self.llm.plan(&context, &scoped).await?;
+        let mut plan = self.llm.plan(&context, &scoped).await?;
+        // The model may ignore the limits. Cut every band to its side of the pool price now, so
+        // Prove, Guard and the proof hash all see the edges that will be placed.
+        self.cap_bands(&session, &mut plan, pool_price).await?;
         let plan_id = self
             .store
             .insert_plan(&NewPlan {
@@ -285,7 +291,13 @@ where
         card: &Card,
     ) -> Result<Result<Hash32, Failed>, GraphError> {
         if let Err(e) = plan.validate() {
-            return Ok(Err((ProofStatus::Fail, e.to_string())));
+            // A plan that lost every band to the pool price says why.
+            let reason = if plan.bands.is_empty() && plan.notes.contains(CAP_NOTE) {
+                format!("{e}. {}", plan.notes)
+            } else {
+                e.to_string()
+            };
+            return Ok(Err((ProofStatus::Fail, reason)));
         }
         let target = self.config.target(card.token);
         if plan.token != card.token {

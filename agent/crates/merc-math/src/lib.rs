@@ -27,7 +27,7 @@ pub use decision::{
 };
 pub use error::MathError;
 pub use forecast::{RatioForecast, ratio_forecast, rfq_bound};
-pub use range::{FillProfit, RangeAmounts, avg_fill, fill_profit, range_amounts};
+pub use range::{Edges, FillProfit, RangeAmounts, avg_fill, cap_band, fill_profit, range_amounts};
 pub use rounding::{div_down, div_up, isqrt, isqrt_up, mul_div_down, mul_div_up};
 pub use simulate::{
     Reserves, SwapResult, exit_loss_bound, exit_within_cap, loss_bps, simulate_swap, slippage_bps,

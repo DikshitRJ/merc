@@ -1,11 +1,13 @@
-//! Concentrated-liquidity range math: average fill, token and coin amounts, fill profit.
+//! Concentrated-liquidity range math: average fill, token and coin amounts, fill profit, and the
+//! cap that keeps a one-sided band on its side of the pool price.
 //!
 //! Formulas from `docs/TOOLS.md` §4 and `docs/IDEA.md` §11. Prices are 1e8-scaled. A token
 //! and its underlying coin have the same decimals (HBARX/HBAR 8, xSAUCE/SAUCE 6), so a
 //! base-unit price equals the decimal price.
 //!
 //! Imports: [`crate::rounding`] (checked, directed arithmetic), [`crate::units`].
-//! Exports: [`avg_fill`], [`range_amounts`], [`RangeAmounts`], [`fill_profit`], [`FillProfit`].
+//! Exports: [`avg_fill`], [`range_amounts`], [`RangeAmounts`], [`fill_profit`], [`FillProfit`],
+//! [`cap_band`], [`Edges`].
 
 use serde::{Deserialize, Serialize};
 
@@ -161,10 +163,93 @@ pub fn fill_profit(
     })
 }
 
+/// A band edge pair after [`cap_band`]: lower edge, upper edge.
+pub type Edges = (Price, Price);
+
+/// Caps a band so it sits on one side of the pool price (issue 75).
+///
+/// A one-sided `SaucerSwap` V2 position only has liquidity when the whole range is on one side
+/// of the pool price. A buy band holds the underlying and must end at or below the price, so
+/// its upper edge is cut to `pool_price`. A sell band holds the token and must start above the
+/// price, so its lower edge is raised to `pool_price + 1`. The vault rounds the edges inward
+/// to the tick spacing, so a band on the right side in price stays on it in ticks.
+///
+/// Returns the new edges, or `None` when nothing is left (the lower edge reaches the upper
+/// edge). The edges stay the same when the band is already on its side.
+///
+/// # Errors
+/// Returns [`MathError::Overflow`] if `pool_price + 1` does not fit in `u128`.
+pub fn cap_band(
+    side: Side,
+    lower: Price,
+    upper: Price,
+    pool_price: Price,
+) -> Result<Option<Edges>, MathError> {
+    let (lo, hi) = match side {
+        Side::Buy => (lower, upper.min(pool_price)),
+        Side::Sell => (
+            lower.max(Price::new(
+                pool_price.get().checked_add(1).ok_or(MathError::Overflow)?,
+            )),
+            upper,
+        ),
+    };
+    Ok((lo < hi).then_some((lo, hi)))
+}
+
 #[cfg(test)]
 #[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
+
+    // Issue 75: a buy band ends at the pool price, a sell band starts above it.
+    #[test]
+    fn buy_band_is_capped_at_the_pool_price() {
+        // docs/IDEA.md: pool 1.281, buy 1.270 to 1.285.
+        assert_eq!(
+            cap_band(Side::Buy, p(127_000_000), p(128_500_000), p(128_100_000)),
+            Ok(Some((p(127_000_000), p(128_100_000))))
+        );
+        // Already below the price: unchanged.
+        assert_eq!(
+            cap_band(Side::Buy, p(127_000_000), p(128_000_000), p(128_100_000)),
+            Ok(Some((p(127_000_000), p(128_000_000))))
+        );
+    }
+
+    #[test]
+    fn sell_band_starts_above_the_pool_price() {
+        assert_eq!(
+            cap_band(Side::Sell, p(130_500_000), p(132_000_000), p(131_000_000)),
+            Ok(Some((p(131_000_001), p(132_000_000))))
+        );
+        assert_eq!(
+            cap_band(Side::Sell, p(131_500_000), p(132_000_000), p(131_000_000)),
+            Ok(Some((p(131_500_000), p(132_000_000))))
+        );
+    }
+
+    #[test]
+    fn a_band_on_the_wrong_side_of_the_price_is_empty() {
+        // The pool is below the whole buy band, and above the whole sell band.
+        assert_eq!(
+            cap_band(Side::Buy, p(127_000_000), p(128_500_000), p(123_500_000)),
+            Ok(None)
+        );
+        assert_eq!(
+            cap_band(Side::Sell, p(130_500_000), p(132_000_000), p(135_000_000)),
+            Ok(None)
+        );
+        // A buy band capped to its own lower edge has no width.
+        assert_eq!(
+            cap_band(Side::Buy, p(127_000_000), p(128_500_000), p(127_000_000)),
+            Ok(None)
+        );
+        assert_eq!(
+            cap_band(Side::Sell, p(1), p(2), p(u128::MAX)),
+            Err(MathError::Overflow)
+        );
+    }
 
     fn p(v: u128) -> Price {
         Price::new(v)
