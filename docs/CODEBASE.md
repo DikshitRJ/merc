@@ -673,6 +673,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 - `deploy/.env.example`
 - `deploy/Dockerfile.agent`
+- `deploy/docker-compose.build.yml`
 - `deploy/docker-compose.local.yml`
 - `deploy/docker-compose.test.yml`
 - `deploy/docker-compose.yml`
@@ -802,7 +803,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 **`scripts/tests/`**
 
 - `scripts/tests/check_proofs_test.sh` - Test for scripts/check_proofs.sh against real Lean: the shipped library passes, and a copy with
-- `scripts/tests/deploy_test.sh` - Checks for deploy/: the agent image layout, the compose file and .env.example.
+- `scripts/tests/deploy_test.sh` - Checks for deploy/: the agent image layout, the compose files (GHCR images by default, the build
 - `scripts/tests/images_test.sh` - Checks for the image pipeline (issue #61): hardened Dockerfiles, .dockerignore, hardened compose
 - `scripts/tests/ops_test.sh` - Integration test for scripts/ops.sh.
 - `scripts/tests/prompts_test.sh` - Checks the prompt, skill and config files against the code and docs they must agree with.

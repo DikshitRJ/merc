@@ -17,5 +17,5 @@ ADR 0035 built and scanned both images on every push and pull request, and publi
 ## Consequences
 
 - A Dockerfile mistake shows up only after the release PR merges into `main`. `scripts/tests/images_test.sh` still checks the Dockerfiles and compose files in CI phase 1 on every branch.
-- Staging runs from a local build (`docker compose ... --build`) or from a `main` image. There is no `development` image tag.
+- Staging runs the `main` images ([ADR 0044](0044-compose-runs-the-ghcr-images.md)) or a local build with `deploy/docker-compose.build.yml`. There is no `development` image tag.
 - This supersedes the trigger and publish rules of ADR 0035.

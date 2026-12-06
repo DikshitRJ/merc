@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks for deploy/: the agent image layout, the compose file and .env.example. No network,
+# Checks for deploy/: the agent image layout, the compose files (GHCR images by default, the build
+# override) and .env.example. No network,
 # no daemon: the image layout is replayed from the Dockerfile COPY lines, and compose is only
 # asked to print its resolved config.
 # Usage: scripts/tests/deploy_test.sh
@@ -183,6 +184,17 @@ elif what == "tmpfs":
         for t in svc.get("tmpfs", []):
             for opt in ("noexec", "nosuid", "nodev"):
                 assert opt in t, f"{name}: tmpfs {t!r} lacks {opt}"
+elif what == "ghcr":
+    for svc, name in ((agent, "merc-agent"), (lean, "merc-lean-checker")):
+        assert svc["image"].startswith(f"ghcr.io/dikshitrj/{name}"), f"{name} image is {svc['image']!r}, not GHCR"
+        assert "build" not in svc, f"{name}: the main compose file must pull, not build"
+elif what == "ghcr_pin":
+    assert agent["image"] == "ghcr.io/dikshitrj/merc-agent@sha256:" + "a" * 64, f"agent image {agent['image']!r}"
+elif what == "build":
+    for svc, name in ((agent, "merc-agent"), (lean, "merc-lean-checker")):
+        assert svc.get("build"), f"{name}: the build override has no build section"
+        assert svc["image"] == f"{name}:local", f"{name}: the build override tags {svc['image']!r}"
+        assert svc.get("pull_policy") == "build", f"{name}: the build override must not pull"
 elif what == "scram":
     args = cfg["services"]["postgres"]["environment"].get("POSTGRES_INITDB_ARGS", "")
     assert "--auth-host=scram-sha-256" in args, f"POSTGRES_INITDB_ARGS={args!r}"
@@ -195,6 +207,12 @@ PY
   check "postgres sits only on the internal db network and the main compose file publishes no port" cfg_check "$tmp/example.json" isolated
   check "every tmpfs is noexec, nosuid and nodev" cfg_check "$tmp/example.json" tmpfs
   check "postgres host connections use scram-sha-256" cfg_check "$tmp/example.json" scram
+  check "the agent and lean-checker pull the GHCR images and build nothing" cfg_check "$tmp/example.json" ghcr
+  printf 'MERC_AGENT_IMAGE=ghcr.io/dikshitrj/merc-agent@sha256:%s\n' "$(printf 'a%.0s' {1..64})" >>"$tmp/marker.env"
+  compose_json "$tmp/marker.env" >"$tmp/pin.json" 2>/dev/null
+  check "MERC_AGENT_IMAGE pins the agent image" cfg_check "$tmp/pin.json" ghcr_pin
+  MERC_ENV_FILE="$tmp/example.env" docker compose -f "$root/deploy/docker-compose.yml" -f "$root/deploy/docker-compose.build.yml" --env-file "$tmp/example.env" config --format json >"$tmp/build.json" 2>/dev/null
+  check "the build override builds both images from this checkout" cfg_check "$tmp/build.json" build
   # Generates a JSON configuration file from docker compose.
   # $1: Path to an environment file.
   # Output: JSON configuration data.

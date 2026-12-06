@@ -664,7 +664,7 @@ flowchart LR
 - Verify a signature: `cosign verify ghcr.io/<owner>/merc-agent@<digest> --certificate-identity-regexp 'https://github.com/<owner>/merc/.github/workflows/images.yml@.*' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
 - Base images and actions are pinned by digest or commit SHA. Bump them by hand.
 - No secret enters an image. `.dockerignore` keeps `.env*`, keys and keystores out of the build context. Trivy and a `docker history` check fail the build if a secret appears.
-- Compose runs every service with a read-only root, `tmpfs` (noexec, nosuid, nodev), no capabilities (Postgres keeps five), `no-new-privileges` and a health check. To run a published image, set `MERC_AGENT_IMAGE` or `MERC_LEAN_CHECKER_IMAGE`.
+- Compose runs every service with a read-only root, `tmpfs` (noexec, nosuid, nodev), no capabilities (Postgres keeps five), `no-new-privileges` and a health check. Compose runs the published GHCR images by default (`:latest` from `main`, [ADR 0044](adr/0044-compose-runs-the-ghcr-images.md)). Pin a digest with `MERC_AGENT_IMAGE` and `MERC_LEAN_CHECKER_IMAGE`. `deploy/docker-compose.build.yml` builds both images from the checkout instead.
 
 ### 10.2 Networks and the public endpoint
 

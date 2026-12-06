@@ -246,7 +246,7 @@ ops_run run --env-file "$E"
 check "run checks the config first, offline" called "merc check-config --offline"
 check "run is a dry run by default" not_called "docker compose"
 ops_run run --env-file "$E" --execute
-check "run --execute starts the stack" called "up -d --build"
+check "run --execute starts the stack from the GHCR images" called "up -d --pull always"
 check "run without a tunnel token file publishes the API on localhost only" called "docker-compose.local.yml"
 check "run without a tunnel token file starts no tunnel" not_called "--profile tunnel"
 printf 'TUNNEL_TOKEN=tok-secret-value\n' >"$tmp/tunnel.env"

@@ -9,7 +9,7 @@ Operator script:
 | `ops.sh deploy` | `forge script Deploy.s.sol` (libraries and implementation), then `cast send --create` (the proxy) |
 | `ops.sh configure --role guardian\|agent` | `forge script Configure.s.sol` plans the calls (`printGuardianCalls()` or `printAgentCalls()`), then `cast send` sends each one |
 | `ops.sh upgrade` | `forge script Upgrade.s.sol` as the guardian |
-| `ops.sh run [--demo]` | `merc check-config --offline`, then `docker compose up -d --build`; `--demo` runs one fake tick |
+| `ops.sh run [--demo]` | `merc check-config --offline`, then `docker compose up -d --pull always` (the GHCR images); `--demo` runs one fake tick |
 | `ops.sh status` | read-only: `merc check-config`, `docker compose ps`, agent balance and vault id from the mirror node |
 | `ops.sh testnet-setup --step stader\|liquidity\|env` | testnet stand-ins: `TestnetSetup.s.sol` (see below) |
 | `ops.sh sim-sell --amount N [--min-out N]` | testnet demo seller: `TestnetSell.s.sol` sells N whole test HBARX through the V2 router |
