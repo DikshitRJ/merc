@@ -1,7 +1,8 @@
 //! The live chain client: one value that serves every chain trait the graph needs.
 //!
 //! It joins the vault client (alloy), the mirror node client, the HCS publisher (hiero) and the
-//! local quote signer. Pool reads and guardian schedules have no live client yet, so they return
+//! local quote signer, and the `SaucerSwap` V2 pool reader (JSON-RPC for the pool state, the
+//! mirror node for swaps). Guardian schedules have no live client yet, so they return
 //! [`ChainError::Unsupported`]. The graph then fails the step instead of guessing.
 //!
 //! [`DepositSide`] is the small client of the UCP checkout: vault reads and scheduled deposits.
@@ -17,6 +18,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use merc_chain::hcs::HieroHcs;
 use merc_chain::mirror::MirrorClient;
+use merc_chain::pool::{SaucerPool, swap_from_log};
 use merc_chain::schedule::HieroSchedule;
 use merc_chain::vault::{AlloyVault, LocalQuoteSigner};
 use merc_chain::{
@@ -32,6 +34,7 @@ use crate::settings::{LiveSettings, Settings};
 #[derive(Debug)]
 pub struct LiveChain<V> {
     vault: V,
+    pool: SaucerPool<RootProvider>,
     mirror: MirrorClient,
     hcs: HieroHcs,
     signer: LocalQuoteSigner,
@@ -58,8 +61,20 @@ pub fn connect(
         .context("HEDERA_JSON_RPC_URL is not a URL")?;
     let provider = ProviderBuilder::new().wallet(key).connect_http(url);
     let vault = AlloyVault::new(&settings.graph.vault_address, provider)?;
+    let tokens: Vec<EvmAddress> = settings
+        .graph
+        .targets
+        .iter()
+        .map(|t| t.evm.clone())
+        .collect();
+    let reader = RootProvider::new_http(
+        live.rpc_url
+            .parse()
+            .context("HEDERA_JSON_RPC_URL is not a URL")?,
+    );
     Ok(LiveChain {
         vault,
+        pool: SaucerPool::new(reader, &tokens)?,
         mirror: MirrorClient::new(&live.mirror_url, Duration::from_secs(10))?,
         hcs: HieroHcs::new(&live.network, &live.operator, &live.key)?,
         signer: LocalQuoteSigner::from_hex(&live.key)?,
@@ -250,23 +265,24 @@ impl<V: Send + Sync> MirrorReader for LiveChain<V> {
 }
 
 impl<V: Send + Sync> PoolReader for LiveChain<V> {
-    fn pool_state(
-        &self,
-        _pool: &str,
-    ) -> impl Future<Output = Result<PoolState, ChainError>> + Send {
-        std::future::ready(Err(ChainError::Unsupported(
-            "pool reads need the SaucerSwap reader",
-        )))
+    fn pool_state(&self, pool: &str) -> impl Future<Output = Result<PoolState, ChainError>> + Send {
+        self.pool.state(pool)
     }
 
-    fn recent_swaps(
-        &self,
-        _pool: &str,
-        _limit: u32,
-    ) -> impl Future<Output = Result<Vec<SwapEvent>, ChainError>> + Send {
-        std::future::ready(Err(ChainError::Unsupported(
-            "swap reads need the SaucerSwap reader",
-        )))
+    /// The pool's swaps of the last day from the mirror node, newest first, at most `limit`.
+    async fn recent_swaps(&self, pool: &str, limit: u32) -> Result<Vec<SwapEvent>, ChainError> {
+        let token_is_0 = self.pool.token_is_0(pool).await?;
+        let since = Utc::now()
+            .checked_sub_signed(chrono::Duration::days(1))
+            .unwrap_or_else(Utc::now);
+        let logs = self.mirror.contract_logs(pool, since, 100).await?;
+        let mut swaps: Vec<SwapEvent> = logs
+            .iter()
+            .filter_map(|l| swap_from_log(l, token_is_0))
+            .collect();
+        swaps.reverse();
+        swaps.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+        Ok(swaps)
     }
 }
 

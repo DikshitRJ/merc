@@ -2,7 +2,7 @@
 //!
 //! The traits ([`VaultReader`], [`VaultWriter`], [`QuoteSigner`], [`HcsPublisher`],
 //! [`MirrorReader`], [`PoolReader`], [`GuardianScheduler`]) are what `merc-tools` and `merc-graph` use. The real clients are the
-//! alloy vault bindings in [`vault`], the mirror node REST client in [`mirror`] and the
+//! alloy vault bindings in [`vault`], the `SaucerSwap` V2 pool reader in [`pool`], the mirror node REST client in [`mirror`] and the
 //! hiero-sdk HCS client in [`hcs`]. `fake::FakeChain` (feature `fake`) serves fixtures and
 //! records every call in order, for tests.
 //!
@@ -26,6 +26,7 @@ pub mod hcs;
 pub mod identity;
 pub mod mirror;
 mod net;
+pub mod pool;
 pub mod schedule;
 mod traits;
 pub mod types;
