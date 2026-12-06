@@ -121,6 +121,17 @@ async fn investigate_runs_tools_and_pays() {
             .unwrap()
             .contains("\"receipt_id\":\"t1\"")
     );
+    // The echoed assistant turn is clean: Cloudflare refuses `content: null` and extra fields.
+    let msgs = bodies.last().unwrap()["messages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let echoed = &msgs[msgs.len() - 2];
+    assert_eq!(echoed["role"], "assistant");
+    assert_eq!(echoed["content"], "");
+    assert_eq!(echoed["tool_calls"][0]["id"], "c1");
+    let keys: Vec<&String> = echoed.as_object().unwrap().keys().collect();
+    assert_eq!(keys.len(), 3, "{keys:?}");
 
     // Two paid requests are booked as llm payments of the tick.
     let rows = rig.log.drain();

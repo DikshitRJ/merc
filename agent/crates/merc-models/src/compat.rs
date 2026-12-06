@@ -274,7 +274,13 @@ impl CloudflareLlm {
                 .filter(|c| !c.is_empty() && allow_tools);
             if let Some(calls) = calls {
                 tool_rounds = tool_rounds.saturating_add(1);
-                messages.push(message.clone());
+                // Only role, text and calls go back: Cloudflare refuses `content: null` and the
+                // reasoning and refusal fields it adds to its own answers.
+                let text = message
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                messages.push(json!({"role": "assistant", "content": text, "tool_calls": calls}));
                 Self::run_calls(tools, calls, &mut messages).await;
                 continue;
             }
