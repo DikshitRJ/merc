@@ -4,7 +4,7 @@
 
 Merc is an AI market maker on Hedera that tries to answer that question before it buys anything. It works out who sold and why, and it decides if the discount is a bargain or a trap. Then it proves in Lean 4 that its plan is safe, and only after that does it place a buy order from its vault. Every judgment goes on a public Hedera Consensus Service topic. If Merc is wrong, anyone can see when it was wrong and why.
 
-Dashboard: [merc.dikshitrj.in](https://merc.dikshitrj.in). For agents: [A2A agent card](https://merc-api.dikshitrj.in/.well-known/agent-card.json) and [MCP](https://merc-api.dikshitrj.in/mcp). New to DeFi? Start with [docs/IDEA.md](docs/IDEA.md).
+Dashboard: [merc.dikshitrj.in](https://merc.dikshitrj.in). ETHGlobal: [showcase](https://ethglobal.com/showcase/merc-e60a6). For agents: [A2A agent card](https://merc-api.dikshitrj.in/.well-known/agent-card.json) and [MCP](https://merc-api.dikshitrj.in/mcp). New to DeFi? Start with [docs/IDEA.md](docs/IDEA.md).
 
 ---
 
@@ -205,6 +205,10 @@ scripts/ops.sh sim-sell --amount 25 --execute --account deployer   # play the se
 ## Status
 
 Hackathon build. The contracts are not audited. The mainnet vault holds the team's own funds only; outside deposits are not open. Nothing here is financial advice.
+
+## License
+
+[MIT](LICENSE).
 
 ## Acknowledgements
 

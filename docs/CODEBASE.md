@@ -198,6 +198,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `.gitmodules`
 - `.taskflow.json`
 - `AGENTS.md`
+- `LICENSE`
 - `Merc Abstract.pdf`
 - `README.md`
 

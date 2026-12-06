@@ -1,6 +1,6 @@
 /** Merc public dashboard: explainer, figures, vault calls, HCS feeds and market. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CONFIG, REPO, TOPIC_ORDER, hashscan, type Net, type TopicKey } from './config';
+import { CONFIG, REPO, SHOWCASE, TOPIC_ORDER, hashscan, type Net, type TopicKey } from './config';
 import { balance, callValue, market, topicMessages, vaultState, vaultTrades } from './lib/mirror';
 import { usePoll } from './lib/usePoll';
 import { ago, units, NONE } from './lib/format';
@@ -120,6 +120,9 @@ export default function App() {
             <Ext href={hashscan(net, 'account', cfg.guardian)}>Guardian</Ext>
             <a className="ext" href="#api">API</a>
           </nav>
+          <a className="btn-outline" href={SHOWCASE} target="_blank" rel="noreferrer noopener">
+            <span>ETHGlobal showcase</span>
+          </a>
           <a className="btn-outline" href={REPO} target="_blank" rel="noreferrer noopener">
             <GitHubIcon />
             <span>GitHub</span>
@@ -171,6 +174,7 @@ export default function App() {
             <Ext href={hashscan(net, 'contract', cfg.pool)}>SaucerSwap pool <span className="mono">{cfg.pool}</span></Ext>
             <Ext href={hashscan(net, 'contract', cfg.stader || cfg.staderEvm)}>Stader <span className="mono">{cfg.stader || cfg.staderEvm.slice(0, 10) + '…'}</span></Ext>
             <Ext href={REPO}>GitHub</Ext>
+            <Ext href={SHOWCASE}>ETHGlobal showcase</Ext>
             <a className="ext" href="#api">API for agents</a>
           </nav>
         </div>
