@@ -1,0 +1,10 @@
+# Build context of the lean-checker image is proofs/. Keep local build output and secrets out.
+.lake
+checker/target
+checker/tests
+**/.env*
+**/keystore
+**/secrets
+*.pem
+*.key
+node_modules

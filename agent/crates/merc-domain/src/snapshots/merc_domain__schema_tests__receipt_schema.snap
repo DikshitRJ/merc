@@ -1,0 +1,75 @@
+---
+source: crates/merc-domain/src/schema_tests.rs
+expression: schema_for!(Receipt)
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Receipt",
+  "description": "A stored tool call. Guard re-runs compute and simulate receipts and compares hashes.",
+  "type": "object",
+  "properties": {
+    "at": {
+      "description": "Call time (UTC).",
+      "type": "string",
+      "format": "date-time"
+    },
+    "hash": {
+      "description": "SHA-256 of the canonical JSON of tool, input, output and snapshot.",
+      "$ref": "#/$defs/Hash32"
+    },
+    "id": {
+      "description": "Short id the model cites.",
+      "$ref": "#/$defs/ReceiptId"
+    },
+    "input": {
+      "description": "Canonical tool input."
+    },
+    "output": {
+      "description": "Tool output."
+    },
+    "receipt": {
+      "description": "Global receipt id (`UUIDv7`), the primary key in `receipts`.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "snapshot": {
+      "description": "Observation the call is bound to, if any.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "tick_id": {
+      "description": "The session (tick or RFQ) that made the call.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "tool": {
+      "description": "Tool name.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "receipt",
+    "tick_id",
+    "tool",
+    "input",
+    "output",
+    "hash",
+    "at"
+  ],
+  "$defs": {
+    "Hash32": {
+      "description": "32-byte hash as 0x + 64 lowercase hex characters",
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "ReceiptId": {
+      "type": "string",
+      "pattern": "^t[1-9][0-9]{0,8}$"
+    }
+  }
+}

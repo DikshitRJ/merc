@@ -1,0 +1,157 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id, source, action_id, quote_id, token, side, amount::text as \"amount!\",\n                      avg_price_e8::text as \"avg!\", tx_id, label, pnl::text as pnl, at, closed_at\n               from fills where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fills",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fills",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "action_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fills",
+            "name": "action_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "quote_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fills",
+            "name": "quote_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "token",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fills",
+            "name": "token"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "side",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fills",
+            "name": "side"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "amount!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "avg!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "tx_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fills",
+            "name": "tx_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fills",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "pnl",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "fills",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "closed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "fills",
+            "name": "closed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      null,
+      null,
+      false,
+      true,
+      null,
+      false,
+      true
+    ]
+  },
+  "hash": "e041e7d259f471c0428d5511fdb479a1b59f19bdda1fafbeb57fc705f5ff4a2a"
+}

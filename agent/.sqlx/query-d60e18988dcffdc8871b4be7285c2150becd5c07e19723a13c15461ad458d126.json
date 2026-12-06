@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select p_raw_ppm, held as \"held!\" from judgments\n               where resolved_at is not null and held is not null\n               order by resolved_at desc limit $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "p_raw_ppm",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "judgments",
+            "name": "p_raw_ppm"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "held!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "judgments",
+            "name": "held"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "d60e18988dcffdc8871b4be7285c2150becd5c07e19723a13c15461ad458d126"
+}

@@ -12,15 +12,25 @@ workspace = true
 
 [dependencies]
 merc-domain.workspace = true
-merc-tools.workspace = true
+merc-math.workspace = true
+# Only this crate may turn on the `locked` feature (a unit test in merc-tools checks it).
+merc-tools = { workspace = true, features = ["locked"] }
 merc-chain.workspace = true
 merc-store.workspace = true
 merc-models.workspace = true
 graph-flow.workspace = true
-rig-core.workspace = true
+async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+chrono.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+merc-chain = { workspace = true, features = ["fake"] }
+merc-models = { workspace = true, features = ["fake"] }
+axum.workspace = true
+sqlx.workspace = true

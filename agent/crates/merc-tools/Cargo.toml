@@ -10,6 +10,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The LockedTools handle. Only merc-graph (its Execute step) may enable this feature;
+# a unit test fails if any other crate does.
+locked = []
+
 [dependencies]
 merc-math.workspace = true
 merc-domain.workspace = true
@@ -25,3 +30,11 @@ tokio.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+chrono.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+merc-chain = { workspace = true, features = ["fake"] }
+axum.workspace = true
+sqlx.workspace = true
+toml.workspace = true

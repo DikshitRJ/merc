@@ -14,16 +14,37 @@ Non-goals: audited contracts, multiple guardians, a web UI, more tokens than HBA
 
 ## Milestones
 
-| # | Milestone | Done when |
+Each milestone is one OpenSpec change in `openspec/changes/` and one GitHub milestone. Each task is one PR from one domain agent into `development`.
+
+| # | Milestone | OpenSpec change | Tasks (agent) | Done when |
+|---|---|---|---|---|
+| M0 | Scaffold | none | orchestrator | workspace compiles, CI green, docs and ADRs merged |
+| M1 | Math + vault core | `m1-math-and-vault-core` | 1.1 math (rust), 1.2 vault core (contracts) | `merc-math` golden tests pass; `setBands`, `pullBuySide`, `watchdog`, `heartbeat` pass unit + fork tests |
+| M2 | Proofs | `m2-proofs-and-checker` | 2.1 theorems and checker (lean) | Theorems 1, 1s, 2 build; lean-checker serves `/check` for all template kinds |
+| M3 | Tick graph | `m3-tick-graph` | 3.1 data layer, 3.2 graph and binary (rust); 3.3 deploy scripts (contracts) | Observe → Execute runs with fake models; HCS commit before execute |
+| M4 | Models | `m4-models-and-x402` | 4.1 models and x402 (rust) | Jev triage and judge, LLM investigate and plan, x402 payments on Base |
+| M5 | RFQ + hedge | `m5-rfq-and-hedge` | 5.1 fillQuote and hedge (contracts); 5.2 RFQ desk (rust) | MCP RFQ desk, `fillQuote`, Stader redeem with scheduled completion |
+| M6 | Pooling + identity | `m6-pooling-and-identity` | 6.1 pooling (contracts); 6.2 read API, UCP, identity (rust) | mHBAR deposit and withdraw via UCP, merc.eth records, ERC-8004 registration |
+| M7 | Demo | `m7-demo` | 7.1 scripts and testnet tests (orchestrator), 7.2 testnet stand-ins (issue 69) | end-to-end testnet run recorded, release PR open |
+
+Agents:
+
+| Agent | Owns | Model |
 |---|---|---|
-| M0 | Scaffold | workspace compiles, CI green, docs and ADRs merged |
-| M1 | Math + vault core | `merc-math` golden tests pass; `setBands`, `pullBuySide`, `watchdog`, `heartbeat` pass unit + fork tests |
-| M2 | Proofs | Theorems 1, 1s, 2 build; lean-checker serves `/check` for all template kinds |
-| M3 | Tick graph | Observe → Execute runs on testnet with fake models; HCS commit before execute |
-| M4 | Models | Jev triage and judge, LLM investigate and plan, x402 payments on Base |
-| M5 | RFQ + hedge | MCP RFQ desk, `fillQuote`, Stader redeem with scheduled completion |
-| M6 | Pooling + identity | mHBAR deposit and withdraw via UCP, merc.eth records, ERC-8004 registration |
-| M7 | Demo | end-to-end testnet run recorded, release PR open |
+| orchestrator | `development`, reviews, merges, CI, docs/PLAN.md | Claude |
+| `rust` | `agent/`, `prompts/`, `deploy/.env.example` | Claude Opus (its own helpers: Sonnet or Haiku) |
+| `contracts` | `contracts/` | Claude Opus (its own helpers: Sonnet or Haiku) |
+| `lean` | `proofs/` (theorems and lean-checker) | Claude Opus (its own helpers: Sonnet or Haiku) |
+| reviewer | second review of every PR | Antigravity (Gemini) |
+
+```mermaid
+flowchart LR
+    M1R["1.1 math"] --> M3A["3.1 data layer"] --> M3B["3.2 graph"] --> M4["4.1 models"] --> M5R["5.2 RFQ desk"] --> M6R["6.2 API, identity"]
+    M1C["1.2 vault core"] --> M3C["3.3 deploy"] --> M5C["5.1 fillQuote, hedge"] --> M6C["6.1 pooling"]
+    M2["2.1 proofs, checker"] --> M3B
+    M6C --> M7["7.1 demo"]
+    M6R --> M7
+```
 
 ---
 
@@ -52,12 +73,12 @@ gantt
 
 ## Current focus
 
-M1 and M2, in parallel:
+M1 and M2, in parallel (sub-steps are in each change's `tasks.md`):
 
-- [ ] `merc-math`: `Price`, `Amount`, `Prob`, `Bps`; `avg_fill`, `fill_profit`, `ev`, `kelly`, `calibrate`, `p_star` with golden tests.
-- [ ] Contracts: `FixedPoint`, `RangeMath`, `HederaTokens`, `HederaSchedule`; `MercVault` quoting and safety; mocks; fork test for Stader `stake` from a contract.
-- [ ] Proofs: `ExitLoss.lean`, `Rfq.lean`; checker server with `buy_band` template.
-- [ ] Day-1 checks against live testnet (see open questions).
+- [ ] 1.1 `merc-math`: units, rounding and every TOOLS.md formula with golden and property tests (rust).
+- [ ] 1.2 MercVault core: libraries, storage, roles, quoting, safety, mocks, unit and fork tests (contracts).
+- [ ] 2.1 Theorem 2, RFQ theorem, templates and lean-checker (lean).
+- [ ] Day-1 questions: answered by mainnet-fork tests now; live testnet checks wait for a funded `deploy/.env`.
 
 ---
 
@@ -83,7 +104,7 @@ Never cut: the watchdog, the dead man's switch, commit-before-execute, the Lean 
 | Does Stader `stake()` and `unStake()` work when called from a contract? | fork test on day 1 | contracts |
 | Exact HIP-1215 `scheduleCall` signature and fee on testnet | read `hedera-smart-contracts`, test call | contracts |
 | Do SaucerSwap V2 position NFTs need explicit association by the vault? | fork test | contracts |
-| Cloudflare AI Gateway x402 support for Jev and Workers AI models | one paid call from `merc-models` | agent |
+| Cloudflare AI Gateway x402 support for Jev and Workers AI models | answered for Jev: an API token on the REST API, no x402 ([ADR 0042](adr/0042-jev-on-the-cloudflare-rest-api.md)). Live check: `jev_answers_on_cloudflare` | agent |
 | graph-flow 0.8 session storage with JSONB size limits | integration test with a large TickState | agent |
 | Real HBARX sell flow size and frequency | `scripts/measure_flow` over the mirror node | research |
 
@@ -97,3 +118,4 @@ Never cut: the watchdog, the dead man's switch, commit-before-execute, the Lean 
 | 2026-12-04 | `IMercVault.sol` interface with full NatSpec (compiles with solc 0.8.30) |
 | 2026-12-04 | Lean Theorems 1 and 1s proven and building on v4.36.0 |
 | 2026-12-04 | Documentation set and ADRs 0001 to 0023 |
+| 2026-12-04 | taskflow and OpenSpec set up; changes M1 to M7 planned; CI phase 1 gates fixed (cargo-deny config, forge fmt) |

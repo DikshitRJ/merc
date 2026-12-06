@@ -74,7 +74,16 @@ theorem buy_fill_profitable (q cost R rmin b m : Nat)
 end Merc
 ```
 
-- RFQ: the same theorem with `b` = the quoted price. The contract also checks `price ≤ bound` and `bound + minMargin ≤ rate`.
+- RFQ: the same theorem with `b` = the quoted price. The contract also checks `price ≤ bound` and `bound + minMargin ≤ rate`. `Merc/Rfq.lean` states it with both checks as hypotheses:
+
+```lean
+theorem rfq_fill_profitable (q cost R rmin price bound m : Nat)
+    (hcost : cost ≤ price * q)
+    (hR : rmin ≤ R)
+    (hprice : price ≤ bound)
+    (hgap : bound + m ≤ rmin) :
+    cost + m * q ≤ R * q
+```
 - Lemma names in core Lean change between versions. If a name breaks on a toolchain bump, fix the proof; never weaken the statement.
 
 ### Theorem 1s, sell side (no assumption needed)
@@ -103,6 +112,23 @@ and the instance check:
 value · s_bps + c · 10000 ≤ L_max · 10000
 ```
 
+In Lean (`Merc/ExitLoss.lean`), with `BPS = 10000`:
+
+```lean
+theorem exit_loss_bounded (value proceeds fees s c : Nat)
+    (hexit : value * (BPS - s) ≤ proceeds * BPS)
+    (hfee : fees ≤ c) :
+    (value + fees) * BPS ≤ proceeds * BPS + value * s + c * BPS
+
+theorem exit_loss_le_max (value proceeds fees s c lmax : Nat)
+    (hexit : value * (BPS - s) ≤ proceeds * BPS)
+    (hfee : fees ≤ c)
+    (hloss : value * s + c * BPS ≤ lmax * BPS) :
+    (value + fees) * BPS ≤ proceeds * BPS + lmax * BPS
+```
+
+- `exit_loss_le_max` adds the instance check `hloss`. The `exit` template proves `hloss` with `decide`.
+- `BPS - s` is truncated subtraction. For `s > BPS` the hypothesis is trivially true and the theorem still holds.
 - `value` is the position cost (Q_max in the abstract), `s` comes from `exit_loss_bound` (worst slippage within the watchdog interval), `c` is the fixed USD fee of the exit converted at a stated HBAR price.
 - "Exit fires" is a hypothesis, not proven. Hedera's native schedules make it hold in practice (see [IDEA.md §27](IDEA.md#27-why-hedera)).
 
@@ -131,9 +157,17 @@ theorem t1 : ∀ R, rmin ≤ R → cost + m * q ≤ R * q :=
   fun R hR => buy_fill_profitable q cost R rmin b m hcost hR hgap
 ```
 
-- Template kinds: `buy_band`, `sell_band`, `rfq`, `exit`.
+Template kinds. Every hole except `card_id` is a required parameter:
+
+| Kind | Parameters | Side conditions (`decide`) | Main theorem |
+|---|---|---|---|
+| `buy_band` | `q`, `cost`, `rmin`, `b`, `m` | `hcost : cost ≤ b * q`, `hgap : b + m ≤ rmin` | `t1` (Theorem 1) |
+| `sell_band` | `q`, `revenue`, `rate`, `a`, `m` | `hrev : a * q ≤ revenue`, `hgap : rate + m ≤ a` | `t1s` (Theorem 1s) |
+| `rfq` | `q`, `cost`, `rmin`, `price`, `bound`, `m` | `hcost`, `hprice : price ≤ bound`, `hgap : bound + m ≤ rmin` | `t1` (RFQ theorem) |
+| `exit` | `value`, `s` (bps), `c`, `lmax` | `hloss : value * s + c * BPS ≤ lmax * BPS` | `t2` (Theorem 2) |
+
 - Every side condition is its own named theorem. The checker maps a Lean error to the theorem name (`hgap`) and returns the values.
-- `decide` on `Nat` comparisons uses the kernel's GMP acceleration, so large numerals are fast. `native_decide` is not allowed.
+- `decide` on `Nat` comparisons uses the kernel's GMP acceleration, so large numerals are fast. `native_decide` and `decide +native` are not allowed.
 
 ---
 
@@ -150,11 +184,15 @@ theorem stmt_buy_band_v1 (q cost R rmin b m : Nat)
   {{PROOF}}
 ```
 
+Registered statements: `stmt_buy_band_v1`, `stmt_sell_band_v1`, `stmt_rfq_v1`, `stmt_exit_v1`. Each one restates the matching theorem of §3. The part after `stmt_` and before `_v<n>` names the template that also runs.
+
 Rules the checker enforces:
 - The LLM sends `{ "statement_id": "stmt_buy_band_v1", "body": "<tactics>" }`. It cannot send a statement.
-- Rejected tokens in the body: `sorry`, `admit`, `axiom`, `unsafe`, `implemented_by`, `extern`, `native_decide`, `set_option`, `macro`, `syntax`, `elab`, `import`, `open ... in` with `private`, `#eval`, `#exit`.
-- After it compiles, `#print axioms stmt_…` may list only `propext`, `Quot.sound`, `Classical.choice`.
-- Timeout `LEAN_TIMEOUT_SECS` (10 s). Memory and CPU are capped by the container.
+- Rejected tokens in the body: `sorry`, `admit`, `axiom`, `unsafe`, `implemented_by`, `extern`, `native_decide`, `native` (as in `decide +native`), `bv_decide`, `ofReduce`, `trustCompiler`, `set_option`, `macro`, `syntax`, `elab`, `import`, `open ... in` with `private`, `#eval`, `#exit`.
+- The checker also rejects: any `#` command, `run_tac` and other `run_` tactics, `IO`, attributes (`@[`), block comments (`/-`, `-/`), template holes, control characters, and command keywords that add a declaration (`theorem`, `def`, `instance`, `inductive`, `structure`, `class`, `where`, `namespace`, `end` and others). The full list is in `proofs/checker/src/guard.rs`.
+- The body is at most 8192 bytes. Each body line is indented under the statement's `{{PROOF}}` hole.
+- After it compiles, `#print axioms stmt_…` may list only `propext`, `Quot.sound`, `Classical.choice`. The checker reads only the reports that Lean prints for its own `#print axioms` lines at the end of the file. A message that the body prints (for example with `trace`) is ignored.
+- Timeout `LEAN_TIMEOUT_SECS` (10 s). The checker kills Lean itself at the timeout. Lean's heartbeat limit also gives `timeout`. Memory and CPU are capped by the container.
 - The template instance check still runs. The LLM proof adds a proof of the general statement; it never replaces the numeric side conditions.
 
 ---
@@ -185,7 +223,32 @@ Response:
 }
 ```
 
-- `GET /health` returns the Lean version and the hash of the compiled `Merc` library.
+- `params` values are natural numbers: a JSON integer up to 2^64 - 1, or a decimal string of at most 78 digits for larger values (`"128000000000000000000"`). Floats, negatives and other text give HTTP 400.
+- `kind: "proof"` takes the template from the statement id. A template kind with a `proof` must match the statement (`buy_band` with `stmt_buy_band_v1`).
+- `card_id` holds only `[A-Za-z0-9-_.:]`, at most 128 characters.
+- `theorems` lists every theorem in the checked file, in order: the side conditions, the main theorem, then the statement in proof mode.
+- `failed` is set unless the status is `pass`. For a template side condition, `detail` is the condition with its values. For other theorems it is Lean's error text. `failed.theorem` is the statement id for `rejected` bodies and for `timeout` in proof mode.
+- `proof_hash` is set only on `pass`. It is `0x` + sha256 over the bytes of the file sent to Lean (with its `#print axioms` lines), the version text (`v4.36.0`) and the 32-byte library hash.
+- A malformed request (unknown kind, field or parameter, a missing parameter, an unknown statement) gives HTTP 400 with `{"error": "..."}`. HTTP 500 means Lean could not start.
+
+`GET /health`
+
+```json
+{ "status": "ok", "lean_version": "v4.36.0", "merc_hash": "0x<sha256 of every Merc .olean file>" }
+```
+
+Settings (environment):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LEAN_TIMEOUT_SECS` | 10 | wall-clock limit of one Lean run. In `docker-compose.yml` it is set from `LEAN_RUN_TIMEOUT_SECS`; the agent's own `LEAN_TIMEOUT_SECS` is its HTTP wait and must be longer (30 in `.env.example`) |
+| `LEAN_MAX_JOBS` | 2 | Lean runs at the same time |
+| `LEAN_CHECKER_ADDR` | `0.0.0.0:8090` | listen address |
+| `MERC_PROOFS_DIR` | `.` | Lean project with the built `Merc` library |
+| `LEAN_TEMPLATES_DIR` | `<proofs>/checker/templates` | template folder |
+| `LEAN_STATEMENTS_DIR` | `<proofs>/checker/statements` | statement folder |
+
+- At start the checker asks `lean` and `lake env` for the compiler path and `LEAN_PATH`. Each check then runs `lean --stdin --json` directly, which equals `lake env lean`. No temporary files are written, so the container can run with a read-only filesystem.
 - The proof hash goes into the HCS card and into `setBands` / the quote as `proofHash`.
 
 ---
@@ -205,6 +268,7 @@ proofs/
 │   └── Rfq.lean              Theorem 1 specialised to a quoted price
 └── checker/
     ├── Cargo.toml, src/      HTTP server (Rust, axum)
+    ├── tests/                integration tests against real Lean
     ├── Dockerfile            builds Merc + server, no network at run time
     ├── templates/            buy_band, sell_band, rfq, exit (.lean.tmpl)
     └── statements/           registered statements for LLM proof bodies

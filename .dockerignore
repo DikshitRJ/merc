@@ -1,0 +1,17 @@
+# Build context of deploy/Dockerfile.agent is the repository root. Send only what it copies.
+# (proofs/checker has its own context and proofs/.dockerignore.)
+# Deny everything, allow what the Dockerfile copies. The last matching rule wins, so the excludes
+# below the allow list also protect files inside the allowed folders.
+*
+!agent
+!contracts/src/interfaces/IMercVault.sol
+.git
+**/target
+**/.env*
+**/keystore
+**/secrets
+*.pem
+*.key
+contracts/out
+proofs/.lake
+node_modules

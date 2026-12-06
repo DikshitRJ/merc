@@ -1,0 +1,17 @@
+import Merc.BuyFill
+open Merc
+
+-- rendered by lean-checker; card = {{card_id}}
+-- Theorem 1 (buy side) for one buy band. Prices 1e8, amounts in base units.
+def q : Nat := {{q}}
+def cost : Nat := {{cost}}
+def rmin : Nat := {{rmin}}
+def b : Nat := {{b}}
+def m : Nat := {{m}}
+
+theorem hcost : cost ≤ b * q := by decide
+theorem hgap : b + m ≤ rmin := by decide
+
+/-- For every future rate R that satisfies the card's assumption, the band profits. -/
+theorem t1 : ∀ R, rmin ≤ R → cost + m * q ≤ R * q :=
+  fun R hR => buy_fill_profitable q cost R rmin b m hcost hR hgap

@@ -48,8 +48,8 @@ Every tool call returns a receipt and stores it in `receipts`.
   "id": "t7",
   "receipt": "0192f3c4-...-uuidv7",
   "tool": "fill_profit",
-  "input": { "side": "buy", "a": 127000000, "b": 128500000, "value": 130000000, "q": 1000000000000 },
-  "output": { "avg": 127747799, "profit": 22522010000, "pct_bps": 176 },
+  "input": { "side": "buy", "lower": 127000000, "upper": 128500000, "value": 130000000, "filled": 1000000000000 },
+  "output": { "avg": "127747799", "profit": "22522010000", "pct_bps": 176 },
   "snapshot": "obs-0192f3...",
   "hash": "sha256(canonical_json(tool, input, output, snapshot))",
   "at": "2026-12-08T14:02:11Z"
@@ -57,8 +57,11 @@ Every tool call returns a receipt and stores it in `receipts`.
 ```
 
 - `id` is short (`t1`, `t2`, ...) and unique in the session. Models cite it.
+- Canonical JSON sorts object keys by byte order and has no whitespace. `snapshot` is a UUID string or `null`.
+- Money values (`u128` prices and amounts, `i128` P&L) are decimal strings in inputs and outputs (ADR 0025). Inputs also accept JSON integers up to 18446744073709551615. This holds for plan citations and `query_history` amount filters too (ADR 0034). Ppm, bps and counts stay JSON integers.
 - Read and simulate tools bind to the Observe `snapshot` id, so a re-run uses the same data.
-- Guard re-runs every compute and simulate receipt and compares hashes. Read receipts are checked against the stored snapshot.
+- The tool fills snapshot and history inputs into `input` before it runs: pool reserves and fee (`simulate_swap`), position value and slippage (`exit_loss_bound`), κ (`calibrate`). A model that sends these fields gets an error.
+- Guard re-runs every compute and simulate receipt and compares hashes. Read receipts are checked against the stored snapshot: `get_rates`, `get_pool` and `recent_swaps` are re-run on it, simulate inputs are filled from it again, and every other read must name one of its observation ids.
 - A plan number without a matching receipt rejects the whole plan.
 
 ---
@@ -77,7 +80,7 @@ Every tool call returns a receipt and stores it in `receipts`.
 | `read_feed_item` | `id`, `page` | full text, paged at 2,000 tokens | `feed_items` |
 | `playbook_search` | `query`, `k` (≤ 10) | lessons with similarity and evidence fills | pgvector on `lessons` |
 | `query_history` | typed filters (below) | rows, paged | fixed prepared statements |
-| `ratio_forecast_inputs` | none | today's SaucerSwap revenue so far, current σ from the last governance read, P̄_SAUCE, X | DefiLlama, mirror, feeds |
+| `ratio_forecast_inputs` | none | today's SaucerSwap revenue so far, current σ from the last governance read, P̄_SAUCE, X | DefiLlama, mirror, feeds. Returns "not available" until M4 |
 
 Feeds return headlines first. The LLM calls `read_feed_item` to read more. This keeps prompts small.
 
@@ -111,12 +114,13 @@ Feeds return headlines first. The LLM calls `read_feed_item` to read more. This 
 |---|---|---|
 | `avg_fill(a, b)` | p̄ = √(a·b) | up for buy, down for sell |
 | `range_amounts(L, a, b)` | Δx = L(1/√a − 1/√b), Δy = L(√b − √a) | Δx down, Δy up |
-| `fill_profit(side, a, b, value, q)` | buy: q·(V − p̄); sell: q·(p̄ − V); minus fees c | down |
+| `fill_profit(side, a, b, value, q)` | buy: q·(V − p̄); sell: q·(p̄ − V); minus fees c; `pct_bps` = profit / (q·p̄) | down |
+| `cap_band(side, a, b, pool_price)` | buy: b' = min(b, P); sell: a' = max(a, P + 1); empty if a' ≥ b'. A band must lie on one side of the pool price P (issue 75). Plan runs it in code for every band. It is not in a model scope | exact |
 | `expected_value(p, Π, L, C)` | EV = p·Π − (1 − p)·L − C | down |
-| `min_confidence(Π, L)` | p* = L / (Π + L) | up |
+| `min_confidence(Π, L)` | p* = L / (Π + L) | up, to a step of 0.0001 |
 | `kelly_size(p, Π, L, f_max, nav)` | f = min(½(p/L − (1−p)/Π), f_max); size = f·nav | down |
 | `calibrate(p)` | κ from Brier history; p_used = ½ + κ(p − ½) | down |
-| `ratio_forecast(rev, σ, P, X)` | rho_next = rho + σ·Rev / (P·X); returns low/mid/high | low rounds down |
+| `ratio_forecast(rev, σ, P, X, u)` | rho_next = rho + σ·Rev / (P·X); low and high scale the step by (1 − u) and (1 + u) | low and mid down, high up |
 | `rfq_bound(r_min, m)` | bound = r_min − m | down |
 
 ### `calibrate` details
@@ -128,26 +132,29 @@ Feeds return headlines first. The LLM calls `read_feed_item` to read more. This 
 
 ### Golden values (unit tests must assert these)
 
-10,000 tokens, fees c = 0, prices at 1e8.
+10,000 tokens, fees c = 0, prices at 1e8. Profits are exact in base units (225.2201 HBAR is `22_522_010_000`). `pct_bps` rounds down: 176, 95, 135, 88, 136.
 
 | Case | a | b | V | avg (1e8) | Profit |
 |---|---|---|---|---|---|
 | HBARX buy | 127_000_000 | 128_500_000 | 130_000_000 | 127_747_799 (up) | 225.22 HBAR (1.76%) |
 | HBARX sell | 130_500_000 | 132_000_000 | 130_000_000 | 131_247_857 (down) | 124.78 HBAR (0.95%) |
-| xSAUCE buy | 110_000_000 | 111_000_000 | 112_000_000 | 110_498_869 (up) | 150.11 SAUCE (1.36%) |
+| xSAUCE buy | 110_000_000 | 111_000_000 | 112_000_000 | 110_498_869 (up) | 150.11 SAUCE (1.35%) |
 | xSAUCE sell | 112_500_000 | 113_500_000 | 112_000_000 | 112_998_893 (down) | 99.88 SAUCE (0.88%) |
-| HBARX buy, band too high | 127_000_000 | 129_500_000 | 130_000_000 | 128_243_909 (up) | 175.60 HBAR (1.37%) |
+| HBARX buy, band too high | 127_000_000 | 129_500_000 | 130_000_000 | 128_243_909 (up) | 175.60 HBAR (1.36%) |
 
 | Tool | Inputs | Expected |
 |---|---|---|
+| `cap_band` | HBARX buy 127_000_000 to 128_500_000, pool 128_100_000 | 127_000_000 to 128_100_000 |
+| `cap_band` | the same band as a sell band | 128_100_001 to 128_500_000 |
+| `cap_band` | HBARX buy 129_000_000 to 130_000_000, pool 128_100_000 | empty |
 | `min_confidence` | Π = 1.76%, L = 5% | p* = 0.7397 (up from 0.739645) |
-| `expected_value` | p = 0.956, Π = 1.76%, L = 5%, C = 0, size 10,000 HBAR | 146.25 HBAR |
+| `expected_value` | p = 0.956, Π = 1.76%, L = 5%, C = 0, size 10,000 HBAR | 146.256 HBAR (14_625_600_000 tinybars) |
 | `kelly_size` | p = 0.956, Π = 1.76%, L = 5%, f_max = 30%, NAV = 121,200 | raw f = 8.31, cap binds: 36,360 HBAR |
 | `calibrate` | p = 0.97, κ = 0.97 | p_used = 0.9559 |
 | `ratio_forecast` | rho = 1.1200, Rev = $3,000, σ = 50%, P = $0.016, X = 60M | +93,750 SAUCE, rho_next = 1.1215625 |
 | `rfq_bound` | r_min = 1.300, m = 0.010 | 1.290 |
-| `simulate_swap` (constant product) | 1.00M HBARX / 1.30M HBAR, sell 50,000 HBARX, no fee | price after 1.1791 (9.3% below 1.30) |
-| `exit_loss_bound` | 12,775 HBAR position, L = 5% | 638.75 → 639 HBAR (up) |
+| `simulate_swap` (constant product) | 1.00M HBARX / 1.30M HBAR, sell 50,000 HBARX, no fee | price after 117_913_832 (1.1791, 930 bps below 1.30) |
+| `exit_loss_bound` | 12,775 HBAR position, s = 5%, c = 0 | 63_875_000_000 tinybars (638.75 HBAR, exact; inexact results round up) |
 
 ---
 
@@ -156,15 +163,15 @@ Feeds return headlines first. The LLM calls `read_feed_item` to read more. This 
 | Tool | Input | Output |
 |---|---|---|
 | `simulate_swap(pool, side, q)` | pool snapshot, trade size | average price, price after, ticks crossed. V2 math walks liquidity tick by tick; V1 uses x·y = k |
-| `exit_loss_bound(q, pool, dt)` | position, pool snapshot, watchdog interval | worst-case loss L and its parts: slippage s(D) at depth D, fees c. Input to Theorem 2 |
-| `backtest(plan, days)` | plan, mirror-node swap history | fills, P&L, idle time |
-| `markout(fill, h)` | fill id, horizon (5 min, 1 h, 24 h) | (m_{t+h} − p_fill) / p_fill in bps |
+| `exit_loss_bound(q, pool, dt)` | position, pool snapshot, watchdog interval | worst-case loss L = value·s + c (up) and its parts: slippage s(D) at depth D, fees c. Input to Theorem 2 |
+| `backtest(plan, days)` | plan, mirror-node swap history | fills, P&L, idle time. Returns "not available" until M4 |
+| `markout(fill, h)` | fill id, horizon (5 min, 1 h, 24 h) | (m_{t+h} − p_fill) / p_fill in bps. m is the first observation at or after t+h, at most 15 minutes late. A later one gives an error, so a stale price never fills a horizon |
 
 ---
 
 ## 6. Prove
 
-`lean_check(card, plan, proof?)` sends the instance to lean-checker and returns:
+`lean_check(card, plan, proof?)` sends the instance to lean-checker and returns the result below. The client sends every `params` value as a decimal string, so values above 2^64 - 1 arrive intact (PROOFS.md §6).
 
 ```json
 { "status": "pass", "theorems": ["T1", "T2"], "proof_hash": "0x..." }
@@ -187,13 +194,17 @@ Specification: [PROOFS.md](PROOFS.md).
 |---|---|
 | `pnl(filter)` | realised and open P&L by token, label, side, day |
 | `brier(window)` | Brier score and κ over resolved Judge calls |
-| `propose_lesson(text, evidence_fills)` | stores a lesson only if every cited fill exists and is closed; embeds it; posts it to HCS playbook topic |
+| `propose_lesson(text, evidence_fills)` | stores a lesson only if every cited fill exists and is closed, and embeds it. Execute posts it to the HCS playbook topic later, because `post_hcs` is locked |
 
 ---
 
 ## 8. Locked tools (Execute only)
 
 Never registered with any model. Called by plain code in Execute after Guard.
+
+- Only `merc-graph` builds `LockedTools` (cargo feature `locked` of `merc-tools`). A unit test fails when another crate turns the feature on.
+- Commit before execute is a type rule. `post_hcs` returns a `Commitment`. `set_bands`, `sign_quote`, `redeem` and `mint_at_value` take one. `set_bands` and `sign_quote` use the proof hash the commitment carries.
+- `pull_buy_side` and `heartbeat` are safety calls. They never wait for HCS.
 
 | Tool | Chain call |
 |---|---|

@@ -1,0 +1,16 @@
+schema: spec-driven
+
+context: |
+  Merc is a Hedera hackathon monorepo: Rust agent (agent/), Solidity MercVault (contracts/),
+  Lean 4 proofs and lean-checker (proofs/). docs/ is the source of truth for behaviour:
+  TOOLS.md (units, rounding, golden values), ARCHITECTURE.md, PROOFS.md, contracts/MercVault.md, ABI.md.
+  One OpenSpec change per milestone (M1 to M7 in docs/PLAN.md). Each task is one PR from one
+  domain agent (contracts, rust, lean) into development.
+  Money is scaled integers only. Rounding always goes against Merc. No sorry in Lean.
+
+rules:
+  proposal:
+    - Write in Simplified Technical English. No em or en dashes.
+    - Link the docs/ sections that define the behaviour instead of copying them.
+  tasks:
+    - One task per domain per milestone. Sub-steps are plain bullets under the task.

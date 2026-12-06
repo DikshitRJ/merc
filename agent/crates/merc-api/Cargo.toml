@@ -14,12 +14,26 @@ workspace = true
 merc-domain.workspace = true
 merc-store.workspace = true
 merc-graph.workspace = true
+merc-chain.workspace = true
+merc-math.workspace = true
+merc-models.workspace = true
+x402-chain-eip155 = { workspace = true, features = ["server"] }
+x402-types.workspace = true
 axum.workspace = true
+chrono.workspace = true
+url = "2"
 rmcp.workspace = true
 x402-axum.workspace = true
 utoipa.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+merc-chain = { workspace = true, features = ["fake"] }
+reqwest.workspace = true
+tokio.workspace = true

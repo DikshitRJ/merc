@@ -247,6 +247,15 @@ interface IMercVault {
     /// @param reason 1 = guardian, 2 = NAV below floor.
     event WindDownStarted(uint8 reason);
 
+    /// @notice The guardian created the mHBAR share token.
+    /// @param token The HTS token.
+    event ShareTokenCreated(address indexed token);
+
+    /// @notice The guardian set the SAUCE price oracle for NAV.
+    /// @param sauce The SAUCE token.
+    /// @param pool The SaucerSwap V2 pool whose tick oracle gives the SAUCE price in WHBAR.
+    event SauceOracleSet(address indexed sauce, address indexed pool);
+
     /// @notice A Hedera system contract call returned an error code.
     /// @param target 0x167 (HTS) or 0x16b (schedule service).
     /// @param responseCode The Hedera response code.
@@ -311,11 +320,37 @@ interface IMercVault {
     /// @param depositor The depositor.
     error DepositNotAllowed(address depositor);
 
+    /// @notice The first deposit is below the minimum.
+    /// @param minimum The smallest first deposit, tinybars.
+    error DepositTooSmall(uint256 minimum);
+
     /// @notice The vault is stopped or winding down.
     error VaultStopped();
 
+    /// @notice The mHBAR share token does not exist yet (the guardian calls `createShareToken`).
+    error ShareTokenNotCreated();
+
+    /// @notice The mHBAR share token exists already.
+    /// @param token The existing token.
+    error ShareTokenExists(address token);
+
+    /// @notice NAV cannot be computed: a rate, a position or the SAUCE price is unreadable.
+    error NavUnavailable();
+
     /// @notice An amount argument is zero.
     error ZeroAmount();
+
+    /// @notice A watchdog invariant fails, so buying cannot resume.
+    /// @param reasons Bitmask of `REASON_*` values that failed.
+    error InvariantsBroken(uint256 reasons);
+
+    /// @notice The agent called `settle` before the scheduled run is due. Only the guardian and
+    /// the vault itself may settle early, because a settle resets the daily loss basis.
+    /// @param dueAt Second from which the agent may settle.
+    error SettleNotDue(uint64 dueAt);
+
+    /// @notice A bps limit is above 10,000 (100%).
+    error LimitOutOfRange();
 
     /// @notice A Hedera system contract call failed and the action cannot continue.
     /// @param target 0x167 or 0x16b.
@@ -335,19 +370,27 @@ interface IMercVault {
     /// @param buy The buy band.
     /// @param sell The sell band.
     /// @param proofHash Hash of the card, plan and Lean result already posted to HCS.
-    function setBands(address token, Band calldata buy, Band calldata sell, bytes32 proofHash)
-        external;
+    function setBands(
+        address token,
+        Band calldata buy,
+        Band calldata sell,
+        bytes32 proofHash
+    ) external;
 
     /// @notice Removes the buy band for `token` and pauses buying until `resume`.
     /// @dev Callable by the agent, the guardian, or the vault itself (watchdog, dead man's switch).
     /// Never reverts on an already empty band.
     /// @param token The quoted token, or `address(0)` for every token.
-    function pullBuySide(address token) external;
+    function pullBuySide(
+        address token
+    ) external;
 
     /// @notice Moves both bands so their distance to the redemption value stays the same.
     /// @dev Agent or the vault itself (scheduled daily after the xSAUCE ratio update).
     /// @param token The quoted token.
-    function recenter(address token) external;
+    function recenter(
+        address token
+    ) external;
 
     /*//////////////////////////////////////////////////////////////
                                   RFQ
@@ -361,19 +404,24 @@ interface IMercVault {
     /// @param quote The signed quote.
     /// @param signature 65-byte ECDSA signature of `quoteDigest(quote)` by an `AGENT_ROLE` key.
     /// @return paid Underlying paid to the seller.
-    function fillQuote(Quote calldata quote, bytes calldata signature)
-        external
-        returns (uint256 paid);
+    function fillQuote(
+        Quote calldata quote,
+        bytes calldata signature
+    ) external returns (uint256 paid);
 
     /// @notice EIP-712 digest the agent signs for `quote`.
     /// @param quote The quote.
     /// @return digest The typed-data hash.
-    function quoteDigest(Quote calldata quote) external view returns (bytes32 digest);
+    function quoteDigest(
+        Quote calldata quote
+    ) external view returns (bytes32 digest);
 
     /// @notice Whether a quote nonce was used.
     /// @param nonce The nonce.
     /// @return used True if used.
-    function nonceUsed(uint64 nonce) external view returns (bool used);
+    function nonceUsed(
+        uint64 nonce
+    ) external view returns (bool used);
 
     /*//////////////////////////////////////////////////////////////
                                 HEDGING
@@ -384,9 +432,10 @@ interface IMercVault {
     /// @param token The token to mint.
     /// @param underlyingAmount Underlying to spend.
     /// @return tokensOut Tokens received.
-    function mintAtValue(address token, uint256 underlyingAmount)
-        external
-        returns (uint256 tokensOut);
+    function mintAtValue(
+        address token,
+        uint256 underlyingAmount
+    ) external returns (uint256 tokensOut);
 
     /// @notice Redeems tokens at the issuer.
     /// @dev Agent only. xSAUCE: leave the Infinity Pool, paid at once. HBARX: unstake at Stader
@@ -394,12 +443,17 @@ interface IMercVault {
     /// @param token The token to redeem.
     /// @param amount Token amount.
     /// @return withdrawalId Pending withdrawal id, 0 if paid at once.
-    function redeem(address token, uint256 amount) external returns (uint256 withdrawalId);
+    function redeem(
+        address token,
+        uint256 amount
+    ) external returns (uint256 withdrawalId);
 
     /// @notice Collects a finished HBARX unstake.
     /// @dev Anyone can call after `readyAt`; normally the scheduled call does it.
     /// @param withdrawalId The id returned by `redeem`.
-    function completeWithdrawal(uint256 withdrawalId) external;
+    function completeWithdrawal(
+        uint256 withdrawalId
+    ) external;
 
     /*//////////////////////////////////////////////////////////////
                                  SAFETY
@@ -419,10 +473,14 @@ interface IMercVault {
 
     /// @notice Turns buying back on for `token` after a pull or a watchdog trip.
     /// @dev Agent if the token's buy size is at or below `guardianAbove`, otherwise guardian.
-    /// The watchdog must pass at the time of the call.
+    /// The watchdog must pass at the time of the call; otherwise it reverts with
+    /// `InvariantsBroken`.
     /// @param token The token.
     /// @param proofHash Hash of the fresh proof on HCS.
-    function resume(address token, bytes32 proofHash) external;
+    function resume(
+        address token,
+        bytes32 proofHash
+    ) external;
 
     /// @notice Stops all trading at once. Guardian only.
     function emergencyStop() external;
@@ -431,19 +489,44 @@ interface IMercVault {
     /// next settle. Guardian, or the vault itself when NAV falls below `windDownFloor`.
     function windDown() external;
 
-    /// @notice Sets the risk limits. Guardian only.
+    /// @notice Sets the risk limits. Guardian only. Reverts with `LimitOutOfRange` when a bps
+    /// limit is above 10,000.
     /// @param limits The new limits.
-    function setLimits(Limits calldata limits) external;
+    function setLimits(
+        Limits calldata limits
+    ) external;
 
     /// @notice Adds or changes a quoted token. Guardian only. Associates the token with the
     /// vault through HTS on first use.
     /// @param token The token.
     /// @param config Its configuration.
-    function setTokenConfig(address token, TokenConfig calldata config) external;
+    function setTokenConfig(
+        address token,
+        TokenConfig calldata config
+    ) external;
 
     /*//////////////////////////////////////////////////////////////
                                 POOLING
     //////////////////////////////////////////////////////////////*/
+
+    /// @notice Creates the mHBAR HTS share token. Guardian only, once.
+    /// @dev The vault is treasury and supply key. The guardian's key is the KYC key, so only the
+    /// guardian can allow depositors. Send HBAR for the creation fee; HTS keeps what it needs.
+    /// After the call, the guardian grants KYC to the vault natively if HTS reports it missing.
+    /// @param kycKey Compressed ECDSA secp256k1 public key (33 bytes) of the guardian.
+    /// @return token The new share token.
+    function createShareToken(
+        bytes calldata kycKey
+    ) external payable returns (address token);
+
+    /// @notice Sets the pool whose tick oracle prices SAUCE for NAV. Guardian only.
+    /// @dev The pool must pair `sauce` with WHBAR. The 30 minute average must be readable now.
+    /// @param sauce The SAUCE token (the underlying of xSAUCE).
+    /// @param pool The SaucerSwap V2 SAUCE/WHBAR pool.
+    function setSauceOracle(
+        address sauce,
+        address pool
+    ) external;
 
     /// @notice Deposits HBAR and mints mHBAR shares at the current share price.
     /// @dev The depositor needs KYC on mHBAR (testnet allowlist) and the deposit cap must allow
@@ -454,7 +537,9 @@ interface IMercVault {
     /// @notice Locks `shares` for payout at the next settle.
     /// @param shares mHBAR to redeem.
     /// @return requestId Queue id.
-    function requestWithdraw(uint256 shares) external returns (uint256 requestId);
+    function requestWithdraw(
+        uint256 shares
+    ) external returns (uint256 requestId);
 
     /// @notice Vault value in HBAR (8 decimals): HBAR + HBARX*R + pending + (SAUCE + xSAUCE*rho)
     /// * SAUCE TWAP + positions. Never uses spot pool prices for HBARX or xSAUCE.
@@ -474,7 +559,9 @@ interface IMercVault {
     //////////////////////////////////////////////////////////////*/
 
     /// @notice Collects fills and pool fees into the vault, pays queued withdrawals and charges
-    /// performance fees. Scheduled daily by the vault; the agent may also call it.
+    /// performance fees. Scheduled daily by the vault. The guardian may call it at any time; the
+    /// agent only when the scheduled run is due (`SettleNotDue`), because a settle resets the
+    /// daily loss basis.
     function settle() external;
 
     /// @notice Emits `Snapshot` with all balances for the HCS ledger. Agent or the vault itself.
@@ -487,18 +574,32 @@ interface IMercVault {
     /// @notice Redemption value of `token` read from the issuer, 1e8, rounded down.
     /// @param token HBARX or xSAUCE.
     /// @return rate R for HBARX, rho for xSAUCE.
-    function rateOf(address token) external view returns (uint256 rate);
+    function rateOf(
+        address token
+    ) external view returns (uint256 rate);
 
     /// @notice Current bands of `token`.
     /// @param token The token.
     /// @return buy The buy band.
     /// @return sell The sell band.
-    function bandsOf(address token) external view returns (Band memory buy, Band memory sell);
+    function bandsOf(
+        address token
+    ) external view returns (Band memory buy, Band memory sell);
+
+    /// @notice SaucerSwap V2 position NFT serials (SSV2-LP) that hold the bands of `token`.
+    /// @param token The token.
+    /// @return buyPosition Serial of the buy band position, 0 if none.
+    /// @return sellPosition Serial of the sell band position, 0 if none.
+    function positionsOf(
+        address token
+    ) external view returns (uint256 buyPosition, uint256 sellPosition);
 
     /// @notice Whether buying is paused for `token`.
     /// @param token The token.
     /// @return paused True if paused.
-    function buyPaused(address token) external view returns (bool paused);
+    function buyPaused(
+        address token
+    ) external view returns (bool paused);
 
     /// @notice The current limits.
     /// @return current The limits.
@@ -507,10 +608,9 @@ interface IMercVault {
     /// @notice A pending or finished withdrawal.
     /// @param withdrawalId The id.
     /// @return withdrawal Its data.
-    function withdrawalOf(uint256 withdrawalId)
-        external
-        view
-        returns (Withdrawal memory withdrawal);
+    function withdrawalOf(
+        uint256 withdrawalId
+    ) external view returns (Withdrawal memory withdrawal);
 
     /// @notice Time of the last heartbeat and of the pending dead man's switch.
     /// @return last Last heartbeat time.

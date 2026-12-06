@@ -77,16 +77,22 @@ flowchart TB
         PR["/app/prompts (read-only mount)"]
         CFG["/app/config (read-only mount)"]
       end
-      PG[("postgres<br/>pgvector/pgvector:0.8.7-pg18")]
-      LC["lean-checker<br/>read-only FS, no network,<br/>2 CPU, 1 GB"]
+      PG[("postgres<br/>internal network 'db', no port")]
+      LC["lean-checker<br/>internal network 'lean', no port,<br/>read-only FS, 2 CPU, 1 GB"]
     end
-    BIN -- "sqlx" --> PG
+    BIN -- "sqlx, scram-sha-256<br/>(internal network 'db')" --> PG
     BIN -- "HTTP POST /check<br/>(internal network 'lean')" --> LC
-    BIN -- ":8080 MCP, A2A, read API" --> OUT["host port 8080"]
+      CF["tunnel<br/>cloudflared, no port"]
+    CF -- "http://agent:8080<br/>(network 'edge')" --> BIN
+    NETC["Cloudflare edge<br/>TLS on your hostname"] -- "outbound tunnel" --- CF
+    BIN -- "network 'egress'" --> NET["Hedera, models, Base, Sepolia"]
 ```
 
 - `agent` reads prompts, skills and feeds from mounted folders. Editing a file on the host and sending `SIGHUP` reloads them.
-- `lean-checker` sits on an internal network. It can answer the agent and nothing else.
+- `lean-checker` sits on the internal `lean` network. It can answer the agent and nothing else.
+- `postgres` sits on the internal `db` network. Only the agent reaches it, with a password (scram-sha-256). It has no host port and no internet.
+- No container publishes a host port. Clients reach the agent through the Cloudflare Tunnel, which ends TLS at Cloudflare. For local use without the tunnel, `deploy/docker-compose.local.yml` publishes the agent on `API_PUBLISH` (`127.0.0.1:8080`).
+- The agent alone joins `egress` for outbound calls. Only the tunnel shares `edge` with it.
 - Models are the only service outside the machine (Cloudflare).
 
 ---
@@ -168,6 +174,8 @@ flowchart TD
 
 ### 4.2 RFQ graph
 
+Implemented in `merc-graph` (`rfq*.rs`). Negotiate is code: it offers at or below the bound and waits for the seller. A failed Prove declines. An RFQ above the guardian threshold is declined, because a quote cannot wait for a guardian. Guard and Execute of ticks and RFQs share one Postgres advisory lock. LLM-written reply text arrives with the model wiring (#10).
+
 ```mermaid
 flowchart TD
     IN(["RFQ arrives<br/>MCP or A2A"]) --> INT["Intake<br/>validate, rate-limit,<br/>store transcript"]
@@ -201,11 +209,11 @@ flowchart TD
 | 3 | Investigate | strong LLM ⟲ read tools | evidence summary, plain text, ≤ 250 words, facts with receipt ids | Judge |
 | 4 | Judge | Jev (`prompts/decisions/judge.json`) | `seller_label` (6 options) and `rate_holds` p; then `calibrate(p)` → p_used. Near 50/50 (`SECOND_LOOK_BAND`) triggers one second look | Gate, Second look, or Pull |
 | 4b | Gate | tool | `min_confidence(Π, L)` → p*. p_used < p*: pull the buy side, keep the sell side | Plan or Pull |
-| 5 | Plan | strong LLM ⟲ compute + simulate tools | plan JSON (bands, size, pool, exit route), every number with a receipt | Prove |
+| 5 | Plan | strong LLM ⟲ compute + simulate tools | plan JSON (bands, size, pool, exit route), every number with a receipt. Plan then cuts each band to its side of the pool price with `cap_band`, and drops a band with no room | Prove |
 | 5b | Negotiate | strong LLM ⟲ tools | counter-offers inside the bound (RFQ graph only) | Prove |
 | 6 | Prove | `lean_check` | template check of Theorems 1 and 2, or the LLM's proof body. Fails go back to Plan, at most `PROVE_MAX_ATTEMPTS` (3) | Guard, Plan, or Learn |
 | 7 | Guard | plain code | re-runs every receipt and compares hashes; checks limits (30% NAV, daily loss) and AI budget. Big moves (`LIMIT_GUARDIAN_ABOVE_HBAR`) create a native scheduled transaction for the guardian and pause the session | Commit, Approval, or Learn |
-| 8 | Commit + Execute | plain code | posts card, plan and proof hash to HCS first (waits for consensus). Then `setBands` / `pullBuySide` / `redeem` / `mintAtValue`, or signs the RFQ quote | Learn |
+| 8 | Commit + Execute | plain code | reads the pool price again and stops if it moved onto a band. Then posts card, plan and proof hash to HCS first (waits for consensus). Then `setBands` / `pullBuySide` / `redeem` / `mintAtValue`, or signs the RFQ quote | Learn |
 | 9 | Learn | tools + cheap LLM | markout, P&L, Brier. Post-mortem and playbook entry only when a fill happened, and only with cited evidence | end |
 
 Running alongside the graph, scheduled on Hedera (not part of graph-flow):
@@ -251,6 +259,22 @@ Set in `prompts/tools/scopes.json`. Locked tools are compiled only into the Exec
 | Execute only (locked) | `set_bands`, `pull_buy_side`, `sign_quote`, `redeem`, `mint_at_value`, `post_hcs`, `heartbeat` |
 
 Full tool specifications: [TOOLS.md](TOOLS.md).
+
+---
+
+### 4.6 What M3 implements
+
+The tick graph runs end to end with fake models ([ADR 0028](adr/0028-tick-graph-step-contract-and-fake-models.md)).
+
+- Observe skips Triage when the gap is below `TRIAGE_GAP_BPS` and no key or code hash changed. The tick ends as `quiet` and no model runs.
+- Gate: profit Π is the gap less the pool fee and the margin, in bps. Loss L is `GATE_LOSS_BPS` (500). `min_confidence(Π, L)` gives `p*`.
+- Prove sends one `lean_check` per band and one for the exit loss. The card's proof hash is the single hash, or SHA-256 over the hashes in check order.
+- Guard uses the stricter of the `LIMIT_*` settings and the vault limits. It reads NAV from the vault. A buy band above the inventory limit, or a loss bound above the daily loss limit, ends the tick as `rejected`.
+- Gate ends in Pull when the gap leaves no edge after the pool fee and the margin (the margin rounds up).
+- Prove also checks that the plan token and pool match the card, and that the `exit_loss_bound` receipt is for the plan pool and covers the whole bought position.
+- A plan whose size is above `guardianAbove` is committed to HCS and then scheduled for the guardian. Size is the buy amount plus the sell amount at the rate, rounded up, as in `MercVault.setBands`. The tick ends as `awaiting_guardian`.
+- M4 adds the AI budget check. Triage reads the budget mode. In Survival or Wind-down no model runs and the tick ends as `no_trade`. Learn stores the tick's x402 payments and posts them to the ledger topic.
+- Not yet: the Postgres advisory lock for RFQ sessions (M5), post-mortems and Brier in Learn (M5).
 
 ---
 
@@ -437,6 +461,8 @@ erDiagram
         int p_raw_ppm
         int p_used_ppm
         bool second_look
+        bool held
+        timestamptz resolved_at
     }
     cards {
         uuid id PK
@@ -510,7 +536,7 @@ erDiagram
         uuid id PK
         text kind
         text model
-        numeric usd
+        bigint usd_micros
         text base_tx
     }
     feeds {
@@ -534,7 +560,12 @@ erDiagram
     }
 ```
 
-- Money columns are `numeric` holding the exact integer (1e8 prices, base-unit amounts). Never `float`.
+- Money columns are `numeric(39, 0)` holding the exact integer (1e8 prices, base-unit amounts). Never `float`. `merc-store` reads them as text and parses `u128` or `i128`.
+- USD costs are integer micro-USD (`usd_micros`).
+- `actions` has the idempotency key (`tick_id`, `step`, `call`). A resumed session finds the row and does not send again.
+- `post_mortem_fills` joins post-mortems and the fills they cite. A lesson needs at least one cited fill, and every cited fill must be closed.
+- `judgments.held` fills in when the horizon ends. Brier and κ read the last 50 resolved rows.
+- Vector columns are `vector(1024)` (`EMBEDDING_DIM`) with HNSW cosine indexes.
 - Probabilities are stored as parts per million (`*_ppm`).
 - The `query_history` tool maps typed filters onto fixed prepared statements over these tables. The LLM never writes SQL.
 
@@ -611,6 +642,48 @@ stateDiagram-v2
 - ENS lives on Sepolia in every environment.
 - x402 payments use Base mainnet USDC for production and Base Sepolia for staging.
 - Each environment has its own agent key, guardian key, HCS topics and Base wallet.
+
+### 10.1 Images
+
+`.github/workflows/images.yml` builds, scans, publishes and signs the two images on a push to `main` only. See ADRs [0035](adr/0035-hardened-images-on-ghcr.md) and [0043](adr/0043-images-build-on-main-only.md).
+
+```mermaid
+flowchart LR
+    E["push to main"] --> B["build both images"]
+    B --> T["Trivy: fixable HIGH and CRITICAL,&lt;br/&gt;any secret"]
+    T --> P["push to GHCR&lt;br/&gt;SBOM + provenance"]
+    P --> C["cosign sign the digest"]
+```
+
+| Image | Dockerfile | Context | Runs |
+|---|---|---|---|
+| `ghcr.io/<owner>/merc-agent` | `deploy/Dockerfile.agent` | repository root | `merc run` as uid 10001 |
+| `ghcr.io/<owner>/merc-lean-checker` | `proofs/checker/Dockerfile` | `proofs/` | `lean-checker` as uid 10001 |
+
+- Tags: commit sha, `main`, and `latest`. Pull requests and other branches build no image.
+- Verify a signature: `cosign verify ghcr.io/<owner>/merc-agent@<digest> --certificate-identity-regexp 'https://github.com/<owner>/merc/.github/workflows/images.yml@.*' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
+- Base images and actions are pinned by digest or commit SHA. Bump them by hand.
+- No secret enters an image. `.dockerignore` keeps `.env*`, keys and keystores out of the build context. Trivy and a `docker history` check fail the build if a secret appears.
+- Compose runs every service with a read-only root, `tmpfs` (noexec, nosuid, nodev), no capabilities (Postgres keeps five), `no-new-privileges` and a health check. Compose runs the published GHCR images by default (`:latest` from `main`, [ADR 0044](adr/0044-compose-runs-the-ghcr-images.md)). Pin a digest with `MERC_AGENT_IMAGE` and `MERC_LEAN_CHECKER_IMAGE`. `deploy/docker-compose.build.yml` builds both images from the checkout instead.
+
+### 10.2 Networks and the public endpoint
+
+See ADR [0036](adr/0036-internal-networks-and-tls-front.md).
+
+| Network | Internal | Members | Purpose |
+|---|---|---|---|
+| `egress` | no | agent | Hedera, models, Base, Sepolia |
+| `edge` | no | agent, tunnel | Cloudflare Tunnel to `http://agent:8080` |
+| `db` | yes | agent, postgres | SQL, scram-sha-256 |
+| `lean` | yes | agent, lean-checker | `POST /check` |
+
+- Public routes on 8080: `/mcp`, `/a2a`, `/.well-known/agent-card.json`, `/.well-known/agent-registration.json`, `/.well-known/ucp`, `/ucp/checkout`, `/v1/*`, `/openapi.json`. Nothing else listens.
+- TLS ends at Cloudflare. The `tunnel` service (profile `tunnel`, `cloudflared` pinned by digest) keeps an outbound connection and forwards to `http://agent:8080`. The host opens no port.
+- The tunnel token lives in `deploy/.env.tunnel` (`TUNNEL_TOKEN=...`, git-ignored). Only the tunnel container loads it. `ops.sh run` starts the tunnel when that file exists.
+- Setup: Cloudflare Zero Trust, Networks, Tunnels, create a tunnel, copy its token, add a public hostname with service `http://agent:8080`. Set `API_PUBLIC_URL=https://<hostname>`.
+- A `.eth` name gets no CA certificate. Serve HTTPS on a DNS name and point the ENS records (`url` text record, agent card, ERC-8004 registration) at that URL.
+- Host-side tests reach Postgres and lean-checker only through `deploy/docker-compose.test.yml`.
+- `ops.sh status` runs the live config check inside the agent container, because Postgres has no host port.
 
 ---
 

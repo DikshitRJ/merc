@@ -1,46 +1,91 @@
 # Local Merc stack. Everything runs here except the models (Cloudflare AI Gateway)
 # and the chains (Hedera, Base, Sepolia).
-#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+# Networks: this file publishes no port. Clients reach the agent through the Cloudflare Tunnel
+# (profile tunnel, TLS at Cloudflare) or, locally, through deploy/docker-compose.local.yml.
+# Postgres (db) and lean-checker (lean) sit on internal networks: no port, no internet.
+# The agent joins egress to reach Hedera, the models and Base. Only the tunnel shares edge with it.
+# Images: the agent and lean-checker run the signed images that images.yml publishes to GHCR from
+# main (ADR 0044). Pin a digest with MERC_AGENT_IMAGE and MERC_LEAN_CHECKER_IMAGE in deploy/.env.
+# To build them from this checkout instead, add -f deploy/docker-compose.build.yml.
+#   tunnel: docker compose -f deploy/docker-compose.yml --profile tunnel --env-file deploy/.env up -d --pull always
+#   local:  docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml --env-file deploy/.env up -d --pull always
+#   build:  docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.build.yml --env-file deploy/.env up -d --build
 name: merc
 
 services:
   postgres:
-    image: pgvector/pgvector:0.8.7-pg18
+    # Pinned by digest. Bump the tag and the digest together.
+    image: pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    # Hardened. The entrypoint starts as root, fixes the data folder owner and drops to postgres,
+    # so it keeps only the capabilities for that.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+      - /run/postgresql:size=1m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
     environment:
       POSTGRES_USER: merc
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       POSTGRES_DB: merc
+      # Every TCP login needs the password (scram-sha-256). The socket stays inside the container.
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
     volumes:
       - pgdata:/var/lib/postgresql
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
-    ports:
-      - "127.0.0.1:5432:5432"
+    # No ports: only the agent reaches Postgres, over the internal db network.
+    # Host-side tests add a localhost port with deploy/docker-compose.test.yml.
+    networks: [db]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U merc -d merc"]
       interval: 5s
+      timeout: 3s
       retries: 20
 
   lean-checker:
-    build:
-      context: ../proofs
-      dockerfile: checker/Dockerfile
-    # Locked: no network, read-only filesystem, hard resource limits.
+    # Published by images.yml from main. Pin a digest: ghcr.io/dikshitrj/merc-lean-checker@sha256:...
+    image: ${MERC_LEAN_CHECKER_IMAGE:-ghcr.io/dikshitrj/merc-lean-checker:latest}
+    # Locked: no network, read-only filesystem, no capabilities, hard resource limits.
     networks: [lean]
     read_only: true
     tmpfs:
-      - /tmp:size=64m
+      - /tmp:size=64m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     cpus: "2"
     mem_limit: 1g
     pids_limit: 128
     environment:
-      CHECKER_BIND: 0.0.0.0:8090
-      CHECKER_TIMEOUT_SECS: ${LEAN_TIMEOUT_SECS:-10}
+      LEAN_CHECKER_ADDR: 0.0.0.0:8090
+      # Wall-clock limit of one Lean run. The agent's own LEAN_TIMEOUT_SECS is its HTTP wait and
+      # must be longer (queue wait plus this limit), so it sees the `timeout` status.
+      LEAN_TIMEOUT_SECS: ${LEAN_RUN_TIMEOUT_SECS:-10}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8090 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
 
   agent:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile.agent
-    env_file: .env
+    # Published by images.yml from main. Pin a digest: ghcr.io/dikshitrj/merc-agent@sha256:...
+    image: ${MERC_AGENT_IMAGE:-ghcr.io/dikshitrj/merc-agent:latest}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /.well-known/agent-card.json HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 5
+    # The file that ops.sh checked. MERC_ENV_FILE is set by ops.sh; a plain compose run uses deploy/.env.
+    env_file: ${MERC_ENV_FILE:-.env}
     environment:
       DATABASE_URL: postgres://merc:${POSTGRES_PASSWORD}@postgres:5432/merc
       LEAN_CHECKER_URL: http://lean-checker:8090
@@ -50,20 +95,52 @@ services:
       # Prompts, skills and feeds are edited on the host and re-read at runtime.
       - ../prompts:/app/prompts:ro
       - ../config:/app/config:ro
-    networks: [default, lean]
-    ports:
-      - "8080:8080"
+    # MCP, A2A, read API and UCP on 8080, reached through the tunnel (edge). No host port here.
+    networks: [egress, db, lean, edge]
     depends_on:
       postgres:
         condition: service_healthy
       lean-checker:
-        condition: service_started
+        condition: service_healthy
+    restart: unless-stopped
+
+  tunnel:
+    # Cloudflare Tunnel: an outbound-only connection to Cloudflare, which ends TLS on your hostname
+    # and forwards to http://agent:8080. The host publishes no port. Start it with --profile tunnel.
+    # Bump the tag and the digest together.
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    profiles: [tunnel]
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:20241", "run"]
+    # TUNNEL_TOKEN comes from its own file, so the agent container never sees it.
+    env_file:
+      - path: ${MERC_TUNNEL_ENV_FILE:-.env.tunnel}
+        required: false
+    networks: [edge]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    depends_on:
+      agent:
+        condition: service_healthy
     restart: unless-stopped
 
 networks:
-  default: {}
+  egress: {}          # the agent's way out: Hedera, models, Base, Sepolia.
+  edge: {}            # the tunnel and the agent only; the tunnel's way out to Cloudflare.
+  db:
+    internal: true    # postgres and the agent only; no internet, no host port.
   lean:
-    internal: true    # lean-checker can talk to the agent only; no internet.
+    internal: true    # lean-checker and the agent only; no internet, no host port.
 
 volumes:
   pgdata: {}

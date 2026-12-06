@@ -1,0 +1,187 @@
+---
+source: crates/merc-domain/src/schema_tests.rs
+expression: schema_for!(Card)
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Card",
+  "description": "The assumption card: what Merc believes before it trades. Posted to HCS before execute.",
+  "type": "object",
+  "properties": {
+    "hcs_seq": {
+      "description": "HCS sequence number on the decisions topic, once posted.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "horizon_h": {
+      "description": "Horizon in hours.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "id": {
+      "description": "Card id.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "judgment_id": {
+      "description": "The judgment it is based on, if any.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "label": {
+      "description": "Seller label.",
+      "$ref": "#/$defs/Label"
+    },
+    "p_used": {
+      "description": "Calibrated probability that the rate holds (ppm).",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "prompt_hashes": {
+      "description": "SHA-256 of each prompt used, by prompt name.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "r_min": {
+      "description": "Lowest redemption value assumed over the horizon, 1e8.",
+      "$ref": "#/$defs/Money"
+    },
+    "rfq_id": {
+      "description": "The RFQ it prices, if any.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "tick_id": {
+      "description": "The tick that made it.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "token": {
+      "description": "The token.",
+      "$ref": "#/$defs/TokenSchema"
+    },
+    "watch": {
+      "description": "What to watch (keys, contracts, feeds) during the horizon.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "tick_id",
+    "token",
+    "r_min",
+    "horizon_h",
+    "watch",
+    "label",
+    "p_used",
+    "prompt_hashes"
+  ],
+  "$defs": {
+    "Label": {
+      "description": "Who is on the other side of the flow. Option ids match `prompts/decisions/judge.json`\nand are stored in the database, so they never change.",
+      "oneOf": [
+        {
+          "description": "A seller forced to sell now; backing is fine.",
+          "type": "string",
+          "const": "forced_liquidation"
+        },
+        {
+          "description": "A long-time holder exiting normally.",
+          "type": "string",
+          "const": "holder_leaving"
+        },
+        {
+          "description": "A bot moving price between pools.",
+          "type": "string",
+          "const": "arbitrage_bot"
+        },
+        {
+          "description": "Many sellers reacting to news or fear.",
+          "type": "string",
+          "const": "market_panic"
+        },
+        {
+          "description": "A new or unexplained wallet.",
+          "type": "string",
+          "const": "unknown_fresh_wallet"
+        },
+        {
+          "description": "Signs the backing is broken.",
+          "type": "string",
+          "const": "exploit_pattern"
+        }
+      ]
+    },
+    "Money": {
+      "description": "Non-negative integer. Use a decimal string above 18446744073709551615.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        }
+      ]
+    },
+    "TokenSchema": {
+      "description": "Token names as they appear in JSON.",
+      "oneOf": [
+        {
+          "description": "Native HBAR.",
+          "type": "string",
+          "const": "HBAR"
+        },
+        {
+          "description": "Wrapped HBAR.",
+          "type": "string",
+          "const": "WHBAR"
+        },
+        {
+          "description": "Stader staked HBAR.",
+          "type": "string",
+          "const": "HBARX"
+        },
+        {
+          "description": "Merc vault share.",
+          "type": "string",
+          "const": "mHBAR"
+        },
+        {
+          "description": "`SaucerSwap` token.",
+          "type": "string",
+          "const": "SAUCE"
+        },
+        {
+          "description": "Infinity Pool staked SAUCE.",
+          "type": "string",
+          "const": "xSAUCE"
+        },
+        {
+          "description": "USD Coin.",
+          "type": "string",
+          "const": "USDC"
+        }
+      ]
+    }
+  }
+}

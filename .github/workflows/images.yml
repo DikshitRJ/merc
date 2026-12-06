@@ -1,0 +1,144 @@
+# Images: build the agent and lean-checker images, scan them, and publish them to GHCR.
+# Only a push to main runs it (ADR 0043). It pushes the images with SBOM and provenance
+# attestations and signs each pushed digest with cosign (keyless). Other branches and pull
+# requests build no image.
+# Every action is pinned by commit SHA. The top-level token is read-only; only the publish job can
+# write packages or ask for an OIDC token.
+name: images
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Phase A: build both images on the runner and scan them. No registry login, no write token.
+  build-scan:
+    name: "build and scan: ${{ matrix.image }}"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: merc-agent
+            context: .
+            file: deploy/Dockerfile.agent
+          - image: merc-lean-checker
+            context: proofs
+            file: proofs/checker/Dockerfile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v4.4.1
+      - name: build the image into the local daemon
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          load: true
+          push: false
+          tags: scan/${{ matrix.image }}:${{ github.sha }}
+          build-args: VCS_REF=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max
+      # Fails on any fixable HIGH or CRITICAL vulnerability. Unfixed ones are reported by Trivy only.
+      - name: Trivy vulnerability scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/${{ matrix.image }}:${{ github.sha }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+      # Fails on any secret found in any layer, at any severity.
+      - name: Trivy secret scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/${{ matrix.image }}:${{ github.sha }}
+          scanners: secret
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          exit-code: "1"
+          format: table
+      - name: no secret in image history, ENV or labels
+        run: |
+          set -euo pipefail
+          img="scan/${{ matrix.image }}:${{ github.sha }}"
+          docker history --no-trunc "$img" > history.txt
+          docker image inspect "$img" --format '{{json .Config.Env}} {{json .Config.Labels}}' > config.txt
+          if grep -Eiq '(private[_-]?key|api[_-]?key|secret|password|token)=[^ ]{8,}' history.txt config.txt; then
+            echo "a secret-like value is in the image history, ENV or labels" >&2
+            exit 1
+          fi
+
+  # Phase B: push and sign. Only on a push to main, and only after phase A passed.
+  publish:
+    name: "publish: ${{ matrix.image }}"
+    needs: build-scan
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: merc-agent
+            context: .
+            file: deploy/Dockerfile.agent
+          - image: merc-lean-checker
+            context: proofs
+            file: proofs/checker/Dockerfile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: lowercase the owner (GHCR names must be lowercase)
+        id: own
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v4.4.1
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: tags and labels
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v6.2.0
+        with:
+          images: ghcr.io/${{ steps.own.outputs.owner }}/${{ matrix.image }}
+          tags: |
+            type=sha,format=long
+            type=ref,event=branch
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+      - name: build and push with SBOM and provenance
+        id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VCS_REF=${{ github.sha }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=${{ matrix.image }}
+      - uses: sigstore/cosign-installer@f713795cb21599bc4e5c4b58cbad1da852d7eeb9 # v4.1.4
+      # Keyless: the signature binds the digest to this workflow's OIDC identity.
+      - name: sign the pushed digest
+        env:
+          IMAGE: ghcr.io/${{ steps.own.outputs.owner }}/${{ matrix.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"

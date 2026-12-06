@@ -13,7 +13,9 @@ job: 1
 
 ## Own Lean proofs (optional)
 
-You may send a proof body for a registered statement instead of the template check.
-- Send `{"statement_id": "...", "proof": "<Lean tactic block>"}` in `lean_check`.
-- Core Lean 4 only. Forbidden: sorry, admit, axiom, unsafe, implemented_by, extern, native_decide, set_option, macro definitions.
-- Statements are listed in docs/PROOFS.md. You cannot change a statement.
+You may add a proof body for a registered statement to the template check.
+- Call `lean_check` with `{"kind": "proof", "card_id": "<card id>", "params": {<the template numbers>}, "proof": {"statement_id": "stmt_buy_band_v1", "body": "<Lean tactic block>"}}`.
+- `params` are the same numbers as for the template check. The template side conditions still run.
+- `statement_id` is one of the statements in docs/PROOFS.md §5. You cannot change a statement.
+- `body` is core Lean 4 tactics, at most 8192 bytes. Use `exact`, `omega`, `simp`, `calc` and the theorems of `Merc`.
+- The checker rejects a body before Lean runs if it holds: sorry, admit, axiom, unsafe, implemented_by, extern, native_decide, decide +native, bv_decide, set_option, macro, syntax, elab, import, IO, run_ tactics, any `#` command, attributes (`@[`), block comments, or a command that declares something (theorem, def, instance, structure, where, end and others).

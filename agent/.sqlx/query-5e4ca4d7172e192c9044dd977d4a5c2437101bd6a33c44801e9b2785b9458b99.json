@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into markouts (fill_id, horizon_s, markout_bps) values ($1, $2, $3)\n             on conflict (fill_id, horizon_s) do update set markout_bps = excluded.markout_bps",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5e4ca4d7172e192c9044dd977d4a5c2437101bd6a33c44801e9b2785b9458b99"
+}

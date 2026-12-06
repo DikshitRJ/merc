@@ -36,6 +36,8 @@ cargo check --workspace                  # needs protoc on PATH (hiero-sdk)
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo run -p merc -- --demo tick --once   # one tick with fake chain and models (needs DATABASE_URL)
+cargo run -p merc -- check-config --offline
 
 # Solidity
 cd contracts
@@ -46,8 +48,8 @@ npx solhint 'src/**/*.sol'
 # Lean
 cd proofs && lake build
 
-# Stack
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+# Stack (tunnel when deploy/.env.tunnel exists, else API on 127.0.0.1:8080)
+scripts/ops.sh run --execute
 ```
 
 ---

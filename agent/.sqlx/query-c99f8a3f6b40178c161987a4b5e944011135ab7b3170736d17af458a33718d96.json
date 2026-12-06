@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select topic, seq, stream, consensus_at, body from hcs_messages\n             where stream = $1 order by consensus_at desc, seq desc limit $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "topic",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hcs_messages",
+            "name": "topic"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hcs_messages",
+            "name": "seq"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "stream",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hcs_messages",
+            "name": "stream"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "consensus_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "hcs_messages",
+            "name": "consensus_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "body",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "hcs_messages",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c99f8a3f6b40178c161987a4b5e944011135ab7b3170736d17af458a33718d96"
+}

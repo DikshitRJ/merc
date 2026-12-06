@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select jsonb_build_object(\n                         'id', q.id, 'rfq_id', q.rfq_id, 'token', r.token,\n                         'counterparty', r.counterparty, 'price_e8', q.price_e8::text,\n                         'bound_e8', q.bound_e8::text, 'nonce', q.nonce::text, 'expiry', q.expiry,\n                         'created_at', q.created_at) as \"row!\"\n                       from quotes q join rfqs r on r.id = q.rfq_id\n                       where ($1::text is null or r.token = $1)\n                         and ($2::timestamptz is null or q.created_at >= $2)\n                         and ($3::timestamptz is null or q.created_at < $3)\n                       order by q.created_at desc, q.id limit $4 offset $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "row!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6f5e31e7b519d6a3f3a4864e3ba79e3f79b1db5f4e5c2bd1b5b049974dc2c2ec"
+}

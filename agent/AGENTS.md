@@ -19,7 +19,7 @@ The Merc agent: a Rust Cargo workspace that builds one binary, `merc`.
 | `merc-api` | MCP, A2A, read API, UCP |
 | `merc` | binary: config, wiring, loops |
 
-Dependency direction and rules: [docs/CODEBASE.md](../docs/CODEBASE.md#module-rules).
+Dependency direction and rules: [docs/CODEBASE.md](../docs/CODEBASE.md#module-rules). Each crate with code has its own `AGENTS.md` in `crates/<name>/`.
 
 ## Rules
 - Only the `merc` crate reads environment variables.

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update judgments set held = $2, resolved_at = now() where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7e7a53c38e1f9b9eda0280f9a9b40ce79a7376798c20827af2435adea3d27689"
+}

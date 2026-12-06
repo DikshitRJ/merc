@@ -66,6 +66,7 @@ Role ids (OpenZeppelin `AccessControl`):
 | Quote typehash | `0xf22461b08f1473a7bcf6c09200dd39a1db5be526bab9d8977e6c8ad59d0fd08f` |
 | Digest | `keccak256(0x1901 ‖ domainSeparator ‖ keccak256(abi.encode(QUOTE_TYPEHASH, quote…)))`; also returned by `quoteDigest(quote)` |
 | Signature | 65 bytes `r ‖ s ‖ v` by an `AGENT_ROLE` key |
+| Test vector | `openspec/changes/m5-rfq-and-hedge/agents/eip712-quote-vector.json`. The contract test and `sign_quote` must both give its digest |
 
 ---
 
@@ -73,17 +74,21 @@ Role ids (OpenZeppelin `AccessControl`):
 
 Access: A = agent, G = guardian, V = the vault itself (scheduled self-call), * = anyone.
 
+M6 status: every function works. Pooling, NAV, settle, snapshot and wind-down are in the `Pooling` library, which the vault calls by DELEGATECALL.
+
 ### Quoting
 
 | Function | Selector | Access | Mutability |
 |---|---|---|---|
-| `setBands(address token, Band buy, Band sell, bytes32 proofHash)` | `0x352c72ad` | A | nonpayable |
+| `setBands(address token, Band buy, Band sell, bytes32 proofHash)` | `0x352c72ad` | A, G | nonpayable |
 | `pullBuySide(address token)` | `0x90b6e29b` | A, G, V | nonpayable |
 | `recenter(address token)` | `0x4fb05490` | A, V | nonpayable |
 
 `setBands`
 - Places or moves both bands. `amount = 0` removes a band.
-- Reverts: `TokenNotEnabled`, `BandWrongSide`, `BuySidePaused`, `SizeAboveLimit`, `InventoryCapExceeded`, `VaultStopped`, `SystemCallReverted`.
+- Reverts: `TokenNotEnabled`, `BandWrongSide`, `BuySidePaused`, `SizeAboveLimit`, `VaultStopped`, `SystemCallReverted`, `SaucerV2AdapterEmptyPosition`, `SaucerV2AdapterNoHbarForFee`, `SaucerMintFeeUnavailable`, `SaucerV2AdapterWrongPool`, `SaucerV2AdapterBandCrossesPrice`, `SaucerV2AdapterRemoveFailed`, `RangeMathPriceOutOfRange`, `RangeMathBandTooNarrow`, `FixedPointOverflow`, `FixedPointDivisionByZero`.
+- Size is `buy.amount + sell.amount × rate / 1e8`, with the sell value rounded up.
+- The guardian may also call it. Only the guardian may place a size above `guardianAbove`.
 - Emits: `BandsSet`.
 
 `pullBuySide`
@@ -104,9 +109,11 @@ Access: A = agent, G = guardian, V = the vault itself (scheduled self-call), * =
 
 `fillQuote`
 - Before calling: associate the underlying token (SAUCE) if needed, and approve `quote.amount` of `quote.token` to the vault.
-- Pays `amount × price / 1e8` of the underlying (tinybars for HBARX, SAUCE base units for xSAUCE), rounded down.
-- Reverts: `QuoteNotAuthorized`, `QuoteExpired`, `QuoteNonceUsed`, `QuotePriceTooHigh`, `SizeAboveLimit`, `InventoryCapExceeded`, `DailyLossExceeded`, `TokenNotEnabled`, `VaultStopped`.
-- Emits: `QuoteFilled`, then `Redeemed` when the vault hedges in the same call.
+- Pays `amount × price / 1e8` of the underlying (native HBAR in tinybars for HBARX, SAUCE base units for xSAUCE), rounded down. The vault needs enough native HBAR for HBARX quotes.
+- Check order: vault live, caller is the seller, not expired, nonce unused, amount above zero, `price ≤ bound`, token enabled and buy side not paused, `bound + minMargin ≤ rate`, signer has `AGENT_ROLE`, size at or below `guardianAbove`.
+- Reverts: `QuoteNotAuthorized`, `QuoteExpired`, `QuoteNonceUsed`, `QuotePriceTooHigh`, `SizeAboveLimit`, `ZeroAmount`, `TokenNotEnabled`, `BuySidePaused`, `VaultStopped`, `NativeTransferFailed`.
+- After the size check, `fillQuote` checks NAV: `InventoryCapExceeded` if the inventory after the fill is above `inventoryNavBps` of NAV, `DailyLossExceeded` if NAV fell more than `dailyLossBps` below its value at the start of the settle period, and `NavUnavailable` if NAV cannot be read.
+- Emits: `QuoteFilled`.
 
 ### Hedging
 
@@ -116,8 +123,9 @@ Access: A = agent, G = guardian, V = the vault itself (scheduled self-call), * =
 | `redeem(address token, uint256 amount) returns (uint256 withdrawalId)` | `0x1e9a6950` | A | nonpayable |
 | `completeWithdrawal(uint256 withdrawalId)` | `0x4f0cb5f3` | *, V | nonpayable |
 
-- `mintAtValue` emits `Minted`. `redeem` emits `Redeemed`; for HBARX it also creates the scheduled `completeWithdrawal`.
-- `completeWithdrawal` reverts with `WithdrawalNotReady` before `readyAt` or when done. Emits `WithdrawalCompleted`.
+- `mintAtValue`: HBARX stakes native HBAR at Stader. xSAUCE enters the Infinity Pool with SAUCE. Reverts with `SizeAboveLimit` above `guardianAbove`. Emits `Minted`.
+- `redeem`: xSAUCE leaves the pool and SAUCE arrives at once (id 0). HBARX unstakes at Stader and schedules `completeWithdrawal(id)` at `readyAt + 1 hour`, where `readyAt = now + 1 day`. If the schedule fails, the call reverts. Emits `Redeemed`.
+- `completeWithdrawal`: reverts with `WithdrawalNotReady` for an unknown id, before `readyAt`, or when done. Collects the HBAR from Stader. A call by anyone deletes the pending schedule. Emits `WithdrawalCompleted`.
 
 ### Safety
 
@@ -128,6 +136,7 @@ Access: A = agent, G = guardian, V = the vault itself (scheduled self-call), * =
 | `resume(address token, bytes32 proofHash)` | `0x388314c6` | A (small), G | nonpayable |
 | `emergencyStop()` | `0x63a599a4` | G | nonpayable |
 | `windDown()` | `0xb85c5145` | G, V | nonpayable |
+| `setSauceOracle(address sauce, address pool)` | `0x008caa23` | G | nonpayable |
 | `setLimits(Limits limits)` | `0x891f6d6b` | G | nonpayable |
 | `setTokenConfig(address token, TokenConfig config)` | `0x5934da35` | G | nonpayable |
 
@@ -144,25 +153,43 @@ Access: A = agent, G = guardian, V = the vault itself (scheduled self-call), * =
 | 6 | `0x40` | inventory above the NAV cap |
 | 7 | `0x80` | daily loss above the cap |
 
+Bit 6 is also set when NAV cannot be read. Bit 7 needs a loss basis, which the first deposit or the first settle sets.
+
+`resume` reverts with `InvariantsBroken(reasons)` while any watchdog check fails.
+
+`heartbeat` reverts with `VaultStopped` after a stop. It deletes the old switch while it may still be pending, up to and including its deadline second. Codes 201, 212 and 213 (the switch is gone) do not revert; any other code reverts with `SystemCallReverted`.
+
+`watchdog` schedules its next run only while the vault is live.
+
+`windDown` is for the guardian, or for the vault itself when settle finds NAV below `windDownFloor` (reason 2). It sets the wind-down flag, removes every band, pauses buying, and redeems all HBARX and xSAUCE at their issuers. Each step is best effort, so a broken issuer cannot block it. Deposits and quoting stop. Holders call `requestWithdraw`, and each settle pays them as HBAR arrives. Emits `WindDownStarted`.
+
 ### Pooling
 
 | Function | Selector | Access | Mutability |
 |---|---|---|---|
+| `createShareToken(bytes kycKey) returns (address token)` | `0x35706be2` | G | payable |
 | `deposit() returns (uint256 shares)` | `0xd0e30db0` | * (KYC) | payable |
 | `requestWithdraw(uint256 shares) returns (uint256 requestId)` | `0x745400c9` | * (holder) | nonpayable |
 | `nav() returns (uint256)` | `0xc1590cd7` | * | view |
 | `sharePrice() returns (uint256)` | `0x87269729` | * | view |
 | `shareToken() returns (address)` | `0x6c9fa59e` | * | view |
 
-- `deposit` reverts with `DepositNotAllowed` (no KYC or above cap), `VaultStopped`, `ZeroAmount`. Emits `Deposited`.
-- `requestWithdraw` locks mHBAR in the vault. Payment comes at the next `settle` (`WithdrawPaid`).
+- `createShareToken`: guardian only, once. Send HBAR for the HTS creation fee. `kycKey` is the compressed ECDSA public key (33 bytes) of the guardian. Emits `ShareTokenCreated`. Reverts with `ShareTokenExists` or `SystemCallReverted`.
+- `setSauceOracle`: sets the SAUCE/WHBAR pool for the SAUCE price in NAV. The 30 minute tick average must be readable. Emits `SauceOracleSet`. Reverts with `NavUnavailable`.
+- `deposit` sends no argument: the HBAR is `msg.value` (tinybars). It reverts with `ShareTokenNotCreated`, `VaultStopped`, `ZeroAmount`, `DepositTooSmall` (first deposit below 1 HBAR), `DepositNotAllowed` (no KYC on mHBAR, or the cap), `NavUnavailable`. Emits `Deposited`.
+- `requestWithdraw` locks mHBAR in the vault. The holder approves the vault first. The request id is its queue index plus one. It works after a stop and during wind-down. Payment comes at the next `settle` (`WithdrawPaid`).
+- `nav` and `sharePrice` revert with `NavUnavailable` when a rate, a position or the SAUCE price cannot be read.
 
 ### Books
 
 | Function | Selector | Access | Mutability |
 |---|---|---|---|
-| `settle()` | `0x11da60b4` | A, V | nonpayable |
-| `snapshot()` | `0x9711715a` | A, V | nonpayable |
+| `settle()` | `0x11da60b4` | A, G, V | nonpayable |
+| `snapshot()` | `0x9711715a` | A, G, V | nonpayable |
+
+- The agent may call `settle` only from the second of the pending scheduled run (`SettleNotDue(dueAt)` before it). The guardian and the vault may call it at any time. A settle moves the loss basis to the current NAV, so an early agent call would clear the daily loss limit.
+- `settle` collects pool fees, pays up to 20 queued requests in order, burns the paid shares, resets the loss basis, emits `Settled` and `Snapshot`, starts the wind-down if NAV is below `windDownFloor`, and schedules the next settle one day later. It also works after a stop and during wind-down.
+- `snapshot` emits `Snapshot` for the HCS ledger.
 
 ### Views
 
@@ -170,12 +197,13 @@ Access: A = agent, G = guardian, V = the vault itself (scheduled self-call), * =
 |---|---|
 | `rateOf(address token) returns (uint256 rate)` | `0xcbf09802` |
 | `bandsOf(address token) returns (Band buy, Band sell)` | `0x859c278f` |
+| `positionsOf(address token) returns (uint256 buyPosition, uint256 sellPosition)` | `0xf867d46b` |
 | `buyPaused(address token) returns (bool)` | `0xc1445e8d` |
 | `limits() returns (Limits)` | `0x860aefcf` |
 | `withdrawalOf(uint256 withdrawalId) returns (Withdrawal)` | `0x65bd09e9` |
 | `heartbeatInfo() returns (uint64 last, uint64 deadline)` | `0x8b1c66f7` |
 
-Inherited from OpenZeppelin (standard selectors): `hasRole`, `grantRole`, `revokeRole`, `renounceRole`, `getRoleAdmin`, `upgradeToAndCall`, `proxiableUUID`, `eip712Domain`.
+Inherited from OpenZeppelin (standard selectors): `hasRole`, `grantRole`, `revokeRole`, `renounceRole`, `getRoleAdmin`, `upgradeToAndCall`, `proxiableUUID`. The vault does not implement EIP-5267 `eip712Domain`: it builds the RFQ domain by hand (section 3), and `quoteDigest` returns the digest that the agent signs.
 
 ---
 
@@ -201,6 +229,8 @@ Inherited from OpenZeppelin (standard selectors): `hasRole`, `grantRole`, `revok
 | `LimitsUpdated(Limits limits)` | `0x37b5045667fd7ae77a822655ba298104cca7f5352c69e4e060298649db45e721` |
 | `TokenConfigured(address indexed token, TokenConfig config)` | `0xab65e3d77d251d7958f9319fad815767adef71f0a7a2a6960d64c3b2e652d289` |
 | `EmergencyStopped(address indexed by)` | `0x358687df329335d2b94012f022df715d42ab1ad58eb49868dbfbccb38d41700b` |
+| `ShareTokenCreated(address indexed token)` | `0x1d74179f9b414e3adb2456591c7c30f548822901c1b873c0037250550b374c27` |
+| `SauceOracleSet(address indexed sauce, address indexed pool)` | `0xe3b5d4db012915bb9685766c3bc2e82ab2ff1c2d7dc6196ab06c5f4aa21fa2e4` |
 | `WindDownStarted(uint8 reason)` | `0xce4fc8cf0a7b9408793782a7a74ac2af81de765637bcf1c3ed9632adb7dca395` |
 | `SystemCallFailed(address indexed target, int64 responseCode)` | `0xc6b32fa8ea4830b4e2a88abe9cf1d4e288587324fe42912bbede4bdf4ecaebb9` |
 
@@ -223,8 +253,31 @@ Inherited from OpenZeppelin (standard selectors): `hasRole`, `grantRole`, `revok
 | `WithdrawalNotReady(uint256 withdrawalId, uint64 readyAt)` | `0x2154d3e9` | unbonding not finished, or already done |
 | `DepositNotAllowed(address depositor)` | `0x4f067ade` | no KYC on mHBAR, or deposit cap reached |
 | `VaultStopped()` | `0xd52cfff4` | stopped or winding down |
+| `ShareTokenNotCreated()` | `0x6e01093d` | the guardian has not created mHBAR yet |
+| `ShareTokenExists(address token)` | `0xffbef966` | mHBAR exists already |
+| `NavUnavailable()` | `0x27053676` | a rate, a position or the SAUCE price cannot be read |
+| `DepositTooSmall(uint256 minimum)` | `0xef36cff9` | the first deposit is below the minimum |
 | `ZeroAmount()` | `0x1f2a2005` | amount is zero |
+| `InvariantsBroken(uint256 reasons)` | `0xc046b8ee` | a watchdog check fails, so buying cannot resume |
+| `SettleNotDue(uint64 dueAt)` | `0x843e6fc2` | the agent called `settle` before the scheduled run is due |
+| `LimitOutOfRange()` | `0x81f396b7` | a bps limit is above 10,000 |
 | `SystemCallReverted(address target, int64 responseCode)` | `0x950e52d0` | HTS (0x167) or schedule service (0x16b) returned an error |
+
+Errors outside the interface, which MercVault calls can bubble up:
+
+| Error | Selector | Source | Meaning |
+|---|---|---|---|
+| `NativeTransferFailed(address to, uint256 amount)` | `0xa5b05eec` | MercVault | the vault could not send native HBAR to the seller (for example, too little HBAR) |
+| `SaucerV2AdapterWrongPool(address pool, address token)` | `0x0b923c17` | SaucerV2Adapter | the pool does not hold the token |
+| `SaucerV2AdapterBandCrossesPrice(address pool, int24 tick, int24 tickLower, int24 tickUpper)` | `0xf9369fa2` | SaucerV2Adapter | the pool tick is inside the band, or on the wrong side of it. A buy band that holds token0 needs `tick < tickLower`. A band that holds token1 needs `tickUpper <= tick` |
+| `SaucerV2AdapterRemoveFailed(uint256 positionId)` | `0xff2a249d` | SaucerV2Adapter | an old position could not be removed (`setBands`, `recenter`) |
+| `SaucerV2AdapterEmptyPosition(uint256 positionId)` | `0x86c949cc` | SaucerV2Adapter | the position manager added no liquidity |
+| `SaucerV2AdapterNoHbarForFee(uint256 needed, uint256 balance)` | `0x2bffd2c2` | SaucerV2Adapter | the vault holds less native HBAR than the mint fee plus the 2% margin, in tinybars |
+| `SaucerMintFeeUnavailable(address npm)` | `0x94f3cd5f` | SaucerMintFee | the position manager, its factory or the exchange rate system contract (0x168) did not answer |
+| `RangeMathPriceOutOfRange(uint256 price)` | `0xadc1680d` | RangeMath | a band edge is outside the pool's price range |
+| `RangeMathBandTooNarrow(uint256 lower, uint256 upper)` | `0x5bfcfa8e` | RangeMath | no whole tick spacing fits inside the band |
+| `FixedPointOverflow()` | `0x076d4272` | FixedPoint | a result does not fit in 256 bits |
+| `FixedPointDivisionByZero()` | `0x54489779` | FixedPoint | a zero divisor, for example a zero xSAUCE supply in `rateOf` |
 
 OpenZeppelin errors you may also see: `AccessControlUnauthorizedAccount(address,bytes32)` (`0xe2517d3f`), `ReentrancyGuardReentrantCall()` (`0x3ee5aeb5`).
 

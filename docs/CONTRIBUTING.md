@@ -292,10 +292,10 @@ Reference implementation: `contracts/src/interfaces/IMercVault.sol`.
 ## 7. Lean standards
 
 - Core Lean 4 only (`lean-toolchain` pinned). No Mathlib, no Batteries, no `lake` dependencies.
-- [ ] No `sorry`, `admit`, `axiom`, `native_decide`, `unsafe`, `implemented_by` anywhere in `proofs/Merc/` (CI greps for them).
+- [ ] No `sorry`, `admit`, `axiom`, `native_decide`, `decide +native`, `unsafe`, `implemented_by` in `proofs/Merc/` or `proofs/Merc.lean`. `scripts/check_proofs.sh` greps for them and asks Lean for the axioms of every `Merc` declaration (CI and `verify.sh` run it).
 - [ ] `autoImplicit false` (set in `lakefile.toml`). Every variable is declared.
 - [ ] Every theorem has a `/-- ... -/` docstring that states it in words, with units.
-- [ ] Hypothesis names match the docs and the checker's error mapping (`hcost`, `hR`, `hgap`, `hrev`, `hexit`, `hfee`).
+- [ ] Hypothesis names match the docs and the checker's error mapping (`hcost`, `hR`, `hgap`, `hrev`, `hprice`, `hexit`, `hfee`, `hloss`).
 - [ ] Statements are stable. Changing one is a breaking change: new name with a version suffix, update templates, `statements/`, PROOFS.md and an ADR.
 - [ ] One theorem family per file. File names in `UpperCamelCase`, theorem names in `snake_case`.
 - [ ] When a toolchain bump renames a core lemma, fix the proof. Never weaken a statement to make it compile.
@@ -338,7 +338,7 @@ Reference implementation: `contracts/src/interfaces/IMercVault.sol`.
 | Lean | (none; follow style) | `lake build` with warnings visible | grep for forbidden tokens | `lakefile.toml` |
 | Prompts, JSON | 2-space JSON | `python3 -m json.tool`, scope check | | `.editorconfig` |
 | Markdown | | Mermaid renders (preview) | | `.editorconfig` |
-| SQL | lower-case keywords, one statement per migration file | `cargo sqlx prepare --check` | | `agent/migrations` |
+| SQL | lower-case keywords, one table (with its indexes) per migration file, never edit an applied migration | `cargo sqlx prepare --workspace --check` | | `agent/migrations`, `agent/.sqlx` |
 
 Local gate, run before every push:
 
@@ -373,6 +373,7 @@ flowchart LR
 ```
 
 - The green tick appears only when both phases pass.
+- `.github/workflows/images.yml` is a separate workflow. It runs only on a push to `main`: it builds, scans, publishes and signs both Docker images ([ARCHITECTURE.md §10.1](ARCHITECTURE.md#101-images), [ADR 0043](adr/0043-images-build-on-main-only.md)). Pull requests and other branches build no image.
 - Testnet secrets (`TESTNET_ACCOUNT_ID`, `TESTNET_PRIVATE_KEY`) are GitHub Actions secrets.
 
 ---

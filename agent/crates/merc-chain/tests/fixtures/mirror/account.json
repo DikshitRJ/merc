@@ -1,0 +1,12 @@
+{
+  "account": "0.0.4651",
+  "evm_address": "0x000000000000000000000000000000000000122b",
+  "created_timestamp": "1701000000.500000000",
+  "balance": {
+    "balance": 1250000000000,
+    "timestamp": "1733300000.000000000",
+    "tokens": []
+  },
+  "deleted": false,
+  "memo": ""
+}

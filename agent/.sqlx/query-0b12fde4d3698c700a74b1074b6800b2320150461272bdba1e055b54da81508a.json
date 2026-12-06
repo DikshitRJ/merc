@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into lessons (id, text, evidence_fills, embedding, hcs_seq)\n             values ($1, $2, $3, $4::text::vector, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "UuidArray",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0b12fde4d3698c700a74b1074b6800b2320150461272bdba1e055b54da81508a"
+}

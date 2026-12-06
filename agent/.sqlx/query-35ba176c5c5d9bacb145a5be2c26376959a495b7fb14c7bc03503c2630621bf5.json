@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select jsonb_build_object(\n                         'id', id, 'tick_id', tick_id, 'token', token, 'r_min_e8', r_min_e8::text,\n                         'horizon_h', horizon_h, 'label', label, 'p_used_ppm', p_used_ppm,\n                         'watch', watch, 'hcs_seq', hcs_seq, 'created_at', created_at) as \"row!\"\n                       from cards\n                       where ($1::text is null or token = $1) and ($2::text is null or label = $2)\n                         and ($3::timestamptz is null or created_at >= $3)\n                         and ($4::timestamptz is null or created_at < $4)\n                       order by created_at desc, id limit $5 offset $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "row!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "35ba176c5c5d9bacb145a5be2c26376959a495b7fb14c7bc03503c2630621bf5"
+}

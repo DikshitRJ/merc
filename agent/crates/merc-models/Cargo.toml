@@ -10,13 +10,29 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# FakeDecisionModel, FakeLlm and FakeEmbedder for tests and `merc tick --demo`.
+fake = []
+
 [dependencies]
 merc-domain.workspace = true
 rig-core.workspace = true
 x402-reqwest.workspace = true
+x402-chain-eip155.workspace = true
+x402-types.workspace = true
+reqwest-middleware.workspace = true
+alloy-signer-local.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
+sha2.workspace = true
 tracing.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+schemars.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+merc-domain.workspace = true

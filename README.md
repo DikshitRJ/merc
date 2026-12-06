@@ -78,8 +78,11 @@ cd ..                                        # copy the vault address into deplo
 # proofs
 (cd proofs && lake build)
 
-# agent + database + lean-checker
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+# agent + database + lean-checker (+ Cloudflare Tunnel when deploy/.env.tunnel exists)
+scripts/ops.sh run --execute
+# or by hand, API on 127.0.0.1:8080:
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml --env-file deploy/.env up -d --pull always
+# to build the images from this checkout instead: add -f deploy/docker-compose.build.yml and use --build
 docker compose -f deploy/docker-compose.yml logs -f agent
 ```
 

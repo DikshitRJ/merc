@@ -1,5 +1,4 @@
 {
-  "$schema": "./feeds.schema.json",
   "version": 1,
   "notes": "Sources read by the protocol_feed tool. Add a feed by adding an entry; no rebuild needed. kind: rss | json_api | mirror | x402. Paid feeds set price_usd_max and are paid in USDC on Base via x402.",
   "feeds": [
