@@ -3,7 +3,6 @@ import { hashscan } from '../config';
 import { Ext } from './Icon';
 
 const TX = '0x0ab9c4c83f00be33141f1dda36574e2b17bd2546d655d84081f2e6fce8a6ee7d';
-const TX_TS = '1796567857.926619133';
 const CARD_TS = '1796567805.299543845';
 
 export default function ProofTrade() {
@@ -21,9 +20,11 @@ export default function ProofTrade() {
         <div><dt>Time, UTC</dt><dd className="num">6 Dec, 14:37:37</dd></div>
       </dl>
       <p className="proof-links">
-        <Ext href={hashscan('testnet', 'transaction', TX_TS)}>Transaction {TX.slice(0, 10)}… on HashScan</Ext>
+        <Ext href={hashscan('testnet', 'transaction', TX)}>Transaction {TX.slice(0, 10)}… on HashScan</Ext>
         <Ext href={hashscan('testnet', 'transaction', CARD_TS)}>The card it executed, on HCS</Ext>
         <Ext href={hashscan('testnet', 'contract', '0.0.11761548')}>Testnet vault 0.0.11761548</Ext>
+        <Ext href={hashscan('testnet', 'topic', '0.0.11761461')}>Judgments topic 0.0.11761461</Ext>
+        <Ext href={hashscan('testnet', 'topic', '0.0.11761460')}>Decisions topic 0.0.11761460</Ext>
       </p>
     </section>
   );

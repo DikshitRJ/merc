@@ -163,8 +163,12 @@ export default function Feeds({ net, cfg, poll, tab, setTab, onTestnet }: Props)
                 </button>
               );
             })}
-            <Ext className="tab-link" href={hashscan(net, 'topic', cfg.topics[current])}>Topic {cfg.topics[current]}</Ext>
           </div>
+          <p className="topic-links small">
+            {live.map((t) => (
+              <Ext key={t} href={hashscan(net, 'topic', cfg.topics[t])}>{t} <span className="mono">{cfg.topics[t]}</span></Ext>
+            ))}
+          </p>
           {hidden.length > 0 && <p className="muted small">Not created on {net} yet: {hidden.join(', ')}.</p>}
 
           <div id="feed-panel" role="tabpanel" aria-labelledby={'tab-' + current}>

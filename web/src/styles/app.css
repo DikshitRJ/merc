@@ -196,6 +196,19 @@ tbody tr:hover { background: var(--color-paper-2); }
   .proof-figs > div:nth-child(-n + 2) { border-top: 0; }
 }
 
+/* ---------- links and api ---------- */
+.vault-links, .topic-links { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); margin-top: var(--space-md); }
+.topic-links { margin: 0 0 var(--space-md); }
+.api { margin: 0; border-top: 1px solid var(--color-rule); }
+.api-row { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); gap: var(--space-md); padding: var(--space-md) 0; border-bottom: 1px solid var(--color-rule); }
+.api-row dt { color: var(--color-muted); font-size: var(--text-sm); }
+.api-row dd { margin: 0; display: grid; gap: var(--space-xs); justify-items: start; min-width: 0; }
+.api-row code { font-size: var(--text-sm); color: var(--color-ink); overflow-wrap: anywhere; }
+.api-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); align-items: center; font-size: var(--text-sm); }
+.footer-links { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
+.footer-in { flex-direction: column; }
+@media (max-width: 40rem) { .api-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); } }
+
 /* ---------- market ---------- */
 .market { display: grid; gap: var(--space-lg); }
 .market-figs { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--color-rule); border-bottom: 1px solid var(--color-rule); }

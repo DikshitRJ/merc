@@ -836,6 +836,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 
 **`web/src/components/`**
 
+- `web/src/components/Api.tsx` - How other agents reach Merc: the A2A agent card and the MCP endpoint.
 - `web/src/components/Charts.tsx` - Plain SVG charts: activity over time, label distribution, p_used over time.
 - `web/src/components/Explainer.tsx` - Looping diagram of one Merc tick: a dump below the redemption rate to a logged exit.
 - `web/src/components/Feeds.tsx` - HCS topic feeds: one tab per configured topic, decoded and summarised.

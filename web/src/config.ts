@@ -9,6 +9,7 @@ export interface NetConfig {
   guardian: string;
   vault: string;
   vaultEvm: string;
+  shareToken: string;
   topics: Record<TopicKey, string>;
   hbarx: string;
   stader: string;
@@ -27,6 +28,7 @@ export const CONFIG: Record<Net, NetConfig> = {
     guardian: '0.0.10979528',
     vault: '0.0.10979625',
     vaultEvm: '0x536bbd00dccec2232f9a01c996e5f04eb63a3879',
+    shareToken: '0.0.10979626',
     topics: {
       decisions: '0.0.10979615',
       judgments: '0.0.10979616',
@@ -45,6 +47,7 @@ export const CONFIG: Record<Net, NetConfig> = {
     guardian: '0.0.11760040',
     vault: '0.0.11761548',
     vaultEvm: '0x700de116fce3e6244e314383c5762f30d21483dd',
+    shareToken: '',
     topics: {
       decisions: '0.0.11761460',
       judgments: '0.0.11761461',
@@ -63,6 +66,12 @@ export const CONFIG: Record<Net, NetConfig> = {
 export const TOPIC_ORDER: TopicKey[] = ['decisions', 'judgments', 'ledger', 'playbook', 'ops'];
 
 export const POLL_MS = 30_000;
+
+export const REPO = 'https://github.com/DikshitRJ/merc';
+export const API = {
+  agentCard: 'https://merc-api.dikshitrj.in/.well-known/agent-card.json',
+  mcp: 'https://merc-api.dikshitrj.in/mcp',
+};
 
 export const hashscan = (net: Net, kind: 'account' | 'contract' | 'topic' | 'token' | 'transaction', id: string) =>
   `https://hashscan.io/${net}/${kind}/${id}`;

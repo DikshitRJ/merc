@@ -1,6 +1,6 @@
 /** Merc public dashboard: explainer, figures, vault calls, HCS feeds and market. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CONFIG, TOPIC_ORDER, hashscan, type Net, type TopicKey } from './config';
+import { CONFIG, REPO, TOPIC_ORDER, hashscan, type Net, type TopicKey } from './config';
 import { balance, callValue, market, topicMessages, vaultState, vaultTrades } from './lib/mirror';
 import { usePoll } from './lib/usePoll';
 import { ago, units, NONE } from './lib/format';
@@ -10,6 +10,7 @@ import Trades from './components/Trades';
 import Feeds, { type Topics } from './components/Feeds';
 import Market from './components/Market';
 import ProofTrade from './components/ProofTrade';
+import Api from './components/Api';
 import { Ext, GitHubIcon } from './components/Icon';
 
 function readUrl(): { net: Net; tab: TopicKey } {
@@ -117,8 +118,9 @@ export default function App() {
             {cfg.vault ? <Ext href={hashscan(net, 'contract', cfg.vault)}>Vault</Ext> : <span className="muted">Vault not deployed</span>}
             <Ext href={hashscan(net, 'account', cfg.agent)}>Agent</Ext>
             <Ext href={hashscan(net, 'account', cfg.guardian)}>Guardian</Ext>
+            <a className="ext" href="#api">API</a>
           </nav>
-          <a className="btn-outline" href="https://github.com/DikshitRJ/merc" target="_blank" rel="noreferrer noopener">
+          <a className="btn-outline" href={REPO} target="_blank" rel="noreferrer noopener">
             <GitHubIcon />
             <span>GitHub</span>
           </a>
@@ -142,18 +144,35 @@ export default function App() {
             </p>
           </header>
           <Stats stats={stats} />
+          {cfg.vault && (
+            <p className="vault-links small">
+              <Ext href={hashscan(net, 'contract', cfg.vault)}>Vault contract <span className="mono">{cfg.vault}</span></Ext>
+              <Ext href={hashscan(net, 'contract', cfg.vaultEvm)}>EVM <span className="mono">{cfg.vaultEvm.slice(0, 10)}…{cfg.vaultEvm.slice(-6)}</span></Ext>
+              {cfg.shareToken && <Ext href={hashscan(net, 'token', cfg.shareToken)}>mHBAR share token <span className="mono">{cfg.shareToken}</span></Ext>}
+            </p>
+          )}
         </section>
 
         <ProofTrade />
         <Trades net={net} poll={trades} vaultId={cfg.vault} onTestnet={toTestnet} />
         <Feeds net={net} cfg={cfg} poll={topics} tab={tab} setTab={(t) => go({ tab: t })} onTestnet={toTestnet} />
         <Market poll={mkt} poolHref={hashscan(net, 'contract', cfg.pool)} rateHref={hashscan(net, 'contract', cfg.stader || cfg.staderEvm)} />
+        <Api />
       </main>
 
       <footer className="footer">
         <div className="container footer-in">
           <p>Read-only. Every figure comes from the public Hedera mirror node in your browser.</p>
-          <p className="muted">HBARX <span className="mono">{cfg.hbarx}</span>, pool <span className="mono">{cfg.pool}</span>, agent <span className="mono">{cfg.agent}</span></p>
+          <nav className="footer-links" aria-label="Accounts and contracts on HashScan">
+            <Ext href={hashscan(net, 'account', cfg.agent)}>Agent <span className="mono">{cfg.agent}</span></Ext>
+            <Ext href={hashscan(net, 'account', cfg.guardian)}>Guardian <span className="mono">{cfg.guardian}</span></Ext>
+            {cfg.vault && <Ext href={hashscan(net, 'contract', cfg.vault)}>Vault <span className="mono">{cfg.vault}</span></Ext>}
+            <Ext href={hashscan(net, 'token', cfg.hbarx)}>HBARX <span className="mono">{cfg.hbarx}</span></Ext>
+            <Ext href={hashscan(net, 'contract', cfg.pool)}>SaucerSwap pool <span className="mono">{cfg.pool}</span></Ext>
+            <Ext href={hashscan(net, 'contract', cfg.stader || cfg.staderEvm)}>Stader <span className="mono">{cfg.stader || cfg.staderEvm.slice(0, 10) + '…'}</span></Ext>
+            <Ext href={REPO}>GitHub</Ext>
+            <a className="ext" href="#api">API for agents</a>
+          </nav>
         </div>
       </footer>
     </>
