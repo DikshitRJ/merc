@@ -76,6 +76,7 @@ cf-aig-gateway-id: {CF_GATEWAY_ID}
 
 - The client also reads the answer inside the Cloudflare v4 envelope (`{"success": true, "errors": [], "result": {...}}`). `success: false` or a non-empty `errors` is a provider error that keeps Cloudflare's messages.
 - The token needs Account > Workers AI > Read. Jev is a third-party model: Cloudflare bills it from Unified Billing credits, not through x402.
+- Local option: Laya (Convai Innovations, 421M, Apache 2.0) runs in Ollama 0.40+ (`ollama pull laya`) at `POST /v1/systemone`. It takes TypeSafe's native body `{model, state, questions}` and returns the same `answers`. Set `DECISION_API=typesafe`, `DECISION_BASE_URL=http://localhost:11434`, `DECISION_PATH=/v1/systemone`, `DECISION_MODEL=laya`. Laya gives each question a 512-token budget, so long snapshots are cut. Its zero-shot accuracy is about 65% (Convai's figure), so use it to test the pipeline, not to trade.
 
 - `JevClient` reads each probability from the digits of the JSON number, with six digits after the point. It uses no floats. The result is a ppm integer ([`ppm_of`](../agent/crates/merc-models/src/jev.rs)).
 - `{{r_min}}` and `{{horizon_hours}}` in `judge.json` are filled in from the snapshot and `JUDGE_HORIZON_HOURS` before the call.

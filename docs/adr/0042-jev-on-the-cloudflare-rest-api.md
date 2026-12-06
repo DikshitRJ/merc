@@ -21,3 +21,4 @@ ADR 0029 built `JevClient` on a guessed wire format: `POST {gateway}/decide` wit
 - Cloudflare bills Jev from Unified Billing credits. x402 stays wired but pays nothing while a token is set.
 - This supersedes the wire-format line of ADR 0029. The rest of ADR 0029 stands.
 - `jev_answers_on_cloudflare` (ignored) checks the live API with a real token.
+- `DECISION_API=typesafe` sends TypeSafe's flat body instead (issue 83). Ollama serves the local Laya model that way, so tests run with no Cloudflare credits.
