@@ -54,18 +54,28 @@ Questions live in `prompts/decisions/*.json`:
 | `triage.json` | every tick | Observe snapshot |
 | `judge.json` | after Investigate | snapshot + evidence summary + r_min + horizon |
 
-Wire format (assumed, see [open items](#9-open-items)):
+Wire format: the Cloudflare REST API ([Jev model page](https://developers.cloudflare.com/ai-gateway/models/typesafe/jev/), [ADR 0042](adr/0042-jev-on-the-cloudflare-rest-api.md)):
 
 ```json
-POST {DECISION_BASE_URL}{DECISION_PATH}
-{ "model": "typesafe/jev", "state": { }, "questions": { "needs_decision": { "type": "noul" } } }
+POST {DECISION_BASE_URL}{DECISION_PATH}      (https://api.cloudflare.com/client/v4/accounts/{id}/ai/run)
+Authorization: Bearer {DECISION_API_KEY or LLM_API_KEY}
+cf-aig-gateway-id: {CF_GATEWAY_ID}
+{ "model": "typesafe/jev",
+  "input": { "state": { }, "questions": { "needs_decision": { "type": "noul", "instructions": "..." } } } }
 
-{ "answers": {
-    "needs_decision": { "p": 0.94 },
-    "urgency":        { "probs": [0.0, 0.1, 0.2, 0.7] },
-    "seller_label":   { "probs": { "forced_liquidation": 0.91 } },
-    "rate_holds":     { "p": 0.97 } } }
+{ "model": "jev-1.13.0",
+  "answers": {
+    "needs_decision": { "type": "noul", "noul": 0.94 },
+    "urgency":        { "type": "score", "score": 2.6, "confidence": 0.7,
+                        "probabilities": { "0": 0, "1": 0.1, "2": 0.2, "3": 0.7 } },
+    "seller_label":   { "type": "choice", "choice": "forced_liquidation", "confidence": 0.8,
+                        "probabilities": { "forced_liquidation": 0.91 } },
+    "rate_holds":     { "type": "noul", "noul": 0.97 } },
+  "usage": { "input_tokens": 426, "output_tokens": 73 } }
 ```
+
+- The client also reads the answer inside the Cloudflare v4 envelope (`{"success": true, "errors": [], "result": {...}}`). `success: false` or a non-empty `errors` is a provider error that keeps Cloudflare's messages.
+- The token needs Account > Workers AI > Read. Jev is a third-party model: Cloudflare bills it from Unified Billing credits, not through x402.
 
 - `JevClient` reads each probability from the digits of the JSON number, with six digits after the point. It uses no floats. The result is a ppm integer ([`ppm_of`](../agent/crates/merc-models/src/jev.rs)).
 - `{{r_min}}` and `{{horizon_hours}}` in `judge.json` are filled in from the snapshot and `JUDGE_HORIZON_HOURS` before the call.
@@ -186,6 +196,8 @@ Loading rules (`merc-models::prompts`):
 
 ## 7. Paying with x402
 
+
+- With an API key (`LLM_API_KEY`, `DECISION_API_KEY`), Cloudflare bills the account and sends no 402, so x402 pays nothing. The payer stays wired for providers that ask for payment. `X402_PAYER_PRIVATE_KEY` is still required; an unfunded key is enough.
 ```mermaid
 sequenceDiagram
     participant M as merc-models
@@ -243,5 +255,4 @@ All amounts are integer micro-USD (1e-6 USD). There are no floats.
 
 | Item | Detail |
 |---|---|
-| Jev wire format | The `POST {DECISION_BASE_URL}{DECISION_PATH}` request and the `answers` shape in section 2 are assumptions. `DECISION_PATH` is configurable. Check them against the Cloudflare AI Gateway x402 support for Jev ([PLAN.md](PLAN.md)) |
 | rig-core agents | The LLM client runs its own tool loop, because rig-core's HTTP layer cannot take the x402 middleware ([ADR 0029](adr/0029-model-clients-and-capped-x402-payer.md)) |

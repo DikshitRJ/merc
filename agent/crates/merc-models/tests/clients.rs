@@ -6,7 +6,9 @@
 //! Imports: `merc-models`, the shared mock in `tests/support`.
 //! Functions: `investigate_runs_tools_and_pays`, `frugal_uses_the_cheap_model`,
 //! `survival_makes_no_model_call`, `a_tool_round_rechecks_the_budget`, `tool_rounds_are_limited`, `plan_parses_and_retries_once`,
-//! `jev_triage_and_judge_read_probabilities`, `ppm_reading_is_exact`, `embedder_checks_size`.
+//! `jev_sends_the_cloudflare_run_envelope`, `jev_triage_and_judge_read_the_documented_answers`,
+//! `jev_refuses_the_old_shapes_and_cloudflare_errors`, `jev_answers_on_cloudflare` (ignored, live),
+//! `ppm_reading_is_exact`, `embedder_checks_size`.
 #![allow(
     clippy::unwrap_used,
     clippy::unused_async_trait_impl,
@@ -46,6 +48,8 @@ fn context() -> Value {
 
 struct Rig {
     mock: Arc<support::Mock>,
+    url: String,
+    payer_client: reqwest_middleware::ClientWithMiddleware,
     llm: CloudflareLlm,
     log: Arc<PaymentLog>,
     budget: Arc<merc_models::BudgetTracker>,
@@ -60,6 +64,8 @@ async fn rig(config: LlmConfig) -> Rig {
     let llm = CloudflareLlm::new(gateway.clone(), config, prompts(), Arc::clone(&budget));
     Rig {
         mock,
+        url,
+        payer_client: payer.client().clone(),
         llm,
         log,
         budget,
@@ -281,12 +287,19 @@ async fn plan_parses_and_retries_once() {
     assert!(matches!(err, ModelError::Decode(_)), "{err}");
 }
 
+/// A Jev client on the Cloudflare REST API shape: `/ai/run`, a Bearer token and the gateway id.
 fn jev(rig: &Rig) -> JevClient {
+    let gateway = Gateway::new(
+        rig.payer_client.clone(),
+        &rig.url,
+        Some("cf-token".to_owned()),
+    )
+    .with_header("cf-aig-gateway-id", "merc");
     JevClient::new(
-        rig.gateway.clone(),
+        gateway,
         JevConfig {
             model: "typesafe/jev".to_owned(),
-            path: "/decide".to_owned(),
+            path: "/ai/run".to_owned(),
             horizon_hours: 30,
         },
         prompts(),
@@ -294,30 +307,66 @@ fn jev(rig: &Rig) -> JevClient {
     )
 }
 
+/// The documented triage answer (developers.cloudflare.com/ai-gateway/models/typesafe/jev/).
+fn triage_answer() -> Value {
+    json!({"model": "jev-1.13.0", "answers": {
+        "needs_decision": {"type": "noul", "noul": 0.9412345678},
+        "urgency": {"type": "score", "score": 2.6, "confidence": 0.7,
+            "legend": {"0": "none", "1": "low", "2": "medium", "3": "high"},
+            "probabilities": {"0": 0, "1": 0.1, "2": 0.2, "3": 0.7}}},
+        "usage": {"input_tokens": 426, "output_tokens": 73}})
+}
+
 #[tokio::test]
-async fn jev_triage_and_judge_read_probabilities() {
+async fn jev_sends_the_cloudflare_run_envelope() {
     let rig = rig(llm_config()).await;
     let client = jev(&rig);
-    rig.mock.push(
-        "decide",
-        json!({"answers": {
-            "needs_decision": {"p": 0.9412345678},
-            "urgency": {"probs": [0.0, 0.1, 0.2, 0.7]}}}),
+    rig.mock.push("ai/run", triage_answer());
+    client.triage(&json!({"gap_bps": 80})).await.unwrap();
+    let sent = &rig.mock.bodies("ai/run")[0];
+    assert_eq!(sent["model"], "typesafe/jev");
+    assert_eq!(sent["input"]["state"]["gap_bps"], 80);
+    assert!(sent["input"]["questions"]["needs_decision"].is_object());
+    assert!(sent.get("state").is_none() && sent.get("questions").is_none());
+    assert_eq!(
+        rig.mock.auth.lock().unwrap()[0].as_deref(),
+        Some("Bearer cf-token")
     );
+    assert_eq!(
+        rig.mock.gateway_ids.lock().unwrap()[0].as_deref(),
+        Some("merc")
+    );
+}
+
+#[tokio::test]
+async fn jev_triage_and_judge_read_the_documented_answers() {
+    let rig = rig(llm_config()).await;
+    let client = jev(&rig);
+    rig.mock.push("ai/run", triage_answer());
     let triage = client.triage(&json!({"gap_bps": 80})).await.unwrap();
     assert_eq!(triage.p.get(), 941_234);
     assert_eq!(triage.urgency, Urgency::High);
-    let sent = &rig.mock.bodies("decide")[0];
-    assert_eq!(sent["model"], "typesafe/jev");
-    assert_eq!(sent["state"]["gap_bps"], 80);
-    assert!(sent["questions"]["needs_decision"].is_object());
 
+    // Urgency is a hint: without it the triage still stands, at low urgency.
     rig.mock.push(
-        "decide",
-        json!({"answers": {
-            "seller_label": {"probs": {
-                "forced_liquidation": 0.91, "market_panic": 0.05, "exploit_pattern": 0.04}},
-            "rate_holds": {"p": 0.55}}}),
+        "ai/run",
+        json!({"answers": {"needs_decision": {"type": "noul", "noul": 0.3}}}),
+    );
+    let triage = client.triage(&json!({})).await.unwrap();
+    assert_eq!(triage.p.get(), 300_000);
+    assert_eq!(triage.urgency, Urgency::Low);
+
+    // The Cloudflare v4 envelope: the answer sits under `result`.
+    rig.mock.push(
+        "ai/run",
+        json!({"success": true, "errors": [], "messages": [], "result": {
+            "model": "jev-1.13.0", "answers": {
+                "seller_label": {"type": "choice", "choice": "forced_liquidation",
+                    "confidence": 0.8, "probabilities": {
+                        "forced_liquidation": 0.91, "holder_leaving": 0, "arbitrage_bot": 0,
+                        "market_panic": 0.05, "unknown_fresh_wallet": 0,
+                        "exploit_pattern": 0.04}},
+                "rate_holds": {"type": "noul", "noul": 0.55}}}}),
     );
     let judge = client
         .judge(&json!({"r_min": "1.27"}), "evidence")
@@ -325,20 +374,86 @@ async fn jev_triage_and_judge_read_probabilities() {
         .unwrap();
     assert_eq!(judge.label, merc_domain::Label::ForcedLiquidation);
     assert_eq!(judge.p_raw.get(), 550_000);
-    let sent = &rig.mock.bodies("decide")[1];
-    assert_eq!(sent["state"]["evidence"], "evidence");
+    let sent = &rig.mock.bodies("ai/run")[2];
+    assert_eq!(sent["input"]["state"]["evidence"], "evidence");
     // The rate floor was written into the question text.
     assert!(
-        sent["questions"]["rate_holds"]["instructions"]
+        sent["input"]["questions"]["rate_holds"]["instructions"]
             .as_str()
             .unwrap()
             .contains("1.27")
     );
+}
 
-    // An answer without the label table fails.
-    rig.mock
-        .push("decide", json!({"answers": {"rate_holds": {"p": 0.5}}}));
+#[tokio::test]
+async fn jev_refuses_the_old_shapes_and_cloudflare_errors() {
+    let rig = rig(llm_config()).await;
+    let client = jev(&rig);
+    // The guessed shapes of the first client (`p`, `probs`) are not read any more.
+    rig.mock.push(
+        "ai/run",
+        json!({"answers": {
+            "seller_label": {"probs": {"forced_liquidation": 0.91}},
+            "rate_holds": {"p": 0.5}}}),
+    );
     assert!(client.judge(&json!({}), "e").await.is_err());
+    rig.mock.push(
+        "ai/run",
+        json!({"answers": {"needs_decision": {"p": 0.9}, "urgency": {"probs": [0, 0, 0, 1]}}}),
+    );
+    assert!(client.triage(&json!({})).await.is_err());
+
+    // `success: false` is a provider error that keeps Cloudflare's message.
+    rig.mock.push(
+        "ai/run",
+        json!({"success": false, "result": null,
+            "errors": [{"code": 10000, "message": "Authentication error"}]}),
+    );
+    let err = client.triage(&json!({})).await.unwrap_err();
+    assert!(
+        matches!(&err, ModelError::Provider(t) if t.contains("Authentication error")),
+        "{err}"
+    );
+}
+
+/// One real call to Jev on the Cloudflare REST API. Needs `CF_ACCOUNT_ID` and
+/// `DECISION_API_KEY` (a token with Workers AI Read) and Unified Billing credits.
+/// Run: `cargo test -p merc-models --test clients -- --ignored jev_answers_on_cloudflare`.
+#[tokio::test]
+#[ignore = "calls the paid Cloudflare API"]
+async fn jev_answers_on_cloudflare() {
+    let account = std::env::var("CF_ACCOUNT_ID").unwrap();
+    let key = std::env::var("DECISION_API_KEY").unwrap();
+    let (log, budget) = (Arc::new(PaymentLog::default()), budget());
+    let payer = payer(&log, &budget);
+    let base = format!("https://api.cloudflare.com/client/v4/accounts/{account}");
+    let mut gateway = Gateway::new(payer.client().clone(), &base, Some(key));
+    if let Ok(id) = std::env::var("CF_GATEWAY_ID") {
+        gateway = gateway.with_header("cf-aig-gateway-id", &id);
+    }
+    let client = JevClient::new(
+        gateway,
+        JevConfig {
+            model: std::env::var("DECISION_MODEL").unwrap_or_else(|_| "typesafe/jev".to_owned()),
+            path: "/ai/run".to_owned(),
+            horizon_hours: 30,
+        },
+        prompts(),
+        Arc::clone(&budget),
+    );
+    let snapshot = json!({"token": "HBARX", "redemption_rate": "1.3000", "pool_price": "1.2810",
+        "gap_bps": 146, "recent_swaps": [{"side": "sell", "hbarx": "25000"}]});
+    let triage = client.triage(&snapshot).await.unwrap();
+    assert!(triage.p.get() <= 1_000_000);
+    let judge = client
+        .judge(
+            &json!({"r_min": "1.27"}),
+            "One wallet sold 25000 HBARX in three chunks.",
+        )
+        .await
+        .unwrap();
+    assert!(judge.p_raw.get() <= 1_000_000);
+    assert!(log.drain().is_empty(), "an API key needs no x402 payment");
 }
 
 #[test]

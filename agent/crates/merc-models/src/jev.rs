@@ -5,8 +5,10 @@
 //! numbers and are turned into ppm integers by reading the digits, never through floats. In
 //! Survival and Wind-down the client makes no call.
 //!
-//! The wire format is an assumption (see docs/MODELS.md, open items): `POST {base}{path}` with
-//! `{model, state, questions}`, answered by `{answers: {name: ...}}`.
+//! The wire format is the Cloudflare REST API (`POST {base}/ai/run`, docs/MODELS.md section 2):
+//! `{model, input: {state, questions}}`, answered by `{answers: {name: ...}}`, bare or inside
+//! the v4 envelope `{success, errors, result}`. A `noul` answer holds its probability in
+//! `noul`; `choice` and `score` answers hold theirs in `probabilities`.
 //!
 //! Imports: [`crate::Gateway`], [`crate::PromptStore`], [`crate::BudgetTracker`], `merc-domain`.
 //! Exports: [`JevConfig`], [`JevClient`], [`ppm_of`].
@@ -28,7 +30,7 @@ use crate::{
 pub struct JevConfig {
     /// `DECISION_MODEL`.
     pub model: String,
-    /// The endpoint path after the base URL (`DECISION_PATH`, default `/decide`).
+    /// The endpoint path after the base URL (`DECISION_PATH`, default `/ai/run`).
     pub path: String,
     /// `JUDGE_HORIZON_HOURS`, for the `{{horizon_hours}}` placeholder of the questions.
     pub horizon_hours: u32,
@@ -114,47 +116,75 @@ impl JevClient {
             serde_json::from_str(&text).map_err(|e| ModelError::Decode(e.to_string()))?;
         let body = json!({
             "model": self.config.model,
-            "state": state,
-            "questions": questions.get("questions"),
+            "input": {"state": state, "questions": questions.get("questions")},
         });
         let ctx = CallContext {
             kind: PaymentKind::Decision,
             model: self.config.model.clone(),
             tick_id: None,
         };
-        let mut answer = self.gateway.post(&self.config.path, &body, ctx).await?;
-        match answer.get_mut("answers") {
-            Some(answers) => Ok(answers.take()),
-            None => Err(ModelError::Decode("no answers".to_owned())),
-        }
+        let answer = self.gateway.post(&self.config.path, &body, ctx).await?;
+        answers_of(answer)
     }
 }
 
-/// The probability of a `noul` answer: `{p}` or a bare number.
+/// The `answers` object of a reply, bare or inside the Cloudflare v4 envelope.
+///
+/// # Errors
+/// [`ModelError::Provider`] when the envelope says `success: false` or lists errors (their
+/// messages are kept). [`ModelError::Decode`] when there is no `answers` object.
+fn answers_of(mut reply: Value) -> Result<Value, ModelError> {
+    let errors = reply
+        .get("errors")
+        .and_then(Value::as_array)
+        .filter(|e| !e.is_empty());
+    if reply.get("success") == Some(&Value::Bool(false)) || errors.is_some() {
+        let text = errors.map_or_else(String::new, |e| {
+            e.iter()
+                .map(|x| x.get("message").and_then(Value::as_str).unwrap_or("error"))
+                .collect::<Vec<_>>()
+                .join("; ")
+        });
+        return Err(ModelError::Provider(format!(
+            "decision model refused: {text}"
+        )));
+    }
+    if reply.get("answers").is_none()
+        && let Some(result) = reply.get_mut("result")
+    {
+        reply = result.take();
+    }
+    match reply.get_mut("answers") {
+        Some(answers) if answers.is_object() => Ok(answers.take()),
+        _ => Err(ModelError::Decode("no answers".to_owned())),
+    }
+}
+
+/// The probability of a `noul` answer, read from its `noul` field.
 fn noul(answers: &Value, name: &str) -> Result<Prob, ModelError> {
-    let answer = answers
+    let value = answers
         .get(name)
-        .ok_or_else(|| ModelError::Decode(format!("no answer for {name}")))?;
-    ppm_of(answer.get("p").unwrap_or(answer))
+        .and_then(|a| a.get("noul"))
+        .ok_or_else(|| ModelError::Decode(format!("no noul answer for {name}")))?;
+    ppm_of(value)
 }
 
 /// The urgency of a `score` answer: the most likely of four levels (none, low, medium, high).
+///
+/// `probabilities` maps level indexes (`"0"` to `"3"`) to probabilities. On a tie the higher
+/// level wins. Urgency is a hint, not a gate, so a missing answer reads as low.
 fn urgency(answers: &Value) -> Urgency {
-    let probs = answers
-        .pointer("/urgency/probs")
-        .and_then(Value::as_array)
-        .map(|levels| {
+    let top = answers
+        .pointer("/urgency/probabilities")
+        .and_then(Value::as_object)
+        .and_then(|levels| {
             levels
                 .iter()
-                .map(|v| ppm_of(v).map_or(0, Prob::get))
-                .collect::<Vec<_>>()
+                .filter_map(|(k, v)| {
+                    Some((k.parse::<usize>().ok()?, ppm_of(v).map_or(0, Prob::get)))
+                })
+                .max_by_key(|(i, p)| (*p, *i))
         })
-        .unwrap_or_default();
-    let top = probs
-        .iter()
-        .enumerate()
-        .rev()
-        .max_by_key(|(_, p)| **p)
         .map_or(0, |(i, _)| i);
     match top {
         3 => Urgency::High,
@@ -185,9 +215,9 @@ impl DecisionModel for JevClient {
         let state = json!({"snapshot": snapshot, "evidence": evidence, "r_min": r_min});
         let answers = self.ask("judge", &state, r_min).await?;
         let probs = answers
-            .pointer("/seller_label/probs")
+            .pointer("/seller_label/probabilities")
             .and_then(Value::as_object)
-            .ok_or_else(|| ModelError::Decode("no seller_label probs".to_owned()))?;
+            .ok_or_else(|| ModelError::Decode("no seller_label probabilities".to_owned()))?;
         let mut label_probs = LabelProbs::new();
         for label in Label::ALL {
             let key = serde_json::to_value(label).map_err(|e| ModelError::Decode(e.to_string()))?;

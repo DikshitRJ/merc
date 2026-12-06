@@ -45,3 +45,4 @@ Each record explains one decision: the context, what we chose and what follows f
 | [0039](0039-hts-calls-go-out-with-cast.md) | HTS and HSS calls go out with cast, not forge | Accepted |
 | [0040](0040-bands-stay-on-one-side-of-the-pool-price.md) | Bands stay on one side of the pool price | Accepted |
 | [0041](0041-mint-fee-in-hbar.md) | The mint fee is paid in HBAR through multicall | Accepted |
+| [0042](0042-jev-on-the-cloudflare-rest-api.md) | Jev runs on the Cloudflare REST API with an API token | Accepted |

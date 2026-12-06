@@ -104,7 +104,7 @@ Never cut: the watchdog, the dead man's switch, commit-before-execute, the Lean 
 | Does Stader `stake()` and `unStake()` work when called from a contract? | fork test on day 1 | contracts |
 | Exact HIP-1215 `scheduleCall` signature and fee on testnet | read `hedera-smart-contracts`, test call | contracts |
 | Do SaucerSwap V2 position NFTs need explicit association by the vault? | fork test | contracts |
-| Cloudflare AI Gateway x402 support for Jev and Workers AI models | one paid call from `merc-models` | agent |
+| Cloudflare AI Gateway x402 support for Jev and Workers AI models | answered for Jev: an API token on the REST API, no x402 ([ADR 0042](adr/0042-jev-on-the-cloudflare-rest-api.md)). Live check: `jev_answers_on_cloudflare` | agent |
 | graph-flow 0.8 session storage with JSONB size limits | integration test with a large TickState | agent |
 | Real HBARX sell flow size and frequency | `scripts/measure_flow` over the mirror node | research |
 
