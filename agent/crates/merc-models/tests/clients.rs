@@ -251,6 +251,45 @@ fn plan_context() -> Value {
     })
 }
 
+/// A 429 or 5xx answer is retried twice; a 4xx is final.
+#[tokio::test]
+async fn the_gateway_retries_busy_and_server_errors_only() {
+    let rig = rig(llm_config()).await;
+    let tools = TestTools::new(&["get_rates"], &json!({}));
+    rig.mock.fail("chat/completions", 500);
+    rig.mock.fail("chat/completions", 429);
+    rig.mock.push("chat/completions", chat_text("Recovered."));
+    let summary = rig
+        .llm
+        .investigate(LlmStep::Investigate, &context(), &tools)
+        .await
+        .unwrap();
+    assert_eq!(summary, "Recovered.");
+    assert_eq!(rig.mock.bodies("chat/completions").len(), 3);
+
+    // Three server errors in a row: the step fails after the second retry.
+    for _ in 0..3 {
+        rig.mock.fail("chat/completions", 503);
+    }
+    let err = rig
+        .llm
+        .investigate(LlmStep::Investigate, &context(), &tools)
+        .await
+        .unwrap_err();
+    assert!(format!("{err}").contains("503"), "{err}");
+    assert_eq!(rig.mock.bodies("chat/completions").len(), 6);
+
+    // A bad request is final.
+    rig.mock.fail("chat/completions", 400);
+    let err = rig
+        .llm
+        .investigate(LlmStep::Investigate, &context(), &tools)
+        .await
+        .unwrap_err();
+    assert!(format!("{err}").contains("400"), "{err}");
+    assert_eq!(rig.mock.bodies("chat/completions").len(), 7);
+}
+
 #[tokio::test]
 async fn plan_parses_and_retries_once() {
     let rig = rig(llm_config()).await;

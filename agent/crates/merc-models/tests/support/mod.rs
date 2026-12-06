@@ -42,6 +42,8 @@ pub struct Mock {
     pub auth: Mutex<Vec<Option<String>>>,
     /// `cf-aig-gateway-id` headers of served requests.
     pub gateway_ids: Mutex<Vec<Option<String>>>,
+    /// Scripted error statuses by path, served before the scripted answers.
+    pub failures: Mutex<HashMap<String, VecDeque<u16>>>,
 }
 
 impl Mock {
@@ -53,6 +55,16 @@ impl Mock {
             .entry(path.to_owned())
             .or_default()
             .push_back(answer);
+    }
+
+    /// Queues an error status for `path`, served before any queued answer.
+    pub fn fail(&self, path: &str, status: u16) {
+        self.failures
+            .lock()
+            .unwrap()
+            .entry(path.to_owned())
+            .or_default()
+            .push_back(status);
     }
 
     /// Bodies served for `path`.
@@ -109,6 +121,15 @@ async fn handle(
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned),
     );
+    let failure = mock
+        .failures
+        .lock()
+        .unwrap()
+        .get_mut(&path)
+        .and_then(VecDeque::pop_front);
+    if let Some(code) = failure {
+        return (StatusCode::from_u16(code).unwrap(), "scripted failure").into_response();
+    }
     let next = mock
         .script
         .lock()
