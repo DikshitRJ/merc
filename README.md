@@ -208,7 +208,7 @@ Hackathon build. The contracts are not audited. The mainnet vault holds the team
 
 ## License
 
-[MIT](LICENSE).
+[GNU GPL v3](LICENSE) (GPL-3.0-only).
 
 ## Acknowledgements
 
