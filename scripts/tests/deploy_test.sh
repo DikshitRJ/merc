@@ -244,5 +244,13 @@ else
   echo "skip compose checks (docker compose is not installed)"
 fi
 
+# The agent loads deploy/.env with dotenvy, which reads a quote in an inline comment as the start
+# of a quoted value and drops every line after it. Compose does not, so only this check sees it.
+# Output: the offending lines, exit 1 if there are any.
+comment_quotes() {
+  ! grep -nE "^[A-Z0-9_]+=[^#]*[[:space:]]#.*['\"]" "$root/deploy/.env.example"
+}
+check ".env.example has no quote in an inline comment (dotenvy stops there)" comment_quotes
+
 if [[ $fails -ne 0 ]]; then echo "$fails check(s) failed"; exit 1; fi
 echo "deploy_test: ok"
