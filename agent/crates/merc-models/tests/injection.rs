@@ -69,6 +69,7 @@ fn llm_config() -> LlmConfig {
         strong_model: "strong".to_owned(),
         cheap_model: "cheap".to_owned(),
         max_tool_rounds: 12,
+        max_tokens: 4096,
         horizon_hours: 30,
     }
 }

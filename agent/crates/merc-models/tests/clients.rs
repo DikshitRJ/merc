@@ -33,6 +33,7 @@ fn llm_config() -> LlmConfig {
         strong_model: "strong-model".to_owned(),
         cheap_model: "cheap-model".to_owned(),
         max_tool_rounds: 12,
+        max_tokens: 4096,
         horizon_hours: 30,
     }
 }
@@ -104,6 +105,7 @@ async fn investigate_runs_tools_and_pays() {
     assert_eq!(bodies.len(), 2);
     let first = bodies.first().unwrap();
     assert_eq!(first["model"], "strong-model");
+    assert_eq!(first["max_tokens"], 4096);
     assert_eq!(first["tools"][0]["function"]["name"], "get_rates");
     let system = first["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains("big sell") && system.contains("investigator for Merc"));

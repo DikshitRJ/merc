@@ -36,6 +36,9 @@ pub struct LlmConfig {
     pub cheap_model: String,
     /// `LLM_MAX_TOOL_ROUNDS`: tool rounds per step.
     pub max_tool_rounds: u32,
+    /// `LLM_MAX_TOKENS`: output tokens per request, reasoning included. Workers AI cuts
+    /// gpt-oss short (`finish_reason: length`, no text) without it.
+    pub max_tokens: u32,
     /// `JUDGE_HORIZON_HOURS`: used when the context does not say.
     pub horizon_hours: u32,
 }
@@ -251,7 +254,11 @@ impl CloudflareLlm {
                 return Err(ModelError::Budget(mode.as_str().to_owned()));
             }
             let allow_tools = tool_rounds < self.config.max_tool_rounds && !defs.is_empty();
-            let mut body = json!({"model": model, "messages": messages});
+            let mut body = json!({
+                "model": model,
+                "messages": messages,
+                "max_tokens": self.config.max_tokens,
+            });
             if let (true, Some(map)) = (allow_tools, body.as_object_mut()) {
                 map.insert("tools".to_owned(), Value::Array(defs.clone()));
                 map.insert("tool_choice".to_owned(), json!("auto"));
