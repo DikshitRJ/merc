@@ -1,15 +1,14 @@
 # Images: build the agent and lean-checker images, scan them, and publish them to GHCR.
-# Pull requests build and scan only. A push to development or main also pushes the images, with
-# SBOM and provenance attestations, and signs each pushed digest with cosign (keyless).
+# Only a push to main runs it (ADR 0043). It pushes the images with SBOM and provenance
+# attestations and signs each pushed digest with cosign (keyless). Other branches and pull
+# requests build no image.
 # Every action is pinned by commit SHA. The top-level token is read-only; only the publish job can
 # write packages or ask for an OIDC token.
 name: images
 
 on:
   push:
-    branches: [development, main]
-  pull_request:
-    branches: ["**"]
+    branches: [main]
 
 permissions:
   contents: read
@@ -81,7 +80,7 @@ jobs:
             exit 1
           fi
 
-  # Phase B: push and sign. Only on a push to development or main, and only after phase A passed.
+  # Phase B: push and sign. Only on a push to main, and only after phase A passed.
   publish:
     name: "publish: ${{ matrix.image }}"
     needs: build-scan

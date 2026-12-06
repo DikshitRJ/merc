@@ -12,7 +12,7 @@
 ## Decision
 
 - `.github/workflows/images.yml` builds the agent and lean-checker images on every push and pull request. Pull requests build and scan only.
-- A push to `development` or `main` publishes `ghcr.io/<owner>/merc-agent` and `ghcr.io/<owner>/merc-lean-checker`. Tags: the commit sha, the branch name, and `latest` on `main`.
+- A push to `development` or `main` publishes `ghcr.io/<owner>/merc-agent` and `ghcr.io/<owner>/merc-lean-checker`. Tags: the commit sha, the branch name, and `latest` on `main`. (Superseded: images build on `main` only, [ADR 0043](0043-images-build-on-main-only.md).)
 - Trivy scans each image before the push. A fixable HIGH or CRITICAL vulnerability fails the job. Any secret fails the job.
 - The publish job pushes with SBOM and provenance attestations and signs each pushed digest with keyless cosign. Only this job has `packages: write` and `id-token: write`.
 - Every action is pinned by commit SHA. Both Dockerfiles pin base images by digest.

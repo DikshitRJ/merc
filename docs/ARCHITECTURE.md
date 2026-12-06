@@ -645,14 +645,13 @@ stateDiagram-v2
 
 ### 10.1 Images
 
-`.github/workflows/images.yml` builds, scans, publishes and signs the two images. See ADR [0035](adr/0035-hardened-images-on-ghcr.md).
+`.github/workflows/images.yml` builds, scans, publishes and signs the two images on a push to `main` only. See ADRs [0035](adr/0035-hardened-images-on-ghcr.md) and [0043](adr/0043-images-build-on-main-only.md).
 
 ```mermaid
 flowchart LR
-    E["push or pull request"] --> B["build both images"]
+    E["push to main"] --> B["build both images"]
     B --> T["Trivy: fixable HIGH and CRITICAL,&lt;br/&gt;any secret"]
-    T -->|"pull request"| D["stop: nothing is pushed"]
-    T -->|"push to development or main"| P["push to GHCR&lt;br/&gt;SBOM + provenance"]
+    T --> P["push to GHCR&lt;br/&gt;SBOM + provenance"]
     P --> C["cosign sign the digest"]
 ```
 
@@ -661,7 +660,7 @@ flowchart LR
 | `ghcr.io/<owner>/merc-agent` | `deploy/Dockerfile.agent` | repository root | `merc run` as uid 10001 |
 | `ghcr.io/<owner>/merc-lean-checker` | `proofs/checker/Dockerfile` | `proofs/` | `lean-checker` as uid 10001 |
 
-- Tags: commit sha, branch name, and `latest` on `main`.
+- Tags: commit sha, `main`, and `latest`. Pull requests and other branches build no image.
 - Verify a signature: `cosign verify ghcr.io/<owner>/merc-agent@<digest> --certificate-identity-regexp 'https://github.com/<owner>/merc/.github/workflows/images.yml@.*' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
 - Base images and actions are pinned by digest or commit SHA. Bump them by hand.
 - No secret enters an image. `.dockerignore` keeps `.env*`, keys and keystores out of the build context. Trivy and a `docker history` check fail the build if a secret appears.
