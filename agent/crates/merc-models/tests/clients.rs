@@ -478,6 +478,16 @@ async fn jev_triage_and_judge_read_the_documented_answers() {
             .unwrap()
             .contains("1.27")
     );
+
+    // Live Cloudflare replies wrap the answer twice: the v4 envelope, then the job result.
+    rig.mock.push(
+        "ai/run",
+        json!({"success": true, "errors": [], "messages": [], "result": {
+            "state": "Completed", "result": {"model": "jev-1.13.0", "answers": {
+                "needs_decision": {"type": "noul", "noul": 0.99}}}}}),
+    );
+    let triage = client.triage(&json!({})).await.unwrap();
+    assert_eq!(triage.p.get(), 990_000);
 }
 
 #[tokio::test]
@@ -578,6 +588,8 @@ async fn embedder_checks_size() {
         vec![0.25, -0.5, 1.0]
     );
     assert_eq!(rig.mock.bodies("embeddings")[0]["model"], "bge-m3");
+    // OpenAI models return their full size unless asked for EMBEDDING_DIM values.
+    assert_eq!(rig.mock.bodies("embeddings")[0]["dimensions"], 3);
     rig.mock
         .push("embeddings", json!({"data": [{"embedding": [0.25]}]}));
     assert!(matches!(

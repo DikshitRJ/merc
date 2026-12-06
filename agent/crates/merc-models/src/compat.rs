@@ -432,7 +432,7 @@ impl Embedder for CloudflareEmbedder {
             model: self.model.clone(),
             tick_id: None,
         };
-        let body = json!({"model": self.model, "input": text});
+        let body = json!({"model": self.model, "input": text, "dimensions": self.dim});
         let answer = self.gateway.post("embeddings", &body, ctx).await?;
         let vector = answer
             .pointer("/data/0/embedding")

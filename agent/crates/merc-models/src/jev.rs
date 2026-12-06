@@ -134,7 +134,8 @@ impl JevClient {
     }
 }
 
-/// The `answers` object of a reply, bare or inside the Cloudflare v4 envelope.
+/// The `answers` object of a reply, bare or under one or more `result` levels (the Cloudflare
+/// v4 envelope, then the job result `{state, result}` of live replies).
 ///
 /// # Errors
 /// [`ModelError::Provider`] when the envelope says `success: false` or lists errors (their
@@ -155,7 +156,7 @@ fn answers_of(mut reply: Value) -> Result<Value, ModelError> {
             "decision model refused: {text}"
         )));
     }
-    if reply.get("answers").is_none()
+    while reply.get("answers").is_none()
         && let Some(result) = reply.get_mut("result")
     {
         reply = result.take();
