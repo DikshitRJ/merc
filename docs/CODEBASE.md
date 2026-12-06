@@ -817,6 +817,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `web/package.json`
 - `web/tsconfig.json`
 - `web/vite.config.ts`
+- `web/wrangler.jsonc`
 
 **`web/.hallmark/`**
 
@@ -840,6 +841,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `web/src/components/Feeds.tsx` - HCS topic feeds: one tab per configured topic, decoded and summarised.
 - `web/src/components/Icon.tsx`
 - `web/src/components/Market.tsx` - SaucerSwap pool price against the Stader redemption rate.
+- `web/src/components/ProofTrade.tsx` - The first end-to-end trade on testnet: a Lean-proved buy band set on the vault.
 - `web/src/components/State.tsx`
 - `web/src/components/Stats.tsx` - Headline figures: vault value, share price, P&L, activity counts, agent balance.
 - `web/src/components/Trades.tsx` - Vault contract calls, decoded by selector, with an activity chart.

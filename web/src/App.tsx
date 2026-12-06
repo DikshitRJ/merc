@@ -9,7 +9,8 @@ import Stats, { hbar, type Stat } from './components/Stats';
 import Trades from './components/Trades';
 import Feeds, { type Topics } from './components/Feeds';
 import Market from './components/Market';
-import { Ext } from './components/Icon';
+import ProofTrade from './components/ProofTrade';
+import { Ext, GitHubIcon } from './components/Icon';
 
 function readUrl(): { net: Net; tab: TopicKey } {
   const q = new URLSearchParams(location.search);
@@ -87,7 +88,7 @@ export default function App() {
         : { label: 'Vault NAV', value: nav == null ? 'Unavailable' : hbar(nav), unit: nav == null ? undefined : 'HBAR', muted: nav == null, loading: vaultLoading, note: unavailable(navErr) },
       noVault
         ? { label: 'Share price', value: NONE, muted: true, note: 'mHBAR, par 1.00' }
-        : { label: 'Share price', value: sp == null ? 'Unavailable' : units(sp, 8, 6), unit: sp == null ? undefined : 'HBAR', muted: sp == null, loading: vaultLoading, note: sp == null ? unavailable(v && !v.sharePrice.ok ? v.sharePrice.error : null) : 'per mHBAR, par 1.00' },
+        : { label: 'Share price', value: sp == null ? 'Unavailable' : units(sp, 8, 4), unit: sp == null ? undefined : 'HBAR', muted: sp == null, loading: vaultLoading, note: sp == null ? unavailable(v && !v.sharePrice.ok ? v.sharePrice.error : null) : 'per mHBAR, par 1.00' },
       {
         label: 'Net P&L',
         value: pnl == null ? NONE : (pnl > 0n ? '+' : '') + hbar(pnl),
@@ -117,6 +118,10 @@ export default function App() {
             <Ext href={hashscan(net, 'account', cfg.agent)}>Agent</Ext>
             <Ext href={hashscan(net, 'account', cfg.guardian)}>Guardian</Ext>
           </nav>
+          <a className="btn-outline" href="https://github.com/DikshitRJ/merc" target="_blank" rel="noreferrer noopener">
+            <GitHubIcon />
+            <span>GitHub</span>
+          </a>
           <div className="seg" role="group" aria-label="Network">
             {(['mainnet', 'testnet'] as Net[]).map((n) => (
               <button key={n} type="button" aria-pressed={net === n} onClick={() => go({ net: n })}>{n}</button>
@@ -139,6 +144,7 @@ export default function App() {
           <Stats stats={stats} />
         </section>
 
+        <ProofTrade />
         <Trades net={net} poll={trades} vaultId={cfg.vault} onTestnet={toTestnet} />
         <Feeds net={net} cfg={cfg} poll={topics} tab={tab} setTab={(t) => go({ tab: t })} onTestnet={toTestnet} />
         <Market poll={mkt} poolHref={hashscan(net, 'contract', cfg.pool)} rateHref={hashscan(net, 'contract', cfg.stader || cfg.staderEvm)} />

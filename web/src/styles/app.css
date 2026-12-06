@@ -27,6 +27,9 @@ html { scrollbar-color: var(--color-rule-2) var(--color-paper); }
 .ext { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--color-ink-2); text-decoration: none; border-bottom: 1px solid transparent; transition: color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out); }
 .ext:hover { color: var(--color-ink); border-bottom-color: var(--color-rule-2); }
 .ext .icon { flex: none; opacity: 0.7; }
+.btn-outline { display: inline-flex; align-items: center; gap: var(--space-xs); height: 36px; padding: 0 var(--space-sm); border: 1px solid var(--color-rule-2); border-radius: var(--radius-card); color: var(--color-ink); font-size: var(--text-sm); text-decoration: none; transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
+.btn-outline:hover { border-color: var(--color-ink-2); background: var(--color-paper-2); }
+.btn-outline:active { transform: translateY(1px); }
 .seg { display: inline-flex; border: 1px solid var(--color-rule-2); border-radius: var(--radius-card); padding: var(--space-3xs); }
 .seg button { appearance: none; background: none; border: 0; color: var(--color-muted); padding: 0 var(--space-sm); height: 30px; font-size: var(--text-sm); border-radius: 1px; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
 .seg button:hover { color: var(--color-ink); }
@@ -178,6 +181,21 @@ tbody tr:hover { background: var(--color-paper-2); }
 .m-raw pre { margin: 0; width: 100%; max-height: 360px; overflow: auto; background: var(--color-paper-2); border: 1px solid var(--color-rule); padding: var(--space-sm); font-size: 12px; line-height: 1.5; color: var(--color-ink-2); }
 .more { margin-top: var(--space-xs); }
 
+/* ---------- proof trade ---------- */
+.proof-figs { margin: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--color-rule); border-bottom: 1px solid var(--color-rule); }
+.proof-figs > div { padding: var(--space-md) var(--space-md) var(--space-md) 0; min-width: 0; }
+.proof-figs > div + div { border-left: 1px solid var(--color-rule); padding-left: var(--space-md); }
+.proof-figs dt { font-size: var(--text-sm); color: var(--color-muted); }
+.proof-figs dd { margin: var(--space-2xs) 0 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+.proof-figs dd.mono { color: var(--color-accent-text); }
+.proof-links { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); margin-top: var(--space-md); font-size: var(--text-sm); }
+@media (max-width: 60rem) {
+  .proof-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .proof-figs > div:nth-child(n) { border-left: 0; padding-left: 0; border-top: 1px solid var(--color-rule); }
+  .proof-figs > div:nth-child(even) { border-left: 1px solid var(--color-rule); padding-left: var(--space-md); }
+  .proof-figs > div:nth-child(-n + 2) { border-top: 0; }
+}
+
 /* ---------- market ---------- */
 .market { display: grid; gap: var(--space-lg); }
 .market-figs { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--color-rule); border-bottom: 1px solid var(--color-rule); }
@@ -232,7 +250,7 @@ button:disabled:hover { color: inherit; }
   .m-raw { padding-left: 0; }
   .feed-charts { grid-template-columns: minmax(0, 1fr); }
   .ids { display: none; }
-  .seg { margin-left: auto; }
+  .btn-outline { margin-left: auto; }
 }
 @media (max-width: 40rem) {
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
