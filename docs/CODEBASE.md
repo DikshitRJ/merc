@@ -808,4 +808,51 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `scripts/tests/images_test.sh` - Checks for the image pipeline (issue #61): hardened Dockerfiles, .dockerignore, hardened compose
 - `scripts/tests/ops_test.sh` - Integration test for scripts/ops.sh.
 - `scripts/tests/prompts_test.sh` - Checks the prompt, skill and config files against the code and docs they must agree with.
+
+**`web/`**
+
+- `web/.gitignore`
+- `web/index.html`
+- `web/package-lock.json`
+- `web/package.json`
+- `web/tsconfig.json`
+- `web/vite.config.ts`
+
+**`web/.hallmark/`**
+
+- `web/.hallmark/log.json`
+
+**`web/public/`**
+
+- `web/public/favicon.svg`
+
+**`web/src/`**
+
+- `web/src/App.tsx` - Merc public dashboard: explainer, figures, vault calls, HCS feeds and market.
+- `web/src/config.ts`
+- `web/src/main.tsx` - Entry: fonts, styles and the React root.
+- `web/src/selectors.ts` - Vault function and custom error selectors, generated from forge inspect MercVault.
+
+**`web/src/components/`**
+
+- `web/src/components/Charts.tsx` - Plain SVG charts: activity over time, label distribution, p_used over time.
+- `web/src/components/Explainer.tsx` - Looping diagram of one Merc tick: a dump below the redemption rate to a logged exit.
+- `web/src/components/Feeds.tsx` - HCS topic feeds: one tab per configured topic, decoded and summarised.
+- `web/src/components/Icon.tsx`
+- `web/src/components/Market.tsx` - SaucerSwap pool price against the Stader redemption rate.
+- `web/src/components/State.tsx`
+- `web/src/components/Stats.tsx` - Headline figures: vault value, share price, P&L, activity counts, agent balance.
+- `web/src/components/Trades.tsx` - Vault contract calls, decoded by selector, with an activity chart.
+
+**`web/src/lib/`**
+
+- `web/src/lib/format.ts` - Exact formatting of fixed-point integers (no floats for money) and of times.
+- `web/src/lib/mirror.ts` - Mirror node reads: contract results, HCS topics, eth_call, balances, pool price.
+- `web/src/lib/usePoll.ts` - Polls an async loader every POLL_MS and restarts when the key changes.
+
+**`web/src/styles/`**
+
+- `web/src/styles/app.css`
+- `web/src/styles/base.css`
+- `web/src/styles/tokens.css`
 <!-- AUTO-STRUCTURE:END -->
