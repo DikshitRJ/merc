@@ -138,14 +138,16 @@ impl ModelSettings {
         let x402_key = r.req("X402_PAYER_PRIVATE_KEY");
         let network = r.opt("X402_NETWORK", "base");
         let cap = r.usd("X402_MAX_USD_PER_CALL", "0.05");
-        let payer = PayerConfig::for_network(&network, cap).unwrap_or_else(|e| {
+        let mut payer = PayerConfig::for_network(&network, cap).unwrap_or_else(|e| {
             r.problems.push(e.to_string());
             PayerConfig {
                 max_micros_per_call: 0,
                 asset: String::new(),
                 networks: Vec::new(),
+                timeout_secs: merc_models::DEFAULT_TIMEOUT_SECS,
             }
         });
+        payer.timeout_secs = r.num("MODEL_HTTP_TIMEOUT_SECS", merc_models::DEFAULT_TIMEOUT_SECS);
         let budget = BudgetConfig {
             max_micros_day: r.usd("BUDGET_MAX_USD_DAY", "5.00"),
             floor_micros_day: r.usd("BUDGET_FLOOR_USD_DAY", "0.50"),
@@ -281,6 +283,7 @@ mod tests {
         let s = ModelSettings::from_lookup(30, &|n| env.get(n).cloned()).unwrap();
         assert_eq!(s.llm.max_tool_rounds, 12);
         assert_eq!(s.llm.max_tokens, 4096);
+        assert_eq!(s.payer.timeout_secs, 120);
         assert_eq!(s.decision.path, "/ai/run");
         assert!(s.decision.wrap_input);
         assert_eq!(s.embedding_dim, 1024);

@@ -39,5 +39,6 @@ pub use prompts::{
 };
 pub use tooldef::ToolDef;
 pub use x402::{
-    CallContext, PayerConfig, PaymentKind, PaymentLog, X402Payer, ledger_batches, paid,
+    CallContext, DEFAULT_TIMEOUT_SECS, PayerConfig, PaymentKind, PaymentLog, X402Payer,
+    ledger_batches, paid,
 };
