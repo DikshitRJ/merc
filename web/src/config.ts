@@ -68,6 +68,7 @@ export const TOPIC_ORDER: TopicKey[] = ['decisions', 'judgments', 'ledger', 'pla
 export const POLL_MS = 30_000;
 
 export const REPO = 'https://github.com/DikshitRJ/merc';
+export const SHOWCASE = 'https://ethglobal.com/showcase/merc-e60a6';
 export const API = {
   agentCard: 'https://merc-api.dikshitrj.in/.well-known/agent-card.json',
   mcp: 'https://merc-api.dikshitrj.in/mcp',
