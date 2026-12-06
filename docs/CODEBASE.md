@@ -317,6 +317,7 @@ The full DeFi glossary is in [IDEA.md §31](IDEA.md#31-glossary). Code-specific 
 - `agent/crates/merc-chain/src/lib.rs`
 - `agent/crates/merc-chain/src/mirror.rs`
 - `agent/crates/merc-chain/src/net.rs`
+- `agent/crates/merc-chain/src/pool.rs`
 - `agent/crates/merc-chain/src/schedule.rs`
 - `agent/crates/merc-chain/src/traits.rs`
 - `agent/crates/merc-chain/src/types.rs`

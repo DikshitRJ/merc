@@ -10,7 +10,8 @@ Hedera and EVM clients behind traits, and a fake chain for tests.
 - `schedule::HieroSchedule`: `ScheduleCreate` of a vault `deposit()` with the depositor as payer (UCP checkout). `schedule::deposit_calldata` is the selector.
 - `identity`: pure builders for the ERC-8004 registration file, the merc.eth text records and stats, the HCS-11 profile and the HCS-14 UAID, plus `namehash` and `ens_multicall`. `IdentityClient` sends the ENS records and the ERC-8004 registration.
 - `fake::FakeChain` (feature `fake`): fixtures for every trait and a log of write calls in order. `with_nav`, `with_pool` and `set_pool` script NAV and pools.
-- `PoolReader` and `GuardianScheduler` have no live client yet. `ChainError::Unsupported` is the answer until the SaucerSwap reader and the hiero schedule client land.
+- `pool::SaucerPool` is the live `PoolReader` side: pool state over JSON-RPC (`slot0`, `liquidity`, `fee`), swaps from the mirror node `Swap` logs. All math is integer (512-bit where needed).
+- `GuardianScheduler` has no live client yet. `ChainError::Unsupported` is the answer until the hiero schedule client lands.
 - Types: `BandArgs`, `QuoteArgs`, `VaultLimits`, `TxRef`, `ScheduleRef`, `HcsReceipt`, `TokenInfo`, `AccountInfo`, `AccountTx`, `ContractInfo`, `ContractLog`. Error: `ChainError`.
 
 ## Structure
