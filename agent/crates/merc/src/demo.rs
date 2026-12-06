@@ -107,29 +107,66 @@ pub fn models() -> (FakeLlm, FakeDecisionModel, FakeEmbedder) {
 
 /// A plan whose numbers cite the receipts of its own tool calls.
 fn plan_script() -> PlanScript {
+    script_for(
+        POOL,
+        120_000_000,
+        123_500_000,
+        130_000_000,
+        1_000_000_000_000,
+    )
+}
+
+/// The size of the live test band: 10 HBAR in tinybars.
+pub const LIVE_TEST_AMOUNT: u128 = 1_000_000_000;
+
+/// Scripted models for `--fake-models` on a live chain: a sure judgment and one small buy band
+/// from 2% below `pool_price` up to it, on `pool`. The tool calls run on the live chain, so Prove,
+/// Guard and Execute check real receipts.
+#[must_use]
+pub fn live_models(
+    pool: &str,
+    pool_price: u128,
+    rate: u128,
+) -> (FakeLlm, FakeDecisionModel, FakeEmbedder) {
+    let (lower, upper) = live_band(pool_price);
+    let llm = FakeLlm::new("Test tick: a forced seller; backing is intact.")
+        .with_investigate_call("get_rates", json!({}))
+        .with_plan(script_for(pool, lower, upper, rate, LIVE_TEST_AMOUNT));
+    let decision = FakeDecisionModel::new(940_000).with_judge(Label::ForcedLiquidation, 970_000);
+    (llm, decision, FakeEmbedder::new(1024))
+}
+
+/// The live test band: from 2% below the pool price up to it, so it never crosses the price.
+fn live_band(pool_price: u128) -> (u128, u128) {
+    (pool_price.saturating_sub(pool_price / 50), pool_price)
+}
+
+/// One buy band from `lower` to `upper` (1e8) spending `amount`, valued at `value`, on `pool`.
+fn script_for(pool: &str, lower: u128, upper: u128, value: u128, amount: u128) -> PlanScript {
+    let pool_owned = pool.to_owned();
     PlanScript {
         calls: vec![
             (
                 "fill_profit".to_owned(),
-                json!({"side": "buy", "lower": "120000000", "upper": "123500000",
-                       "value": "130000000", "filled": "1000000000000", "fees": "0"}),
+                json!({"side": "buy", "lower": lower.to_string(), "upper": upper.to_string(),
+                       "value": value.to_string(), "filled": amount.to_string(), "fees": "0"}),
             ),
             (
                 "exit_loss_bound".to_owned(),
-                json!({"pool": POOL, "amount": "1000000000000", "fees": "0"}),
+                json!({"pool": pool, "amount": amount.to_string(), "fees": "0"}),
             ),
         ],
-        build: Arc::new(|r| {
+        build: Arc::new(move |r| {
             let num = |v: &Value| -> u128 { v.as_str().unwrap().parse().unwrap() };
             let (fp, exit) = (&r[0], &r[1]);
             serde_json::from_value::<Plan>(json!({
                 "token": "HBARX",
-                "pool": POOL,
+                "pool": pool_owned,
                 "bands": [{
                     "side": "buy",
-                    "lower": {"value": 120000000, "receipt": fp.receipt_id},
-                    "upper": {"value": 123500000, "receipt": fp.receipt_id},
-                    "amount": {"value": 1000000000000_u64, "receipt": fp.receipt_id}
+                    "lower": {"value": lower, "receipt": fp.receipt_id},
+                    "upper": {"value": upper, "receipt": fp.receipt_id},
+                    "amount": {"value": amount, "receipt": fp.receipt_id}
                 }],
                 "expected_profit": {"value": num(&fp.output["profit"]), "receipt": fp.receipt_id},
                 "loss_bound": {"value": num(&exit.output["loss"]), "receipt": exit.receipt_id},
@@ -163,4 +200,26 @@ pub async fn lean_checker() -> anyhow::Result<String> {
         }
     });
     Ok(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_live_test_plan_buys_just_below_the_live_pool_price() {
+        assert_eq!(live_band(117_000_000), (114_660_000, 117_000_000));
+        let script = script_for(
+            "0xpool",
+            114_660_000,
+            117_000_000,
+            130_000_000,
+            LIVE_TEST_AMOUNT,
+        );
+        assert_eq!(script.calls[0].0, "fill_profit");
+        assert_eq!(script.calls[0].1["upper"], "117000000");
+        assert_eq!(script.calls[0].1["filled"], "1000000000");
+        assert_eq!(script.calls[1].0, "exit_loss_bound");
+        assert_eq!(script.calls[1].1["pool"], "0xpool");
+    }
 }
