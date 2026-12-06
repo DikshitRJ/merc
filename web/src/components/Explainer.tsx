@@ -48,9 +48,9 @@ export default function Explainer() {
   return (
     <section ref={ref} className="explainer" aria-labelledby="explainer-h">
       <div className="explainer-text">
-        <h1 id="explainer-h">Merc buys HBARX from forced sellers, below what Stader pays to redeem it.</h1>
+        <h1 id="explainer-h">An agentic market maker for Hedera’s Liquid Staking Token</h1>
         <p className="lede">
-          An autonomous market maker on Hedera. Every judgment, plan, proof and trade is public on the consensus service.
+          Merc buys HBARX from forced sellers below the Stader redemption rate. Every trade is Lean-verified, and every judgment, plan and proof is public on Hedera HCS.
         </p>
       </div>
       <div className="explainer-body">

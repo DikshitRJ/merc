@@ -22,12 +22,18 @@ export const evmOf = (id: string): string =>
 
 export const CONFIG: Record<Net, NetConfig> = {
   mainnet: {
-    mirror: 'https://mainnet-public.mirrornode.hedera.com/api/v1',
+    mirror: 'https://mainnet.mirrornode.hedera.com/api/v1',
     agent: '0.0.10979529',
     guardian: '0.0.10979528',
-    vault: '',
-    vaultEvm: '',
-    topics: { decisions: '', judgments: '', ledger: '', playbook: '', ops: '' },
+    vault: '0.0.10979625',
+    vaultEvm: '0x536bbd00dccec2232f9a01c996e5f04eb63a3879',
+    topics: {
+      decisions: '0.0.10979615',
+      judgments: '0.0.10979616',
+      ledger: '0.0.10979617',
+      playbook: '0.0.10979618',
+      ops: '0.0.10979619',
+    },
     hbarx: '0.0.834116',
     stader: '0.0.1412503',
     staderEvm: evmOf('0.0.1412503'),
