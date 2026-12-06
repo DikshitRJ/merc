@@ -392,9 +392,9 @@ case "$cmd" in
     tunnel_env="${MERC_TUNNEL_ENV_FILE:-$root/deploy/.env.tunnel}"
     if [[ -f "$tunnel_env" ]]; then
       export MERC_TUNNEL_ENV_FILE="$tunnel_env"
-      compose=(docker compose -f "$root/deploy/docker-compose.yml" --profile tunnel --env-file "$env_file" up -d --build)
+      compose=(docker compose -f "$root/deploy/docker-compose.yml" --profile tunnel --env-file "$env_file" up -d --pull always)
     else
-      compose=(docker compose -f "$root/deploy/docker-compose.yml" -f "$root/deploy/docker-compose.local.yml" --env-file "$env_file" up -d --build)
+      compose=(docker compose -f "$root/deploy/docker-compose.yml" -f "$root/deploy/docker-compose.local.yml" --env-file "$env_file" up -d --pull always)
     fi
     if ((execute)); then
       echo "executing: ${compose[*]}"

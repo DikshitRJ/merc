@@ -8,7 +8,7 @@ Model providers behind traits, the real clients, the capped x402 payer, the budg
 - `Llm`: `investigate(step, context, tools)` returns an evidence summary. `plan(context, tools)` returns a `Plan`. `ToolCaller` is the handle a step gives the model. Every call returns a `ToolReply` with a receipt id.
 - `fake` (feature `fake`): `FakeDecisionModel`, `FakeLlm` with `PlanScript`, `FakeEmbedder`. They count calls, so tests can prove that a quiet tick calls no model.
 - `ModelError`.
-- `CloudflareLlm` (Investigate, Second look, Plan), `JevClient` (Triage, Judge), `CloudflareEmbedder`. They all send requests through `Gateway`, which pays with x402.
+- `CloudflareLlm` (Investigate, Second look, Plan), `JevClient` (Triage, Judge), `CloudflareEmbedder`. They all send requests through `Gateway`, which adds the API key and fixed headers (`with_header`) and pays with x402 when asked. `JevClient` speaks the Cloudflare `/ai/run` format ([ADR 0042](../../../docs/adr/0042-jev-on-the-cloudflare-rest-api.md)).
 - `X402Payer`, `PayerConfig`, `PaymentLog`, `ledger_batches`: the capped payer and the payment record.
 - `BudgetTracker`, `BudgetMode`: Healthy, Frugal, Survival, Wind-down. `models_allowed()` is false in the last two. `try_reserve(micros)` checks and books a payment under one lock. Use it, not `state()` then `record_spend()`.
 - `PromptStore`, `PromptSet`: the prompt loader. `reload_on_sighup` keeps the old set when a new one is bad.

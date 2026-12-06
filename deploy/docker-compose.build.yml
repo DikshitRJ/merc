@@ -1,0 +1,20 @@
+# Build override: builds the agent and lean-checker images from this checkout instead of
+# pulling them from GHCR. For development and for testing a Dockerfile change before it reaches main.
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.build.yml --env-file deploy/.env up -d --build
+services:
+  lean-checker:
+    image: merc-lean-checker:local
+    pull_policy: build
+    build:
+      context: ../proofs
+      dockerfile: checker/Dockerfile
+      args:
+        VCS_REF: ${VCS_REF:-unknown}
+  agent:
+    image: merc-agent:local
+    pull_policy: build
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.agent
+      args:
+        VCS_REF: ${VCS_REF:-unknown}

@@ -1,7 +1,7 @@
 //! The real model clients: settings from the environment and the wiring of the clients.
 //!
 //! Only the binary reads environment variables. [`ModelSettings::from_lookup`] reads the `LLM_*`,
-//! `DECISION_*`, `EMBEDDING_*`, `X402_*`, `BUDGET_*` and `MODE_*` variables and lists every
+//! `DECISION_*`, `CF_GATEWAY_ID`, `EMBEDDING_*`, `X402_*`, `BUDGET_*` and `MODE_*` variables and lists every
 //! missing or wrong name in one error. No error or debug text contains the Base key.
 //! [`build`] makes the paying client, the three model clients and the budget tracker, and loads
 //! the prompts.
@@ -26,6 +26,8 @@ pub struct ModelSettings {
     llm_api_key: Option<String>,
     llm: LlmConfig,
     decision_base_url: String,
+    decision_api_key: Option<String>,
+    decision_gateway_id: Option<String>,
     decision: JevConfig,
     embedding_model: String,
     embedding_dim: usize,
@@ -116,9 +118,12 @@ impl ModelSettings {
             horizon_hours,
         };
         let decision_base_url = r.req("DECISION_BASE_URL");
+        // The Cloudflare REST API takes the same Workers AI token as the LLM by default.
+        let decision_api_key = r.raw("DECISION_API_KEY").or_else(|| llm_api_key.clone());
+        let decision_gateway_id = r.raw("CF_GATEWAY_ID");
         let decision = JevConfig {
             model: r.req("DECISION_MODEL"),
-            path: r.opt("DECISION_PATH", "/decide"),
+            path: r.opt("DECISION_PATH", "/ai/run"),
             horizon_hours,
         };
         let embedding_model = r.req("EMBEDDING_MODEL");
@@ -149,6 +154,8 @@ impl ModelSettings {
             llm_api_key,
             llm,
             decision_base_url,
+            decision_api_key,
+            decision_gateway_id,
             decision,
             embedding_model,
             embedding_dim,
@@ -200,7 +207,14 @@ pub fn build(settings: &ModelSettings, prompts_dir: &Path) -> Result<Models> {
         &settings.llm_base_url,
         settings.llm_api_key.clone(),
     );
-    let decision_gateway = Gateway::new(payer.client().clone(), &settings.decision_base_url, None);
+    let mut decision_gateway = Gateway::new(
+        payer.client().clone(),
+        &settings.decision_base_url,
+        settings.decision_api_key.clone(),
+    );
+    if let Some(id) = &settings.decision_gateway_id {
+        decision_gateway = decision_gateway.with_header("cf-aig-gateway-id", id);
+    }
     Ok(Models {
         llm: CloudflareLlm::new(
             llm_gateway.clone(),
@@ -259,7 +273,7 @@ mod tests {
         let env = lookup(&[]);
         let s = ModelSettings::from_lookup(30, &|n| env.get(n).cloned()).unwrap();
         assert_eq!(s.llm.max_tool_rounds, 12);
-        assert_eq!(s.decision.path, "/decide");
+        assert_eq!(s.decision.path, "/ai/run");
         assert_eq!(s.embedding_dim, 1024);
         assert_eq!(s.payer.max_micros_per_call, 50_000);
         assert_eq!(s.budget.max_micros_day, 5_000_000);
@@ -288,5 +302,24 @@ mod tests {
         let ok = lookup(&[]);
         let s = ModelSettings::from_lookup(30, &|n| ok.get(n).cloned()).unwrap();
         assert!(!format!("{s:?}").contains(KEY));
+    }
+
+    #[test]
+    fn the_decision_key_falls_back_to_the_llm_key_and_stays_hidden() {
+        let env = lookup(&[("LLM_API_KEY", "llm-token"), ("CF_GATEWAY_ID", "merc")]);
+        let s = ModelSettings::from_lookup(30, &|n| env.get(n).cloned()).unwrap();
+        assert_eq!(s.decision_api_key.as_deref(), Some("llm-token"));
+        assert_eq!(s.decision_gateway_id.as_deref(), Some("merc"));
+        let env = lookup(&[
+            ("LLM_API_KEY", "llm-token"),
+            ("DECISION_API_KEY", "jev-token"),
+        ]);
+        let s = ModelSettings::from_lookup(30, &|n| env.get(n).cloned()).unwrap();
+        assert_eq!(s.decision_api_key.as_deref(), Some("jev-token"));
+        let text = format!("{s:?}");
+        assert!(
+            !text.contains("jev-token") && !text.contains("llm-token"),
+            "{text}"
+        );
     }
 }

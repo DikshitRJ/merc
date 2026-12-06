@@ -23,4 +23,4 @@
 - A hostile gateway can ask for at most `X402_MAX_USD_PER_CALL` in USDC on one network per call.
 - A payment is counted when it is signed. A failed retry still counts, so the budget errs on the safe side.
 - We own the tool loop and must keep it small and tested.
-- The Jev wire format is an assumption until Cloudflare documents it ([MODELS.md](../MODELS.md#9-open-items)).
+- The Jev wire format was an assumption. [ADR 0042](0042-jev-on-the-cloudflare-rest-api.md) replaces it with the documented Cloudflare REST API.

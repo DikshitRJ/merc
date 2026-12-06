@@ -40,6 +40,8 @@ pub struct Mock {
     pub price: Mutex<Option<String>>,
     /// Authorization headers of served requests.
     pub auth: Mutex<Vec<Option<String>>>,
+    /// `cf-aig-gateway-id` headers of served requests.
+    pub gateway_ids: Mutex<Vec<Option<String>>>,
 }
 
 impl Mock {
@@ -98,6 +100,12 @@ async fn handle(
     mock.auth.lock().unwrap().push(
         headers
             .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned),
+    );
+    mock.gateway_ids.lock().unwrap().push(
+        headers
+            .get("cf-aig-gateway-id")
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned),
     );

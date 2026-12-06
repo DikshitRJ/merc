@@ -261,3 +261,4 @@ Forge runs every script call on a local EVM where 0x167 (HTS) and 0x16b (HSS) ha
 | Operator commands are dry runs | `scripts/tests/ops_test.sh` (testnet-setup, sim-sell, topics cases) |
 | Topics print env lines | `topics_*` in `agent/crates/merc/tests/cli.rs`, `topics_cmd::tests` |
 | Budget modes and the paid-call cap | `merc-models/tests/budget.rs`, `merc-models/tests/x402.rs`, `merc-models/tests/clients.rs::survival_makes_no_model_call` |
+| Jev on the Cloudflare REST API | `merc-models/tests/clients.rs`: `jev_sends_the_cloudflare_run_envelope`, `jev_triage_and_judge_read_the_documented_answers`, `jev_refuses_the_old_shapes_and_cloudflare_errors`; live: `jev_answers_on_cloudflare` (`--ignored`, needs `CF_ACCOUNT_ID` and `DECISION_API_KEY`) |

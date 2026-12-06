@@ -4,9 +4,12 @@
 # (profile tunnel, TLS at Cloudflare) or, locally, through deploy/docker-compose.local.yml.
 # Postgres (db) and lean-checker (lean) sit on internal networks: no port, no internet.
 # The agent joins egress to reach Hedera, the models and Base. Only the tunnel shares edge with it.
-#   tunnel: docker compose -f deploy/docker-compose.yml --profile tunnel --env-file deploy/.env up -d
-#   local:  docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml --env-file deploy/.env up -d
-#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+# Images: the agent and lean-checker run the signed images that images.yml publishes to GHCR from
+# main (ADR 0044). Pin a digest with MERC_AGENT_IMAGE and MERC_LEAN_CHECKER_IMAGE in deploy/.env.
+# To build them from this checkout instead, add -f deploy/docker-compose.build.yml.
+#   tunnel: docker compose -f deploy/docker-compose.yml --profile tunnel --env-file deploy/.env up -d --pull always
+#   local:  docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml --env-file deploy/.env up -d --pull always
+#   build:  docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.build.yml --env-file deploy/.env up -d --build
 name: merc
 
 services:
@@ -42,12 +45,8 @@ services:
       retries: 20
 
   lean-checker:
-    build:
-      context: ../proofs
-      dockerfile: checker/Dockerfile
-      args:
-        VCS_REF: ${VCS_REF:-unknown}
-    image: ${MERC_LEAN_CHECKER_IMAGE:-merc-lean-checker:local}
+    # Published by images.yml from main. Pin a digest: ghcr.io/dikshitrj/merc-lean-checker@sha256:...
+    image: ${MERC_LEAN_CHECKER_IMAGE:-ghcr.io/dikshitrj/merc-lean-checker:latest}
     # Locked: no network, read-only filesystem, no capabilities, hard resource limits.
     networks: [lean]
     read_only: true
@@ -71,13 +70,8 @@ services:
       retries: 5
 
   agent:
-    # Set MERC_AGENT_IMAGE to a published image (ghcr.io/<owner>/merc-agent@sha256:...) to skip the build.
-    image: ${MERC_AGENT_IMAGE:-merc-agent:local}
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile.agent
-      args:
-        VCS_REF: ${VCS_REF:-unknown}
+    # Published by images.yml from main. Pin a digest: ghcr.io/dikshitrj/merc-agent@sha256:...
+    image: ${MERC_AGENT_IMAGE:-ghcr.io/dikshitrj/merc-agent:latest}
     read_only: true
     tmpfs:
       - /tmp:size=64m,noexec,nosuid,nodev

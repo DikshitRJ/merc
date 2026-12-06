@@ -6,7 +6,7 @@
 //!
 //! Imports: `reqwest-middleware` (the paying client), [`crate::CallContext`].
 //! Exports: [`Gateway`].
-//! Functions: [`Gateway::post`].
+//! Functions: [`Gateway::new`], [`Gateway::with_header`], [`Gateway::post`].
 
 use reqwest_middleware::ClientWithMiddleware;
 use serde_json::Value;
@@ -17,12 +17,13 @@ use crate::{CallContext, ModelError, paid};
 /// Longest provider error text kept in a [`ModelError`].
 const ERROR_TEXT_MAX: usize = 300;
 
-/// A provider base URL, an optional API key and the HTTP client that pays.
+/// A provider base URL, an optional API key, extra headers and the HTTP client that pays.
 #[derive(Clone)]
 pub struct Gateway {
     http: ClientWithMiddleware,
     base_url: String,
     api_key: Option<String>,
+    headers: Vec<(String, String)>,
 }
 
 impl std::fmt::Debug for Gateway {
@@ -41,7 +42,16 @@ impl Gateway {
             http,
             base_url: base_url.trim_end_matches('/').to_owned(),
             api_key: api_key.filter(|k| !k.is_empty()),
+            headers: Vec::new(),
         }
+    }
+
+    /// The same gateway with one more header on every request, such as
+    /// `cf-aig-gateway-id` for the Cloudflare REST API.
+    #[must_use]
+    pub fn with_header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.to_owned(), value.to_owned()));
+        self
     }
 
     /// POSTs `body` as JSON to `path` and returns the JSON answer. A payment the call causes is
@@ -69,6 +79,9 @@ impl Gateway {
             .body(bytes);
         if let Some(key) = &self.api_key {
             request = request.header("authorization", format!("Bearer {key}"));
+        }
+        for (name, value) in &self.headers {
+            request = request.header(name.as_str(), value.as_str());
         }
         let response = paid(ctx, request.send()).await?;
         let status = response.status();

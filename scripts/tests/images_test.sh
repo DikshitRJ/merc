@@ -116,8 +116,8 @@ elif what == "workflow":
     wf = yaml.safe_load(read(".github/workflows/images.yml"))
     on = wf.get("on", wf.get(True))
     assert "pull_request_target" not in on, "pull_request_target is not allowed"
-    assert set(on["push"]["branches"]) == {"development", "main"}, "push must run on development and main only"
-    assert "pull_request" in on, "PRs must build the images"
+    assert set(on["push"]["branches"]) == {"main"}, "images must build on pushes to main only"
+    assert "pull_request" not in on, "pull requests must not build images"
     assert wf["permissions"] == {"contents": "read"}, f"top-level permissions: {wf['permissions']}"
     text = read(".github/workflows/images.yml")
     for m in re.finditer(r"uses:\s*(\S+)", text):
@@ -150,7 +150,7 @@ check "runtime stages carry OCI source and revision labels" py labels
 check "no ARG, ENV or LABEL carries a secret-like name" py no_secret_inputs
 check "the elan installer is pinned and checksummed" py elan_pinned
 check ".dockerignore keeps secrets and build output out of the context" py dockerignore
-check "the images workflow is least privilege, pinned and publishes on push only" py workflow
+check "the images workflow runs on main only, is least privilege and pinned" py workflow
 
 if docker compose version >/dev/null 2>&1; then
   printf 'POSTGRES_PASSWORD=pw\n' >"$tmp/min.env"
