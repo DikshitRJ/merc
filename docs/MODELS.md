@@ -111,6 +111,7 @@ Rules:
 - Plan output is parsed into `Plan`. The prompt carries the JSON schema. A parse failure goes back to the model once, then the step fails.
 - Output of the other JSON steps (RFQ reply, post-mortem) is parsed the same way when M5 and the Learn step use it.
 - Every request runs inside `paid(...)`, so its x402 payment is stored with the tick id, kind `llm` and the model.
+- Plan sends its JSON schema twice: as text in the system prompt and as `response_format: {type: "json_schema", json_schema: {name: "plan", schema}}`, so the provider constrains the answer. Investigate and Second look answer in free text and send no schema.
 
 | Step | Slot | Output |
 |---|---|---|

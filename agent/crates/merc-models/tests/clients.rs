@@ -33,6 +33,7 @@ fn llm_config() -> LlmConfig {
         strong_model: "strong-model".to_owned(),
         cheap_model: "cheap-model".to_owned(),
         max_tool_rounds: 12,
+        max_tokens: 4096,
         horizon_hours: 30,
     }
 }
@@ -104,6 +105,7 @@ async fn investigate_runs_tools_and_pays() {
     assert_eq!(bodies.len(), 2);
     let first = bodies.first().unwrap();
     assert_eq!(first["model"], "strong-model");
+    assert_eq!(first["max_tokens"], 4096);
     assert_eq!(first["tools"][0]["function"]["name"], "get_rates");
     let system = first["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains("big sell") && system.contains("investigator for Merc"));
@@ -121,6 +123,17 @@ async fn investigate_runs_tools_and_pays() {
             .unwrap()
             .contains("\"receipt_id\":\"t1\"")
     );
+    // The echoed assistant turn is clean: Cloudflare refuses `content: null` and extra fields.
+    let msgs = bodies.last().unwrap()["messages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let echoed = &msgs[msgs.len() - 2];
+    assert_eq!(echoed["role"], "assistant");
+    assert_eq!(echoed["content"], "");
+    assert_eq!(echoed["tool_calls"][0]["id"], "c1");
+    let keys: Vec<&String> = echoed.as_object().unwrap().keys().collect();
+    assert_eq!(keys.len(), 3, "{keys:?}");
 
     // Two paid requests are booked as llm payments of the tick.
     let rows = rig.log.drain();
@@ -271,6 +284,14 @@ async fn plan_parses_and_retries_once() {
     assert!(system.contains("full size, tight band"));
     assert!(system.contains("hR: band above rate"));
     assert!(system.contains("\"bands\""));
+    // The schema also goes as the OpenAI response_format, so the provider constrains the answer.
+    for body in &bodies {
+        assert_eq!(body["response_format"]["type"], "json_schema");
+        assert_eq!(body["response_format"]["json_schema"]["name"], "plan");
+        assert!(
+            body["response_format"]["json_schema"]["schema"]["properties"]["bands"].is_object()
+        );
+    }
     // The retry told the model what was wrong.
     let retry = bodies[1]["messages"]
         .as_array()

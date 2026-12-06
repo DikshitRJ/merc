@@ -115,6 +115,7 @@ impl ModelSettings {
             strong_model: r.req("LLM_STRONG_MODEL"),
             cheap_model: r.req("LLM_CHEAP_MODEL"),
             max_tool_rounds: r.num("LLM_MAX_TOOL_ROUNDS", 12),
+            max_tokens: r.num("LLM_MAX_TOKENS", 4096),
             horizon_hours,
         };
         let decision_base_url = r.req("DECISION_BASE_URL");
@@ -279,6 +280,7 @@ mod tests {
         let env = lookup(&[]);
         let s = ModelSettings::from_lookup(30, &|n| env.get(n).cloned()).unwrap();
         assert_eq!(s.llm.max_tool_rounds, 12);
+        assert_eq!(s.llm.max_tokens, 4096);
         assert_eq!(s.decision.path, "/ai/run");
         assert!(s.decision.wrap_input);
         assert_eq!(s.embedding_dim, 1024);
