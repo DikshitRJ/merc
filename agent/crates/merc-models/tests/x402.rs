@@ -100,6 +100,7 @@ fn payer(log: &Arc<PaymentLog>, budget: &Arc<BudgetTracker>) -> X402Payer {
         max_micros_per_call: 50_000,
         asset: USDC.to_owned(),
         networks: vec!["eip155:8453".to_owned()],
+        timeout_secs: 120,
     };
     X402Payer::new(KEY, config, Arc::clone(log), Arc::clone(budget)).unwrap()
 }

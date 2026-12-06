@@ -117,7 +117,12 @@ pub struct PayerConfig {
     pub asset: String,
     /// The only networks Merc pays on, as CAIP-2 ids (`eip155:8453`).
     pub networks: Vec<String>,
+    /// `MODEL_HTTP_TIMEOUT_SECS`: the longest wait for one model answer, in seconds.
+    pub timeout_secs: u64,
 }
+
+/// The default of `MODEL_HTTP_TIMEOUT_SECS`.
+pub const DEFAULT_TIMEOUT_SECS: u64 = 120;
 
 impl PayerConfig {
     /// The limits for `X402_NETWORK` (`base` or `base-sepolia`) and `X402_MAX_USD_PER_CALL`.
@@ -138,6 +143,7 @@ impl PayerConfig {
             max_micros_per_call,
             asset: asset.to_owned(),
             networks: vec![chain.to_owned()],
+            timeout_secs: DEFAULT_TIMEOUT_SECS,
         })
     }
 }
@@ -222,6 +228,7 @@ impl X402Payer {
                 .map_err(|_| ModelError::Provider("invalid X402_PAYER_PRIVATE_KEY".to_owned()))?,
         );
         let address = signer.address().to_string();
+        let timeout = std::time::Duration::from_secs(config.timeout_secs);
         let x402 = X402Client::new()
             .register(V1Eip155ExactClient::new(Arc::clone(&signer)))
             .register(V2Eip155ExactClient::new(signer))
@@ -231,7 +238,7 @@ impl X402Payer {
                 budget,
             });
         let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(120))
+            .timeout(timeout)
             .with_payments(x402)
             .build()
             .map_err(|e| ModelError::Provider(format!("http client: {e}")))?;
