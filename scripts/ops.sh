@@ -12,7 +12,8 @@
 #   configure --role R          forge script Configure.s.sol plans the calls, then cast send sends each one
 #                               (R is guardian or agent; setTokenConfig, createShareToken, watchdog reach HTS or HSS)
 #   upgrade                     forge script Upgrade.s.sol (as the guardian)
-#   run [--demo]                merc check-config, then start the stack; --demo runs one fake tick
+#   run [--demo] [--build]      merc check-config, then start the stack from the GHCR images; --build builds
+#                               them from this checkout (deploy/docker-compose.build.yml); --demo runs one fake tick
 #   status                      read-only: config, containers, agent account and vault on the mirror node
 #   testnet-setup --step S      testnet stand-ins (testnet only): S is stader (Stader stand-in and its HBARX
 #                               token), liquidity (HBARX/WHBAR pool and position) or env (read-only: prints
@@ -21,6 +22,7 @@
 #   topics                      testnet only: merc topics create (the five HCS topics); --execute confirms
 # Options:
 #   --execute        send transactions (forge --broadcast, cast send) or start the stack
+#   --build          run: build the agent and lean-checker images here instead of pulling them from GHCR
 #   --account NAME   forge keystore name (or MERC_FORGE_ACCOUNT); needed with --execute. cast reads the same
 #                    keystore and asks for its password once for each transaction
 #   --mainnet        allow HEDERA_NETWORK=mainnet; refused on any other network
@@ -177,10 +179,12 @@ merc() {
     cd "$root/agent"
     if [[ -n "${MERC_BIN:-}" ]]; then
       "$MERC_BIN" "$@"
-    elif command -v merc >/dev/null 2>&1; then
-      command merc "$@"
+    elif bin="$(type -P merc)"; then
+      # type -P finds only a file on PATH, never this function.
+      "$bin" "$@"
     else
-      cargo run -q --manifest-path "$root/agent/Cargo.toml" -p merc -- "$@"
+      # The sqlx query cache in agent/.sqlx: the build needs no running Postgres.
+      SQLX_OFFLINE=true cargo run -q --manifest-path "$root/agent/Cargo.toml" -p merc -- "$@"
     fi
   )
 }
@@ -196,7 +200,7 @@ mirror_value() {
 cmd="$1"
 shift
 
-execute=0 mainnet=0 demo=0 role="" step="" amount="" min_out=""
+execute=0 mainnet=0 demo=0 build=0 role="" step="" amount="" min_out=""
 account="${MERC_FORGE_ACCOUNT:-}"
 env_file="${MERC_ENV_FILE:-$root/deploy/.env}"
 broadcast_dir="${MERC_BROADCAST_DIR:-$root/contracts/broadcast}"
@@ -209,6 +213,7 @@ while (($#)); do
     --execute) execute=1 ;;
     --mainnet) mainnet=1 ;;
     --demo) demo=1 ;;
+    --build) build=1 ;;
     --account) [[ $# -ge 2 ]] || die "--account needs a name"; account="$2"; shift ;;
     --role) [[ $# -ge 2 ]] || die "--role needs guardian or agent"; role="$2"; shift ;;
     --env-file) [[ $# -ge 2 ]] || die "--env-file needs a path"; env_file="$2"; shift ;;
@@ -390,11 +395,18 @@ case "$cmd" in
     fi
     merc check-config --offline
     tunnel_env="${MERC_TUNNEL_ENV_FILE:-$root/deploy/.env.tunnel}"
+    files=(-f "$root/deploy/docker-compose.yml")
+    # --build: build the images from this checkout. Default: pull the GHCR images (ADR 0044).
+    start=(up -d --pull always)
+    if ((build)); then
+      files+=(-f "$root/deploy/docker-compose.build.yml")
+      start=(up -d --build)
+    fi
     if [[ -f "$tunnel_env" ]]; then
       export MERC_TUNNEL_ENV_FILE="$tunnel_env"
-      compose=(docker compose -f "$root/deploy/docker-compose.yml" --profile tunnel --env-file "$env_file" up -d --pull always)
+      compose=(docker compose "${files[@]}" --profile tunnel --env-file "$env_file" "${start[@]}")
     else
-      compose=(docker compose -f "$root/deploy/docker-compose.yml" -f "$root/deploy/docker-compose.local.yml" --env-file "$env_file" up -d --pull always)
+      compose=(docker compose "${files[@]}" -f "$root/deploy/docker-compose.local.yml" --env-file "$env_file" "${start[@]}")
     fi
     if ((execute)); then
       echo "executing: ${compose[*]}"
