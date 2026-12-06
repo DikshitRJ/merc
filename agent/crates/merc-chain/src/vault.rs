@@ -153,6 +153,17 @@ fn rpc(e: &alloy::contract::Error) -> ChainError {
     }
 }
 
+/// The gas limit of a send whose estimate failed. It covers a band mint with its HTS NFT.
+pub const FALLBACK_GAS: u64 = 3_000_000;
+
+/// The gas limit to send with: the estimate plus 20%, or [`FALLBACK_GAS`] without one.
+#[must_use]
+pub fn gas_limit(estimate: Option<u64>) -> u64 {
+    estimate.map_or(FALLBACK_GAS, |gas| {
+        gas.saturating_add(gas.checked_div(5).unwrap_or(0))
+    })
+}
+
 /// The vault client over an alloy provider (Hedera JSON-RPC relay).
 ///
 /// Reads retry transient errors. Sends never retry. Every call has a timeout.
@@ -191,10 +202,31 @@ impl<P: Provider + Clone> AlloyVault<P> {
     }
 
     /// Sends a prepared call and waits for a successful receipt.
+    ///
+    /// The gas limit is the relay estimate plus 20%. The Hedera relay cannot estimate calls that
+    /// mint an HTS NFT (the pool position), so an estimate that fails without a decoded vault
+    /// error falls back to [`FALLBACK_GAS`] and the chain decides. A decoded vault error is final.
     async fn send<C>(&self, call: alloy::contract::CallBuilder<&P, C>) -> Result<TxRef, ChainError>
     where
         C: alloy::contract::CallDecoder,
     {
+        let estimate = within(self.timeouts.read, async {
+            call.estimate_gas().await.map_err(|e| rpc(&e))
+        })
+        .await;
+        if let Err(ChainError::Reverted { reason, .. }) = &estimate
+            && !reason.is_empty()
+            && !reason.starts_with("revert data")
+        {
+            return Err(ChainError::Reverted {
+                tx: String::new(),
+                reason: reason.clone(),
+            });
+        }
+        if let Err(error) = &estimate {
+            tracing::warn!(%error, gas = FALLBACK_GAS, "gas estimate failed: sending with the fallback limit");
+        }
+        let call = call.gas(gas_limit(estimate.ok()));
         let pending = within(self.timeouts.send, async {
             call.send().await.map_err(|e| rpc(&e))
         })
@@ -351,6 +383,12 @@ impl QuoteSigner for LocalQuoteSigner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gas_limit_adds_a_fifth_or_falls_back() {
+        assert_eq!(gas_limit(Some(100_000)), 120_000);
+        assert_eq!(gas_limit(None), FALLBACK_GAS);
+    }
     use alloy::primitives::Signature;
 
     /// Anvil's first well-known test key. Not a secret.
