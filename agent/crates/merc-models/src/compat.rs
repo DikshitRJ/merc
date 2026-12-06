@@ -220,13 +220,14 @@ impl CloudflareLlm {
     /// Runs one LLM step: renders the prompt, loops over tool calls and returns the final text.
     ///
     /// `check` looks at a final answer. Its error text goes back to the model once, as a
-    /// retry; a second failure is returned as [`ModelError::Decode`].
+    /// retry; a second failure is returned as [`ModelError::Decode`]. `structured`, when set,
+    /// adds its instructions to the system prompt and its `response_format` to every request.
     async fn converse<T: ToolCaller>(
         &self,
         step: &str,
         context: &Value,
         tools: &T,
-        extra_system: Option<String>,
+        structured: Option<Structured>,
         check: impl Fn(&str) -> Result<(), String> + Send,
     ) -> Result<String, ModelError> {
         let Prepared {
@@ -234,7 +235,13 @@ impl CloudflareLlm {
             model,
             tick_id,
             defs,
-        } = self.prepare(step, context, tools, extra_system)?;
+        } = self.prepare(
+            step,
+            context,
+            tools,
+            structured.as_ref().map(|s| s.instructions.clone()),
+        )?;
+        let response_format = structured.map(|s| s.format);
         let mut tool_rounds = 0_u32;
         let mut retries = 1_u32;
         loop {
@@ -248,6 +255,9 @@ impl CloudflareLlm {
             if let (true, Some(map)) = (allow_tools, body.as_object_mut()) {
                 map.insert("tools".to_owned(), Value::Array(defs.clone()));
                 map.insert("tool_choice".to_owned(), json!("auto"));
+            }
+            if let (Some(format), Some(map)) = (&response_format, body.as_object_mut()) {
+                map.insert("response_format".to_owned(), format.clone());
             }
             let ctx = CallContext {
                 kind: PaymentKind::Llm,
@@ -285,6 +295,14 @@ impl CloudflareLlm {
             }
         }
     }
+}
+
+/// A step whose answer is JSON: the schema as prompt text and as the `OpenAI` `response_format`.
+struct Structured {
+    /// Extra system text that states the schema.
+    instructions: String,
+    /// The `OpenAI` structured-output parameter: `json_schema` with a name, the schema and `strict`.
+    format: Value,
 }
 
 /// What a conversation starts from.
@@ -334,18 +352,32 @@ impl Llm for CloudflareLlm {
     }
 
     async fn plan<T: ToolCaller>(&self, context: &Value, tools: &T) -> Result<Plan, ModelError> {
-        let schema = serde_json::to_string(&schemars::schema_for!(Plan))
+        let schema_value = serde_json::to_value(schemars::schema_for!(Plan))
             .map_err(|e| ModelError::Decode(e.to_string()))?;
+        let schema = schema_value.to_string();
+        let format = json!({
+            "type": "json_schema",
+            "json_schema": {"name": "plan", "schema": schema_value, "strict": false},
+        });
         let extra = format!(
             "Return only a JSON object that matches this JSON schema. No prose, no fences.\n{schema}"
         );
         let text = self
-            .converse("plan", context, tools, Some(extra), |t| {
-                let body = json_object(t).ok_or("Return only the plan as a JSON object.")?;
-                serde_json::from_str::<Plan>(body)
-                    .map(|_| ())
-                    .map_err(|e| format!("That is not a valid plan: {e}. Return only the JSON."))
-            })
+            .converse(
+                "plan",
+                context,
+                tools,
+                Some(Structured {
+                    instructions: extra,
+                    format,
+                }),
+                |t| {
+                    let body = json_object(t).ok_or("Return only the plan as a JSON object.")?;
+                    serde_json::from_str::<Plan>(body).map(|_| ()).map_err(|e| {
+                        format!("That is not a valid plan: {e}. Return only the JSON.")
+                    })
+                },
+            )
             .await?;
         let body =
             json_object(&text).ok_or_else(|| ModelError::Decode("no JSON object".to_owned()))?;

@@ -271,6 +271,14 @@ async fn plan_parses_and_retries_once() {
     assert!(system.contains("full size, tight band"));
     assert!(system.contains("hR: band above rate"));
     assert!(system.contains("\"bands\""));
+    // The schema also goes as the OpenAI response_format, so the provider constrains the answer.
+    for body in &bodies {
+        assert_eq!(body["response_format"]["type"], "json_schema");
+        assert_eq!(body["response_format"]["json_schema"]["name"], "plan");
+        assert!(
+            body["response_format"]["json_schema"]["schema"]["properties"]["bands"].is_object()
+        );
+    }
     // The retry told the model what was wrong.
     let retry = bodies[1]["messages"]
         .as_array()
