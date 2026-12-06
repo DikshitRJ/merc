@@ -16,6 +16,10 @@ use crate::{CallContext, ModelError, paid};
 
 /// Longest provider error text kept in a [`ModelError`].
 const ERROR_TEXT_MAX: usize = 300;
+/// Extra tries for a 429 or 5xx answer.
+const RETRIES: u32 = 2;
+/// The pause before the first retry; the second waits twice as long.
+const RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// A provider base URL, an optional API key, extra headers and the HTTP client that pays.
 #[derive(Clone)]
@@ -72,24 +76,35 @@ impl Gateway {
         };
         let url = format!("{}/{}", self.base_url, path.trim_start_matches('/'));
         let bytes = serde_json::to_vec(body).map_err(|e| ModelError::Decode(e.to_string()))?;
-        let mut request = self
-            .http
-            .post(url)
-            .header("content-type", "application/json")
-            .body(bytes);
-        if let Some(key) = &self.api_key {
-            request = request.header("authorization", format!("Bearer {key}"));
-        }
-        for (name, value) in &self.headers {
-            request = request.header(name.as_str(), value.as_str());
-        }
-        let response = paid(ctx, request.send()).await?;
-        let status = response.status();
-        let text = response.text().await?;
-        if !status.is_success() {
+        let mut attempt: u32 = 0;
+        loop {
+            let mut request = self
+                .http
+                .post(url.as_str())
+                .header("content-type", "application/json")
+                .body(bytes.clone());
+            if let Some(key) = &self.api_key {
+                request = request.header("authorization", format!("Bearer {key}"));
+            }
+            for (name, value) in &self.headers {
+                request = request.header(name.as_str(), value.as_str());
+            }
+            let response = paid(ctx.clone(), request.send()).await?;
+            let status = response.status();
+            let text = response.text().await?;
+            if status.is_success() {
+                return serde_json::from_str(&text).map_err(|e| ModelError::Decode(e.to_string()));
+            }
+            // A busy or failing provider often answers the same request on the next try. A failed
+            // answer is not billed. Any other status is final.
+            let retryable = status.as_u16() == 429 || status.is_server_error();
+            if retryable && attempt < RETRIES {
+                attempt = attempt.saturating_add(1);
+                tokio::time::sleep(RETRY_PAUSE.saturating_mul(attempt)).await;
+                continue;
+            }
             let short: String = text.chars().take(ERROR_TEXT_MAX).collect();
             return Err(ModelError::Provider(format!("{status}: {short}")));
         }
-        serde_json::from_str(&text).map_err(|e| ModelError::Decode(e.to_string()))
     }
 }

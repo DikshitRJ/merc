@@ -258,6 +258,30 @@ STUB_EXIT=1 ops_run run --env-file "$E" --execute
 check "run stops when check-config fails" failed
 ops_run run --env-file "$E" --demo
 check "run --demo runs one fake tick" called "merc --demo tick --once"
+ops_run run --env-file "$E" --execute --build
+check "run --build builds the images from this checkout" called "docker-compose.build.yml"
+check "run --build builds instead of pulling" called "up -d --build"
+check "run --build pulls nothing" not_called "--pull always"
+ops_run run --env-file "$E" --execute
+check "run without --build uses no build override" not_called "docker-compose.build.yml"
+
+# Without MERC_BIN: a merc file on PATH is used; without one, cargo runs the agent.
+mkdir -p "$tmp/nomerc"
+for tool in forge docker curl cast; do cp "$tmp/bin/$tool" "$tmp/nomerc/$tool"; done
+cat >"$tmp/nomerc/cargo" <<'STUB'
+#!/usr/bin/env bash
+echo "cargo $* SQLX_OFFLINE=${SQLX_OFFLINE:-}" >>"$STUB_LOG"
+STUB
+chmod +x "$tmp/nomerc/cargo"
+: >"$log"
+out="$(env PATH="$tmp/nomerc:$PATH" STUB_LOG="$log" MERC_BROADCAST_DIR="$tmp/broadcast" "$ops" run --env-file "$E" 2>&1)"; code=$?
+check "without a merc binary, run falls back to cargo" called "cargo run -q"
+check "the cargo fallback runs check-config" called "check-config --offline"
+check "the cargo fallback builds with the sqlx offline cache" called "SQLX_OFFLINE=true"
+check "the merc function never calls itself" not_said "command not found"
+: >"$log"
+out="$(env PATH="$tmp/bin:$PATH" STUB_LOG="$log" MERC_BROADCAST_DIR="$tmp/broadcast" "$ops" run --env-file "$E" 2>&1)"; code=$?
+check "a merc binary on PATH is used" called "merc check-config --offline"
 check "run --demo starts no stack" not_called "docker"
 
 ops_run status --env-file "$E"

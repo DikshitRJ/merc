@@ -115,30 +115,39 @@ impl ModelSettings {
             strong_model: r.req("LLM_STRONG_MODEL"),
             cheap_model: r.req("LLM_CHEAP_MODEL"),
             max_tool_rounds: r.num("LLM_MAX_TOOL_ROUNDS", 12),
+            max_tokens: r.num("LLM_MAX_TOKENS", 4096),
             horizon_hours,
         };
         let decision_base_url = r.req("DECISION_BASE_URL");
         // The Cloudflare REST API takes the same Workers AI token as the LLM by default.
         let decision_api_key = r.raw("DECISION_API_KEY").or_else(|| llm_api_key.clone());
         let decision_gateway_id = r.raw("CF_GATEWAY_ID");
+        let decision_api = r.opt("DECISION_API", "cloudflare");
+        if decision_api != "cloudflare" && decision_api != "typesafe" {
+            r.problems
+                .push("DECISION_API is not cloudflare or typesafe".to_owned());
+        }
         let decision = JevConfig {
             model: r.req("DECISION_MODEL"),
             path: r.opt("DECISION_PATH", "/ai/run"),
             horizon_hours,
+            wrap_input: decision_api == "cloudflare",
         };
         let embedding_model = r.req("EMBEDDING_MODEL");
         let embedding_dim = r.num("EMBEDDING_DIM", 1024_usize);
         let x402_key = r.req("X402_PAYER_PRIVATE_KEY");
         let network = r.opt("X402_NETWORK", "base");
         let cap = r.usd("X402_MAX_USD_PER_CALL", "0.05");
-        let payer = PayerConfig::for_network(&network, cap).unwrap_or_else(|e| {
+        let mut payer = PayerConfig::for_network(&network, cap).unwrap_or_else(|e| {
             r.problems.push(e.to_string());
             PayerConfig {
                 max_micros_per_call: 0,
                 asset: String::new(),
                 networks: Vec::new(),
+                timeout_secs: merc_models::DEFAULT_TIMEOUT_SECS,
             }
         });
+        payer.timeout_secs = r.num("MODEL_HTTP_TIMEOUT_SECS", merc_models::DEFAULT_TIMEOUT_SECS);
         let budget = BudgetConfig {
             max_micros_day: r.usd("BUDGET_MAX_USD_DAY", "5.00"),
             floor_micros_day: r.usd("BUDGET_FLOOR_USD_DAY", "0.50"),
@@ -273,7 +282,10 @@ mod tests {
         let env = lookup(&[]);
         let s = ModelSettings::from_lookup(30, &|n| env.get(n).cloned()).unwrap();
         assert_eq!(s.llm.max_tool_rounds, 12);
+        assert_eq!(s.llm.max_tokens, 4096);
+        assert_eq!(s.payer.timeout_secs, 120);
         assert_eq!(s.decision.path, "/ai/run");
+        assert!(s.decision.wrap_input);
         assert_eq!(s.embedding_dim, 1024);
         assert_eq!(s.payer.max_micros_per_call, 50_000);
         assert_eq!(s.budget.max_micros_day, 5_000_000);
@@ -302,6 +314,16 @@ mod tests {
         let ok = lookup(&[]);
         let s = ModelSettings::from_lookup(30, &|n| ok.get(n).cloned()).unwrap();
         assert!(!format!("{s:?}").contains(KEY));
+    }
+
+    #[test]
+    fn decision_api_picks_the_body_and_refuses_unknown_values() {
+        let env = lookup(&[("DECISION_API", "typesafe")]);
+        let s = ModelSettings::from_lookup(30, &|n| env.get(n).cloned()).unwrap();
+        assert!(!s.decision.wrap_input);
+        let env = lookup(&[("DECISION_API", "ollama")]);
+        let err = ModelSettings::from_lookup(30, &|n| env.get(n).cloned()).unwrap_err();
+        assert!(format!("{err}").contains("DECISION_API"), "{err}");
     }
 
     #[test]

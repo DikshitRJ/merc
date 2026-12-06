@@ -1,0 +1,25 @@
+[
+ {
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "custom",
+  "axes": "dark/grotesk-sans/chromatic-violet",
+  "hero": "none",
+  "nav": "top bar",
+  "footer": "one line",
+  "imagery": "none",
+  "photos": [],
+  "signature": "looping tick diagram, price under rate to HCS log",
+  "sections": [
+   "explainer",
+   "stats",
+   "vault calls",
+   "feeds",
+   "market"
+  ],
+  "waived": [],
+  "prompt": "Merc public dashboard",
+  "date": "2026-12-06",
+  "mode": "build"
+ }
+]

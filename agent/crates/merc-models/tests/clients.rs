@@ -6,7 +6,7 @@
 //! Imports: `merc-models`, the shared mock in `tests/support`.
 //! Functions: `investigate_runs_tools_and_pays`, `frugal_uses_the_cheap_model`,
 //! `survival_makes_no_model_call`, `a_tool_round_rechecks_the_budget`, `tool_rounds_are_limited`, `plan_parses_and_retries_once`,
-//! `jev_sends_the_cloudflare_run_envelope`, `jev_triage_and_judge_read_the_documented_answers`,
+//! `jev_sends_the_cloudflare_run_envelope`, `jev_sends_the_flat_typesafe_body_for_laya`, `jev_triage_and_judge_read_the_documented_answers`,
 //! `jev_refuses_the_old_shapes_and_cloudflare_errors`, `jev_answers_on_cloudflare` (ignored, live),
 //! `ppm_reading_is_exact`, `embedder_checks_size`.
 #![allow(
@@ -33,6 +33,7 @@ fn llm_config() -> LlmConfig {
         strong_model: "strong-model".to_owned(),
         cheap_model: "cheap-model".to_owned(),
         max_tool_rounds: 12,
+        max_tokens: 4096,
         horizon_hours: 30,
     }
 }
@@ -104,6 +105,7 @@ async fn investigate_runs_tools_and_pays() {
     assert_eq!(bodies.len(), 2);
     let first = bodies.first().unwrap();
     assert_eq!(first["model"], "strong-model");
+    assert_eq!(first["max_tokens"], 4096);
     assert_eq!(first["tools"][0]["function"]["name"], "get_rates");
     let system = first["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains("big sell") && system.contains("investigator for Merc"));
@@ -121,6 +123,17 @@ async fn investigate_runs_tools_and_pays() {
             .unwrap()
             .contains("\"receipt_id\":\"t1\"")
     );
+    // The echoed assistant turn is clean: Cloudflare refuses `content: null` and extra fields.
+    let msgs = bodies.last().unwrap()["messages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let echoed = &msgs[msgs.len() - 2];
+    assert_eq!(echoed["role"], "assistant");
+    assert_eq!(echoed["content"], "");
+    assert_eq!(echoed["tool_calls"][0]["id"], "c1");
+    let keys: Vec<&String> = echoed.as_object().unwrap().keys().collect();
+    assert_eq!(keys.len(), 3, "{keys:?}");
 
     // Two paid requests are booked as llm payments of the tick.
     let rows = rig.log.drain();
@@ -251,6 +264,45 @@ fn plan_context() -> Value {
     })
 }
 
+/// A 429 or 5xx answer is retried twice; a 4xx is final.
+#[tokio::test]
+async fn the_gateway_retries_busy_and_server_errors_only() {
+    let rig = rig(llm_config()).await;
+    let tools = TestTools::new(&["get_rates"], &json!({}));
+    rig.mock.fail("chat/completions", 500);
+    rig.mock.fail("chat/completions", 429);
+    rig.mock.push("chat/completions", chat_text("Recovered."));
+    let summary = rig
+        .llm
+        .investigate(LlmStep::Investigate, &context(), &tools)
+        .await
+        .unwrap();
+    assert_eq!(summary, "Recovered.");
+    assert_eq!(rig.mock.bodies("chat/completions").len(), 3);
+
+    // Three server errors in a row: the step fails after the second retry.
+    for _ in 0..3 {
+        rig.mock.fail("chat/completions", 503);
+    }
+    let err = rig
+        .llm
+        .investigate(LlmStep::Investigate, &context(), &tools)
+        .await
+        .unwrap_err();
+    assert!(format!("{err}").contains("503"), "{err}");
+    assert_eq!(rig.mock.bodies("chat/completions").len(), 6);
+
+    // A bad request is final.
+    rig.mock.fail("chat/completions", 400);
+    let err = rig
+        .llm
+        .investigate(LlmStep::Investigate, &context(), &tools)
+        .await
+        .unwrap_err();
+    assert!(format!("{err}").contains("400"), "{err}");
+    assert_eq!(rig.mock.bodies("chat/completions").len(), 7);
+}
+
 #[tokio::test]
 async fn plan_parses_and_retries_once() {
     let rig = rig(llm_config()).await;
@@ -271,6 +323,14 @@ async fn plan_parses_and_retries_once() {
     assert!(system.contains("full size, tight band"));
     assert!(system.contains("hR: band above rate"));
     assert!(system.contains("\"bands\""));
+    // The schema also goes as the OpenAI response_format, so the provider constrains the answer.
+    for body in &bodies {
+        assert_eq!(body["response_format"]["type"], "json_schema");
+        assert_eq!(body["response_format"]["json_schema"]["name"], "plan");
+        assert!(
+            body["response_format"]["json_schema"]["schema"]["properties"]["bands"].is_object()
+        );
+    }
     // The retry told the model what was wrong.
     let retry = bodies[1]["messages"]
         .as_array()
@@ -301,6 +361,7 @@ fn jev(rig: &Rig) -> JevClient {
             model: "typesafe/jev".to_owned(),
             path: "/ai/run".to_owned(),
             horizon_hours: 30,
+            wrap_input: true,
         },
         prompts(),
         Arc::clone(&rig.budget),
@@ -336,6 +397,40 @@ async fn jev_sends_the_cloudflare_run_envelope() {
         rig.mock.gateway_ids.lock().unwrap()[0].as_deref(),
         Some("merc")
     );
+}
+
+/// The flat `TypeSafe` body, as Ollama serves Laya at `/v1/systemone`: no `input` wrapper.
+#[tokio::test]
+async fn jev_sends_the_flat_typesafe_body_for_laya() {
+    let rig = rig(llm_config()).await;
+    let client = JevClient::new(
+        Gateway::new(rig.payer_client.clone(), &rig.url, None),
+        JevConfig {
+            model: "laya".to_owned(),
+            path: "/v1/systemone".to_owned(),
+            horizon_hours: 30,
+            wrap_input: false,
+        },
+        prompts(),
+        Arc::clone(&rig.budget),
+    );
+    // Laya's answer as Ollama returns it: long decimals, the documented shapes.
+    rig.mock.push(
+        "v1/systemone",
+        json!({"model": "laya", "answers": {
+            "needs_decision": {"type": "noul", "noul": 0.6199667191501698},
+            "urgency": {"type": "score", "score": 1.16, "confidence": 0.0,
+                "probabilities": {"0": 0.3994, "1": 0.2442, "2": 0.1482, "3": 0.2080}}},
+            "usage": {"input_tokens": 288, "output_tokens": 0}}),
+    );
+    let triage = client.triage(&json!({"gap_bps": 692})).await.unwrap();
+    assert_eq!(triage.p.get(), 619_966);
+    assert_eq!(triage.urgency, Urgency::Low);
+    let sent = &rig.mock.bodies("v1/systemone")[0];
+    assert_eq!(sent["model"], "laya");
+    assert_eq!(sent["state"]["gap_bps"], 692);
+    assert!(sent["questions"]["needs_decision"].is_object());
+    assert!(sent.get("input").is_none());
 }
 
 #[tokio::test]
@@ -437,6 +532,7 @@ async fn jev_answers_on_cloudflare() {
             model: std::env::var("DECISION_MODEL").unwrap_or_else(|_| "typesafe/jev".to_owned()),
             path: "/ai/run".to_owned(),
             horizon_hours: 30,
+            wrap_input: true,
         },
         prompts(),
         Arc::clone(&budget),

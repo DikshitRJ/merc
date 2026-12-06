@@ -12,9 +12,10 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use chrono::{NaiveTime, Utc};
 use merc_api::UcpDeposits;
+use merc_chain::{PoolReader, VaultReader};
 use merc_domain::Price;
 use merc_graph::{Chain, Engine, Env};
-use merc_models::fake::FakeEmbedder;
+use merc_models::fake::{FakeDecisionModel, FakeEmbedder, FakeLlm};
 use merc_models::{BudgetTracker, DecisionModel, Embedder, Llm};
 use merc_store::Store;
 use merc_tools::{LeanClient, Scopes};
@@ -119,7 +120,7 @@ pub async fn run(
     if matches!(action, Action::Tick { .. } | Action::Run) && !fake_models {
         return Box::pin(run_real(store, chain, lean, scopes, action, &settings)).await;
     }
-    let (llm, decision, _) = demo::models();
+    let (llm, decision) = live_test_models(&chain, &settings, &live_settings.network).await?;
     let front = make_front(
         action,
         &store,
@@ -138,6 +139,36 @@ pub async fn run(
     .with_lean(lean);
     let engine = Arc::new(Engine::new(env, &settings.database_url).await?);
     Box::pin(drive(&engine, action, &settings, front)).await
+}
+
+/// Refuses `--fake-models` on mainnet: scripted models must never trade real money.
+fn refuse_on_mainnet(network: &str) -> Result<()> {
+    anyhow::ensure!(
+        network != "mainnet",
+        "--fake-models is for testnet only and never runs on mainnet"
+    );
+    Ok(())
+}
+
+/// The scripted models of a live test tick (`--fake-models`, testnet only). The plan buys just
+/// below the live pool price, so Prove, Guard and Execute check real receipts.
+async fn live_test_models<C: PoolReader + VaultReader>(
+    chain: &C,
+    settings: &Settings,
+    network: &str,
+) -> Result<(FakeLlm, FakeDecisionModel)> {
+    refuse_on_mainnet(network)?;
+    let target = settings.graph.targets.first().context("no target token")?;
+    let pool = chain
+        .pool_state(&target.pool)
+        .await
+        .context("pool read for the test plan")?;
+    let rate = chain
+        .rate_of(&target.evm)
+        .await
+        .context("rate read for the test plan")?;
+    let (llm, decision, _) = demo::live_models(&target.pool, pool.price.get(), rate.get());
+    Ok((llm, decision))
 }
 
 /// Builds the public server parts for `run`. Other actions need none.
@@ -431,5 +462,16 @@ where
         if pause(secs, &mut stop).await {
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fake_models_refuse_mainnet() {
+        assert!(refuse_on_mainnet("mainnet").is_err());
+        assert!(refuse_on_mainnet("testnet").is_ok());
     }
 }

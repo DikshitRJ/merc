@@ -76,3 +76,4 @@ Thumbs.db
 # ---------------------------------------------------------------- Local agent tooling
 .serena/
 .claude/settings.local.json
+.wrangler/
