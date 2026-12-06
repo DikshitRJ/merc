@@ -121,10 +121,16 @@ impl ModelSettings {
         // The Cloudflare REST API takes the same Workers AI token as the LLM by default.
         let decision_api_key = r.raw("DECISION_API_KEY").or_else(|| llm_api_key.clone());
         let decision_gateway_id = r.raw("CF_GATEWAY_ID");
+        let decision_api = r.opt("DECISION_API", "cloudflare");
+        if decision_api != "cloudflare" && decision_api != "typesafe" {
+            r.problems
+                .push("DECISION_API is not cloudflare or typesafe".to_owned());
+        }
         let decision = JevConfig {
             model: r.req("DECISION_MODEL"),
             path: r.opt("DECISION_PATH", "/ai/run"),
             horizon_hours,
+            wrap_input: decision_api == "cloudflare",
         };
         let embedding_model = r.req("EMBEDDING_MODEL");
         let embedding_dim = r.num("EMBEDDING_DIM", 1024_usize);
@@ -274,6 +280,7 @@ mod tests {
         let s = ModelSettings::from_lookup(30, &|n| env.get(n).cloned()).unwrap();
         assert_eq!(s.llm.max_tool_rounds, 12);
         assert_eq!(s.decision.path, "/ai/run");
+        assert!(s.decision.wrap_input);
         assert_eq!(s.embedding_dim, 1024);
         assert_eq!(s.payer.max_micros_per_call, 50_000);
         assert_eq!(s.budget.max_micros_day, 5_000_000);
@@ -302,6 +309,16 @@ mod tests {
         let ok = lookup(&[]);
         let s = ModelSettings::from_lookup(30, &|n| ok.get(n).cloned()).unwrap();
         assert!(!format!("{s:?}").contains(KEY));
+    }
+
+    #[test]
+    fn decision_api_picks_the_body_and_refuses_unknown_values() {
+        let env = lookup(&[("DECISION_API", "typesafe")]);
+        let s = ModelSettings::from_lookup(30, &|n| env.get(n).cloned()).unwrap();
+        assert!(!s.decision.wrap_input);
+        let env = lookup(&[("DECISION_API", "ollama")]);
+        let err = ModelSettings::from_lookup(30, &|n| env.get(n).cloned()).unwrap_err();
+        assert!(format!("{err}").contains("DECISION_API"), "{err}");
     }
 
     #[test]

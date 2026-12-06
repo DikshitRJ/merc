@@ -6,7 +6,7 @@
 //! Imports: `merc-models`, the shared mock in `tests/support`.
 //! Functions: `investigate_runs_tools_and_pays`, `frugal_uses_the_cheap_model`,
 //! `survival_makes_no_model_call`, `a_tool_round_rechecks_the_budget`, `tool_rounds_are_limited`, `plan_parses_and_retries_once`,
-//! `jev_sends_the_cloudflare_run_envelope`, `jev_triage_and_judge_read_the_documented_answers`,
+//! `jev_sends_the_cloudflare_run_envelope`, `jev_sends_the_flat_typesafe_body_for_laya`, `jev_triage_and_judge_read_the_documented_answers`,
 //! `jev_refuses_the_old_shapes_and_cloudflare_errors`, `jev_answers_on_cloudflare` (ignored, live),
 //! `ppm_reading_is_exact`, `embedder_checks_size`.
 #![allow(
@@ -301,6 +301,7 @@ fn jev(rig: &Rig) -> JevClient {
             model: "typesafe/jev".to_owned(),
             path: "/ai/run".to_owned(),
             horizon_hours: 30,
+            wrap_input: true,
         },
         prompts(),
         Arc::clone(&rig.budget),
@@ -336,6 +337,40 @@ async fn jev_sends_the_cloudflare_run_envelope() {
         rig.mock.gateway_ids.lock().unwrap()[0].as_deref(),
         Some("merc")
     );
+}
+
+/// The flat `TypeSafe` body, as Ollama serves Laya at `/v1/systemone`: no `input` wrapper.
+#[tokio::test]
+async fn jev_sends_the_flat_typesafe_body_for_laya() {
+    let rig = rig(llm_config()).await;
+    let client = JevClient::new(
+        Gateway::new(rig.payer_client.clone(), &rig.url, None),
+        JevConfig {
+            model: "laya".to_owned(),
+            path: "/v1/systemone".to_owned(),
+            horizon_hours: 30,
+            wrap_input: false,
+        },
+        prompts(),
+        Arc::clone(&rig.budget),
+    );
+    // Laya's answer as Ollama returns it: long decimals, the documented shapes.
+    rig.mock.push(
+        "v1/systemone",
+        json!({"model": "laya", "answers": {
+            "needs_decision": {"type": "noul", "noul": 0.6199667191501698},
+            "urgency": {"type": "score", "score": 1.16, "confidence": 0.0,
+                "probabilities": {"0": 0.3994, "1": 0.2442, "2": 0.1482, "3": 0.2080}}},
+            "usage": {"input_tokens": 288, "output_tokens": 0}}),
+    );
+    let triage = client.triage(&json!({"gap_bps": 692})).await.unwrap();
+    assert_eq!(triage.p.get(), 619_966);
+    assert_eq!(triage.urgency, Urgency::Low);
+    let sent = &rig.mock.bodies("v1/systemone")[0];
+    assert_eq!(sent["model"], "laya");
+    assert_eq!(sent["state"]["gap_bps"], 692);
+    assert!(sent["questions"]["needs_decision"].is_object());
+    assert!(sent.get("input").is_none());
 }
 
 #[tokio::test]
@@ -437,6 +472,7 @@ async fn jev_answers_on_cloudflare() {
             model: std::env::var("DECISION_MODEL").unwrap_or_else(|_| "typesafe/jev".to_owned()),
             path: "/ai/run".to_owned(),
             horizon_hours: 30,
+            wrap_input: true,
         },
         prompts(),
         Arc::clone(&budget),

@@ -7,8 +7,9 @@
 //!
 //! The wire format is the Cloudflare REST API (`POST {base}/ai/run`, docs/MODELS.md section 2):
 //! `{model, input: {state, questions}}`, answered by `{answers: {name: ...}}`, bare or inside
-//! the v4 envelope `{success, errors, result}`. A `noul` answer holds its probability in
-//! `noul`; `choice` and `score` answers hold theirs in `probabilities`.
+//! the v4 envelope `{success, errors, result}`. With `DECISION_API=typesafe` the body is
+//! the flat `{model, state, questions}` of the `TypeSafe` API, as Ollama serves the local Laya
+//! model at `/v1/systemone`. A `noul` answer holds its probability in `noul`; `choice` and `score` answers hold theirs in `probabilities`.
 //!
 //! Imports: [`crate::Gateway`], [`crate::PromptStore`], [`crate::BudgetTracker`], `merc-domain`.
 //! Exports: [`JevConfig`], [`JevClient`], [`ppm_of`].
@@ -34,6 +35,9 @@ pub struct JevConfig {
     pub path: String,
     /// `JUDGE_HORIZON_HOURS`, for the `{{horizon_hours}}` placeholder of the questions.
     pub horizon_hours: u32,
+    /// `DECISION_API`: true for Cloudflare (`{model, input: {state, questions}}`), false for
+    /// the native `TypeSafe` body (`{model, state, questions}`), which Ollama serves for Laya.
+    pub wrap_input: bool,
 }
 
 /// The decision model behind Triage and Judge.
@@ -114,10 +118,12 @@ impl JevClient {
             .map_err(|e| ModelError::Provider(e.to_string()))?;
         let questions: Value =
             serde_json::from_str(&text).map_err(|e| ModelError::Decode(e.to_string()))?;
-        let body = json!({
-            "model": self.config.model,
-            "input": {"state": state, "questions": questions.get("questions")},
-        });
+        let ask = json!({"state": state, "questions": questions.get("questions")});
+        let body = if self.config.wrap_input {
+            json!({"model": self.config.model, "input": ask})
+        } else {
+            json!({"model": self.config.model, "state": state, "questions": questions.get("questions")})
+        };
         let ctx = CallContext {
             kind: PaymentKind::Decision,
             model: self.config.model.clone(),
