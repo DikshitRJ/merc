@@ -4,7 +4,7 @@
 
 Merc is an AI market maker on Hedera that tries to answer that question before it buys anything. It works out who sold and why, and it decides if the discount is a bargain or a trap. Then it proves in Lean 4 that its plan is safe, and only after that does it place a buy order from its vault. Every judgment goes on a public Hedera Consensus Service topic. If Merc is wrong, anyone can see when it was wrong and why.
 
-Dashboard: [merc.dikshitrj.in](https://merc.dikshitrj.in). New to DeFi? Start with [docs/IDEA.md](docs/IDEA.md).
+Dashboard: [merc.dikshitrj.in](https://merc.dikshitrj.in). For agents: [A2A agent card](https://merc-api.dikshitrj.in/.well-known/agent-card.json) and [MCP](https://merc-api.dikshitrj.in/mcp). New to DeFi? Start with [docs/IDEA.md](docs/IDEA.md).
 
 ---
 
@@ -63,6 +63,23 @@ flowchart TD
 
 ---
 
+## Live on mainnet
+
+Merc has run on Hedera mainnet since 2026-12-06, against the real Stader HBARX and the SaucerSwap V2 HBARX/WHBAR pool.
+
+| What | Link |
+|---|---|
+| Vault (MercVault on HSCS) | [0.0.10979625](https://hashscan.io/mainnet/contract/0.0.10979625) · `0x536bbd00dccec2232f9a01c996e5f04eb63a3879` |
+| mHBAR share token | [0.0.10979626](https://hashscan.io/mainnet/token/0.0.10979626) |
+| Judgments topic | [0.0.10979616](https://hashscan.io/mainnet/topic/0.0.10979616) |
+| Decisions topic | [0.0.10979615](https://hashscan.io/mainnet/topic/0.0.10979615) |
+| Ledger, playbook, ops topics | [0.0.10979617](https://hashscan.io/mainnet/topic/0.0.10979617) · [0.0.10979618](https://hashscan.io/mainnet/topic/0.0.10979618) · [0.0.10979619](https://hashscan.io/mainnet/topic/0.0.10979619) |
+| Guardian and agent accounts | [0.0.10979528](https://hashscan.io/mainnet/account/0.0.10979528) · [0.0.10979529](https://hashscan.io/mainnet/account/0.0.10979529) |
+| Market | [SaucerSwap pool 0.0.3961531](https://hashscan.io/mainnet/contract/0.0.3961531) · [Stader 0.0.1412503](https://hashscan.io/mainnet/contract/0.0.1412503) |
+| Agent API | [agent card](https://merc-api.dikshitrj.in/.well-known/agent-card.json) · [MCP](https://merc-api.dikshitrj.in/mcp) |
+
+---
+
 ## A real run (testnet, 2026-12-06)
 
 A test wallet sold HBARX into the HBARX/WHBAR pool. On testnet, Stader is a stand-in contract with R set to 1.30.
@@ -75,7 +92,8 @@ A test wallet sold HBARX into the HBARX/WHBAR pool. On testnet, Stader is a stan
 
 All of it is public:
 
-- Vault and its buy band: [0.0.11761548](https://hashscan.io/testnet/contract/0.0.11761548)
+- The buy band (`setBands`): [0x0ab9c4c8…](https://hashscan.io/testnet/transaction/0x0ab9c4c83f00be33141f1dda36574e2b17bd2546d655d84081f2e6fce8a6ee7d)
+- Vault: [0.0.11761548](https://hashscan.io/testnet/contract/0.0.11761548)
 - Judgments topic: [0.0.11761461](https://hashscan.io/testnet/topic/0.0.11761461)
 - Decisions topic: [0.0.11761460](https://hashscan.io/testnet/topic/0.0.11761460)
 
@@ -186,7 +204,7 @@ scripts/ops.sh sim-sell --amount 25 --execute --account deployer   # play the se
 
 ## Status
 
-Hackathon build. The contracts are not audited. Pooling (mHBAR) runs on testnet only. Nothing here is financial advice.
+Hackathon build. The contracts are not audited. The mainnet vault holds the team's own funds only; outside deposits are not open. Nothing here is financial advice.
 
 ## Acknowledgements
 
