@@ -37,6 +37,22 @@ impl std::fmt::Debug for HieroHcs {
     }
 }
 
+/// Mainnet consensus nodes (`ip:50211`, node account number), from the mirror node
+/// address book (`/api/v1/network/nodes`) on 2026-12-06. Only the long-running nodes 3 to 15:
+/// newer nodes answered 503.
+const MAINNET_NODES: &[(&str, u64)] = &[
+    ("34.64.136.190:50211", 3),
+    ("3.130.52.236:50211", 4),
+    ("3.114.54.4:50211", 7),
+    ("16.170.54.28:50211", 8),
+    ("35.181.158.250:50211", 9),
+    ("3.248.27.48:50211", 10),
+    ("35.177.162.180:50211", 12),
+    ("34.215.192.104:50211", 13),
+    ("35.236.2.27:50211", 14),
+    ("3.121.238.26:50211", 15),
+];
+
 impl HieroHcs {
     /// A publisher on `network` (`testnet`, `mainnet`, `previewnet`, `localhost`) paying with
     /// `operator` (`0.0.n`) and its ECDSA key in hex.
@@ -49,6 +65,16 @@ impl HieroHcs {
     pub fn new(network: &str, operator: &str, ecdsa_key: &str) -> Result<Self, ChainError> {
         let client =
             Client::for_name(network).map_err(|_| ChainError::InvalidInput("hedera network"))?;
+        if network == "mainnet" {
+            // The SDK's built-in mainnet address book has stale IPs that time out.
+            let nodes = MAINNET_NODES
+                .iter()
+                .map(|(addr, num)| ((*addr).to_owned(), AccountId::new(0, 0, *num)))
+                .collect();
+            client
+                .set_network(nodes)
+                .map_err(|_| ChainError::InvalidInput("hedera network"))?;
+        }
         let account = AccountId::from_str(operator)
             .map_err(|_| ChainError::InvalidInput("operator account id"))?;
         let key = PrivateKey::from_str_ecdsa(ecdsa_key.trim())
